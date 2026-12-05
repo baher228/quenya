@@ -158,14 +158,15 @@ def test_done_outfit_prefetch_requires_matching_result_key(isolated_jobs_db):
 
 
 def test_done_outfit_prefetch_is_staled_when_a_piece_is_sold(isolated_jobs_db):
-    db.insert_items([{
-        "id": "sold-listing",
+    item_id = "sold-listing"
+    assert db.insert_items([{
+        "id": item_id,
         "source": "retail",
-        "source_url": None,
+        "source_url": "https://example.test/sold-listing",
         "title": "Jacket",
         "price_gbp": 40,
-        "image_url": None,
-    }])
+        "image_url": "https://example.test/sold-listing.jpg",
+    }]) == 1
     job_id, _created = jobs.enqueue_outfit_prefetch(
         "owner", "profile", {"board_id": "profile", "count": 3}, "state",
         max_age=timedelta(minutes=20),
@@ -173,12 +174,12 @@ def test_done_outfit_prefetch_is_staled_when_a_piece_is_sold(isolated_jobs_db):
     jobs.claim(job_id, "prefetch-runner")
     jobs.complete(job_id, {
         "_prefetch_key": "state",
-        "outfits": [{"pieces": [{"id": "sold-listing"}]}],
+        "outfits": [{"pieces": [{"id": item_id}]}],
     })
     with db.db_connection() as connection:
         connection.execute(
             "UPDATE items SET availability='SoldOut' WHERE id=?",
-            ("sold-listing",),
+            (item_id,),
         )
 
     assert jobs.claim_outfit_prefetch(
@@ -219,6 +220,15 @@ def test_outfit_endpoint_claims_only_the_matching_prefetch(
 ):
     owner, token = _user_and_profile("Prefetch")
     profile_id = f"profile-{owner['id']}"
+    available_item_id = f"available-listing-{owner['id']}"
+    assert db.insert_items([{
+        "id": available_item_id,
+        "source": "retail",
+        "source_url": f"https://example.test/{available_item_id}",
+        "title": "Jacket",
+        "price_gbp": 40,
+        "image_url": f"https://example.test/{available_item_id}.jpg",
+    }]) == 1
     monkeypatch.setattr(
         phase2_api, "_current_outfit_prefetch_key", lambda _active: "state-a"
     )
@@ -230,7 +240,19 @@ def test_outfit_endpoint_claims_only_the_matching_prefetch(
         "state-a",
         max_age=timedelta(minutes=20),
     )
-    jobs.complete(job_id, {"_prefetch_key": "state-a", "outfits": []})
+    jobs.complete(job_id, {
+        "_prefetch_key": "state-a",
+        "outfits": [{"pieces": [{"id": available_item_id}]}],
+    })
+    completed = jobs.get(job_id, owner["id"])
+    assert completed["status"] == "done"
+    with db.db_connection() as connection:
+        rows = connection.execute(
+            "SELECT id, availability FROM items WHERE id=?",
+            (available_item_id,),
+        ).fetchall()
+        assert len(rows) == 1
+        assert jobs._prefetch_result_is_available(connection, completed["result"])
 
     with TestClient(main.app) as client:
         response = client.post(
