@@ -419,12 +419,37 @@ def fail(job_id: str, status_code: int, detail: Any) -> None:
         )
 
 
-def _requeue_stale_outfit_prefetch(job_id: str, payload: dict[str, Any]) -> None:
-    request_payload = {
-        key: value for key, value in payload.items() if key != "_prefetch"
-    }
+def _resolve_stale_outfit_prefetch(
+    job_id: str, owner_id: str | None, profile_id: str
+) -> bool:
+    """Discard stale warmups, or requeue one already claimed by a user."""
     db.init_db()
+    owner_clause, owner_params = _owner_clause(owner_id)
     with db.db_connection() as connection:
+        _lock_profile_jobs(connection, profile_id)
+        row_lock = " FOR UPDATE" if _is_postgres(connection) else ""
+        row = connection.execute(
+            f"""SELECT * FROM jobs
+                WHERE id=? AND profile_id=? AND {owner_clause}
+                  AND status='running'{row_lock}""",
+            (job_id, profile_id, *owner_params),
+        ).fetchone()
+        existing = _decode_job(row)
+        if existing is None:
+            return False
+        payload = existing.get("payload") or {}
+        metadata = payload.get("_prefetch") or {}
+        if not metadata.get("claimed"):
+            connection.execute(
+                "UPDATE jobs SET status='stale', finished_at=? "
+                "WHERE id=? AND status='running'",
+                (db.now_iso(), job_id),
+            )
+            return False
+
+        request_payload = {
+            key: value for key, value in payload.items() if key != "_prefetch"
+        }
         connection.execute(
             """UPDATE jobs
                SET status='queued', payload_json=?, result_json=NULL, error_json=NULL,
@@ -433,6 +458,7 @@ def _requeue_stale_outfit_prefetch(job_id: str, payload: dict[str, Any]) -> None
                WHERE id=? AND status='running'""",
             (json.dumps(request_payload, ensure_ascii=False), job_id),
         )
+        return True
 
 
 def _parse_timestamp(value: Any) -> datetime | None:
@@ -676,14 +702,27 @@ def run_job(job: dict[str, Any]) -> None:
             and exc.status_code == 409
             and exc.detail == "Outfit prefetch is stale"
         ):
-            _requeue_stale_outfit_prefetch(job_id, job.get("payload") or {})
-            if os.getenv("QUENYA_JOB_RUNNER", "inline").strip().lower() == "inline":
-                Thread(
-                    target=_run_inline_job,
-                    args=(job_id,),
-                    name=f"outfit-refresh-{job_id[:8]}",
-                    daemon=True,
-                ).start()
+            was_claimed = _resolve_stale_outfit_prefetch(
+                job_id, job.get("owner_id"), job["profile_id"]
+            )
+            if was_claimed:
+                if os.getenv("QUENYA_JOB_RUNNER", "inline").strip().lower() == "inline":
+                    Thread(
+                        target=_run_inline_job,
+                        args=(job_id,),
+                        name=f"outfit-refresh-{job_id[:8]}",
+                        daemon=True,
+                    ).start()
+            else:
+                try:
+                    active = _board_profile(
+                        (job.get("payload") or {}).get("board_id") or job["profile_id"]
+                    )
+                    _schedule_outfit_prefetch(active)
+                except Exception:
+                    logger.exception(
+                        "Unable to refresh stale outfit prefetch for job %s", job_id
+                    )
             return
         fail(job_id, exc.status_code, exc.detail)
     except Exception:
