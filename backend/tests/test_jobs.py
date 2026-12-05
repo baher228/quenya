@@ -305,7 +305,7 @@ def test_prefetch_respects_outfit_rate_limit(isolated_jobs_db, monkeypatch):
     assert row["status"] == "error"
 
 
-def test_stale_prefetch_falls_back_to_fresh_outfit_generation(
+def test_unclaimed_stale_prefetch_is_discarded_and_refreshed(
     isolated_jobs_db, monkeypatch
 ):
     owner, _token = _user_and_profile("Stale prefetch")
@@ -318,6 +318,42 @@ def test_stale_prefetch_falls_back_to_fresh_outfit_generation(
         max_age=timedelta(minutes=20),
     )
     claimed = jobs.claim(job_id, "test-worker")
+
+    def stale_generation(*_args, **_kwargs):
+        raise HTTPException(409, "Outfit prefetch is stale")
+
+    scheduled = []
+    monkeypatch.setattr(phase2_api, "generate_outfits", stale_generation)
+    monkeypatch.setattr(
+        phase2_api, "_schedule_outfit_prefetch", lambda active: scheduled.append(active)
+    )
+    monkeypatch.setenv("QUENYA_JOB_RUNNER", "worker")
+
+    jobs.run_job(claimed)
+
+    refreshed = jobs.get(job_id, owner["id"])
+    assert refreshed["status"] == "stale"
+    assert refreshed["payload"]["_prefetch"]["claimed"] is False
+    assert len(scheduled) == 1
+    assert scheduled[0]["id"] == profile_id
+
+
+def test_claimed_stale_prefetch_requeues_for_the_waiting_user(
+    isolated_jobs_db, monkeypatch
+):
+    owner, _token = _user_and_profile("Claimed stale prefetch")
+    profile_id = f"profile-{owner['id']}"
+    job_id, _created = jobs.enqueue_outfit_prefetch(
+        owner["id"],
+        profile_id,
+        {"board_id": profile_id, "count": 3},
+        "old-state",
+        max_age=timedelta(minutes=20),
+    )
+    claimed = jobs.claim(job_id, "test-worker")
+    assert jobs.claim_outfit_prefetch(
+        owner["id"], profile_id, "old-state", max_age=timedelta(minutes=20)
+    ) == job_id
 
     def stale_generation(*_args, **_kwargs):
         raise HTTPException(409, "Outfit prefetch is stale")
