@@ -1341,7 +1341,7 @@ def test_embed_deck_searches_past_the_initial_vector_window(
 
     def rank_candidates(
         ranked, _profile_id, _taste, _brief_vector, _swipes, _embeddings,
-        _sample, *, nearest_ids,
+        _sample, *, nearest_ids, tag_scores=None,
     ):
         assert nearest_ids == [target["id"]]
         return [target], {target["id"]: 1.0}, None

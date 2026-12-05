@@ -2242,6 +2242,22 @@ def fetch_jobs(profile_id: str, kind: str | None = None) -> list[dict[str, Any]]
     return jobs
 
 
+def unconsumed_swipe_count(profile_id: str) -> int:
+    """How many swipes the next taste update will consume.
+
+    Same rows as `unconsumed_signals(...)["swipes"]` (the join drops swipes on deleted
+    items), counted in the database instead of fetched with their tags.
+    """
+    init_db()
+    with db_connection() as connection:
+        row = connection.execute(
+            """SELECT COUNT(*) AS n FROM swipes s JOIN items i ON i.id=s.item_id
+               WHERE s.profile_id=? AND s.consumed_version IS NULL""",
+            (profile_id,),
+        ).fetchone()
+    return int(row["n"]) if row else 0
+
+
 def unconsumed_signals(profile_id: str) -> dict[str, list[dict[str, Any]]]:
     init_db()
     with db_connection() as connection:
