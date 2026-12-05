@@ -483,6 +483,68 @@ def test_stylist_repair_retries_once_with_original_and_invalid_reply(
     assert response["dropped"] == 0
 
 
+def test_prefetch_rechecks_style_state_before_saving_outfits(monkeypatch, tmp_path):
+    _create_board_pair(monkeypatch, tmp_path)
+    active = db.get_profile("board-a", kind="user")
+    current = db.latest_taste("board-a")
+    queue_key = phase2_api._outfit_prefetch_key(
+        active, current, db.profile_swipe_items("board-a")
+    )
+    item = _item("top", "top")
+    saved_outfits = []
+
+    monkeypatch.setattr(phase2_api, "SHARED_CORE_ENABLED", False)
+    monkeypatch.setattr(phase2_api, "_core", lambda: {"rules": []})
+    monkeypatch.setattr(
+        db, "live_catalogue_batches", lambda: nullcontext([[item]])
+    )
+    monkeypatch.setattr(phase2_api, "build_pool_batches", lambda *_args, **_kwargs: [item])
+    monkeypatch.setattr(phase2_api, "stylist_user_content", lambda *_args, **_kwargs: "brief")
+    monkeypatch.setattr(
+        phase2_api,
+        "validate_outfits",
+        lambda *_args, **_kwargs: (
+            [{
+                "title": "Workwear",
+                "mood": "Relaxed",
+                "piece_ids": ["top"],
+                "why": "Balanced pieces.",
+                "total_gbp": 20.0,
+            }],
+            [],
+        ),
+    )
+    monkeypatch.setattr(
+        db, "save_outfit", lambda *args: saved_outfits.append(args) or "outfit"
+    )
+
+    def change_taste_during_generation(*_args):
+        db.save_taste_version("board-a", 2, _taste_profile(likes={"workwear": 1}), {}, "new")
+        return (
+            StylistOutput(
+                outfits=[
+                    Outfit(
+                        title="Workwear",
+                        mood="Relaxed",
+                        piece_ids=["top"],
+                        why="Balanced pieces.",
+                    )
+                ]
+            ),
+            SimpleNamespace(request_id="stylist"),
+        )
+
+    monkeypatch.setattr(phase2_api, "call_task", change_taste_during_generation)
+
+    with pytest.raises(HTTPException, match="Outfit prefetch is stale") as exc:
+        phase2_api.generate_outfits(
+            OutfitRequest(board_id="board-a"), prefetch_key=queue_key
+        )
+
+    assert exc.value.status_code == 409
+    assert saved_outfits == []
+
+
 def test_outfit_validator_rejects_missing_shoes_and_reuse():
     pool = [_item("top", "top"), _item("bottom", "bottom"), _item("shoes", "shoes")]
     outfit = {
@@ -1039,6 +1101,12 @@ def test_taste_update_board_id_consumes_only_target_signals(
     monkeypatch, tmp_path
 ):
     _create_board_pair(monkeypatch, tmp_path)
+    scheduled_profiles = []
+    monkeypatch.setattr(
+        phase2_api,
+        "_schedule_outfit_prefetch",
+        lambda active: scheduled_profiles.append(active["id"]),
+    )
     _insert_tagged_items(
         _item("signal-a", "outerwear"),
         _item("signal-b", "top"),
@@ -1058,6 +1126,7 @@ def test_taste_update_board_id_consumes_only_target_signals(
     result = phase2_api.update_board_taste("board-b")
 
     assert result["version"] == 2
+    assert scheduled_profiles == ["board-b"]
     assert not db.unconsumed_signals("board-b")["swipes"]
     assert [row["item_id"] for row in db.unconsumed_signals("board-a")["swipes"]] == [
         "signal-a"
@@ -1080,6 +1149,7 @@ def test_taste_history_board_id_reads_target_profile(monkeypatch, tmp_path):
 
 def test_taste_update_without_body_uses_active_profile(monkeypatch, tmp_path):
     _create_board_pair(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_api, "_schedule_outfit_prefetch", lambda _active: None)
     _insert_tagged_items(
         _item("signal-a", "outerwear"),
         _item("signal-b", "top"),
@@ -1241,6 +1311,12 @@ def test_swap_and_verdict_use_board_id_to_match_outfit(monkeypatch):
             or (2, _taste_profile(), SimpleNamespace(request_id="taste-2"), None)
         ),
     )
+    scheduled_profiles = []
+    monkeypatch.setattr(
+        phase2_api,
+        "_schedule_outfit_prefetch",
+        lambda profile: scheduled_profiles.append(profile["id"]),
+    )
 
     result = phase2_api.verdict(
         "outfit-b", VerdictRequest(verdict="like", board_id="board-b")
@@ -1248,6 +1324,7 @@ def test_swap_and_verdict_use_board_id_to_match_outfit(monkeypatch):
 
     assert result["outfit"]["verdict"] == "like"
     assert profile_ids == ["board-b", "board-b"]
+    assert scheduled_profiles == ["board-b"]
 
     def no_signals(_profile):
         raise ValueError("No unconsumed taste signals")

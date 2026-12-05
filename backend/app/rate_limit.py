@@ -119,9 +119,26 @@ def check_and_hit(
     limit: int,
     window_seconds: float,
     now_iso: str | None = None,
+    connection: Any | None = None,
 ) -> bool:
     """Return True when already limited; otherwise record a hit and return False."""
     timestamp = now_iso or db.now_iso()
+    if connection is not None:
+        _ensure_table(connection)
+        cutoff = _cutoff_iso(window_seconds, timestamp)
+        if _count(connection, bucket, cutoff) >= limit:
+            return True
+        connection.execute(
+            "INSERT INTO rate_limit_events (bucket, created_at) VALUES (?, ?)",
+            (bucket, timestamp),
+        )
+        if random.random() < PRUNE_PROBABILITY:
+            connection.execute(
+                "DELETE FROM rate_limit_events WHERE bucket=? AND created_at < ?",
+                (bucket, cutoff),
+            )
+        return False
+
     if is_limited(
         bucket, limit=limit, window_seconds=window_seconds, now_iso=timestamp
     ):

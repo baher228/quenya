@@ -3,6 +3,7 @@ import base64
 import hashlib
 import io
 import json
+import logging
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -89,6 +90,7 @@ from app.styles import decode_brief, style_notes, style_queries
 from app.tagging import tag_item_with_vectors
 from app.taste import create_taste, update_taste
 
+logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(current_user)])
 
 
@@ -744,6 +746,7 @@ def create_profile(
         taste = {"version": 1, "profile": taste_profile}
         taste_request_id = taste_meta.request_id
         routed = "new"
+    _schedule_outfit_prefetch(profile)
     board = next(item for item in _user_boards() if item["id"] == profile_id)
     return {
         "profile_id": profile_id,
@@ -802,6 +805,7 @@ def update_board_brief(
         )
     )
     job_id = _start_fetch(profile, queries, background_tasks)
+    _schedule_outfit_prefetch(profile)
     board = next(item for item in _user_boards() if item["id"] == board_id)
     return {
         "profile_id": board_id,
@@ -853,6 +857,7 @@ def _new_board(brief: dict[str, Any], label: str, context: str) -> dict[str, Any
         owner_id=_owner_id(),
         ranker_arm=fallback_arm(profile_id),
     )
+    _schedule_outfit_prefetch(db.get_profile(profile_id))
     return next(board for board in _user_boards() if board["id"] == profile_id)
 
 
@@ -1369,6 +1374,10 @@ def swipe(body: SwipeRequest) -> dict[str, Any]:
 
 # A board's taste update reuses a queued or running job younger than this.
 _TASTE_JOB_REUSE_AGE = timedelta(minutes=10)
+# A prepared outfit set is useful only while its style state remains recent.
+_OUTFIT_PREFETCH_MAX_AGE = timedelta(minutes=20)
+# The key changes when the brief, taste, prompt, or swipe history changes.
+_OUTFIT_PREFETCH_VERSION = 1
 # How long the compatibility endpoint waits, and how often it looks.
 _TASTE_JOB_WAIT_S = 300.0
 _TASTE_JOB_POLL_S = 0.5
@@ -1376,7 +1385,12 @@ _TASTE_JOB_POLL_S = 0.5
 
 def update_board_taste(board_id: str | None) -> dict[str, Any]:
     """Run one taste update for a board now. The `taste_update` job runs this."""
-    return _taste_update_result(_board_profile(board_id))
+    active = _board_profile(board_id)
+    result = _taste_update_result(active)
+    current = db.latest_taste(active["id"])
+    if current and current["version"] == result.get("version"):
+        _schedule_outfit_prefetch(active)
+    return result
 
 
 def _enqueue_taste_job(board_id: str | None) -> str:
@@ -1405,10 +1419,16 @@ def _job_status(job_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Job not found")
     result: dict[str, Any] = {"status": job["status"]}
     if job["status"] == "done":
-        result["result"] = job["result"]
+        result["result"] = _public_outfit_result(job["result"])
     elif job["status"] == "error":
         result["error"] = job["error"]
     return result
+
+
+def _public_outfit_result(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return result
+    return {key: value for key, value in result.items() if key != "_prefetch_key"}
 
 
 @router.post("/api/taste/jobs", status_code=202)
@@ -1465,11 +1485,103 @@ def taste_history(board_id: str | None = None) -> dict[str, Any]:
     }
 
 
-def generate_outfits(body: OutfitRequest) -> dict[str, Any]:
+def _outfit_prefetch_key(
+    active: dict[str, Any],
+    current: dict[str, Any],
+    swiped_items: list[tuple[dict[str, Any], bool]],
+) -> str:
+    state = {
+        "version": _OUTFIT_PREFETCH_VERSION,
+        "owner_id": _owner_id(),
+        "profile_id": active["id"],
+        "brief": active["brief"],
+        "taste_version": current["version"],
+        "taste_profile": current["profile"],
+        "swipes": sorted((item["id"], liked) for item, liked in swiped_items),
+        "stylist_model": STYLIST_MODEL,
+        "stylist_prompt": hashlib.sha256(STYLIST_SYSTEM.encode()).hexdigest(),
+        "shared_core": _core() if SHARED_CORE_ENABLED else None,
+    }
+    encoded = json.dumps(
+        state, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _schedule_outfit_prefetch(active: dict[str, Any]) -> str | None:
+    try:
+        owner_id = _owner_id()
+        if owner_id is None:
+            return None
+        current = db.latest_taste(active["id"])
+        if not current:
+            return None
+        swiped_items = db.profile_swipe_items(active["id"])
+        queue_key = _outfit_prefetch_key(active, current, swiped_items)
+        try:
+            job_id, created = jobs.enqueue_outfit_prefetch(
+                owner_id,
+                active["id"],
+                {
+                    "board_id": active["id"],
+                    "count": 3,
+                    "locked_ids": [],
+                    "exclude_ids": [],
+                },
+                queue_key,
+                max_age=_OUTFIT_PREFETCH_MAX_AGE,
+                # Keep warmups out of the interactive request quota and reserve
+                # their own budget before the job becomes visible to workers.
+                before_create=lambda connection: enforce_user_rate_limit(
+                    owner_id,
+                    "outfit_prefetch",
+                    limit=outfits_rate_limit(),
+                    connection=connection,
+                ),
+            )
+        except HTTPException as exc:
+            if exc.status_code == 429:
+                return None
+            raise
+        if not created:
+            return job_id
+
+        runner = os.getenv("QUENYA_JOB_RUNNER", "inline").strip().lower()
+        if runner not in {"inline", "worker"}:
+            raise ValueError("QUENYA_JOB_RUNNER must be inline or worker")
+        # Start preparing immediately so it does not sit ahead of a user's request
+        # in the single-concurrency worker queue. The durable row is still recoverable.
+        Thread(
+            target=_run_inline_job,
+            args=(job_id,),
+            name=f"outfit-prefetch-{job_id[:8]}",
+            daemon=True,
+        ).start()
+        return job_id
+    except Exception:
+        logger.exception("Unable to schedule outfit prefetch for profile %s", active["id"])
+        return None
+
+
+def _current_outfit_prefetch_key(active: dict[str, Any]) -> str | None:
+    current = db.latest_taste(active["id"])
+    if not current:
+        return None
+    return _outfit_prefetch_key(
+        active, current, db.profile_swipe_items(active["id"])
+    )
+
+
+def generate_outfits(
+    body: OutfitRequest, *, prefetch_key: str | None = None
+) -> dict[str, Any]:
     active = _board_profile(body.board_id)
     current = db.latest_taste(active["id"])
     profile = current["profile"]
     swiped_items = db.profile_swipe_items(active["id"])
+    state_key = _outfit_prefetch_key(active, current, swiped_items)
+    if prefetch_key is not None and prefetch_key != state_key:
+        raise HTTPException(status_code=409, detail="Outfit prefetch is stale")
     disliked_ids = {item["id"] for item, liked in swiped_items if not liked}
     liked_ids = {item["id"] for item, liked in swiped_items if liked} - disliked_ids
     keep = _disliked_lookalike_filter(swiped_items)
@@ -1563,6 +1675,10 @@ def generate_outfits(body: OutfitRequest) -> dict[str, Any]:
                 "request_ids": [*request_ids, *exc.request_ids],
             },
         ) from exc
+    if prefetch_key is not None:
+        current_active = _board_profile(active["id"])
+        if _current_outfit_prefetch_key(current_active) != prefetch_key:
+            raise HTTPException(status_code=409, detail="Outfit prefetch is stale")
     saved = []
     pieces_by_id = {item["id"]: item for item in pool}
     for outfit in validated:
@@ -1594,7 +1710,7 @@ def generate_outfits(body: OutfitRequest) -> dict[str, Any]:
                 "taste_version": current["version"],
             }
         )
-    return {
+    result = {
         "outfits": saved,
         "taste_version": current["version"],
         "dropped": max(
@@ -1602,10 +1718,31 @@ def generate_outfits(body: OutfitRequest) -> dict[str, Any]:
         ),
         "request_ids": request_ids,
     }
+    if prefetch_key is not None:
+        result["_prefetch_key"] = state_key
+    return result
 
 
 def _enqueue_outfit_job(body: OutfitRequest) -> str:
     active = _board_profile(body.board_id)
+    if (
+        body.count == 3
+        and not body.locked_ids
+        and not body.exclude_ids
+        and _owner_id() is not None
+    ):
+        queue_key = _current_outfit_prefetch_key(active)
+        if queue_key:
+            prefetched_job_id = jobs.claim_outfit_prefetch(
+                _owner_id(),
+                active["id"],
+                queue_key,
+                max_age=_OUTFIT_PREFETCH_MAX_AGE,
+            )
+            if prefetched_job_id:
+                # Once this prepared set is claimed, start warming the next one.
+                _schedule_outfit_prefetch(active)
+                return prefetched_job_id
     payload = body.model_dump() | {"board_id": active["id"]}
     return _enqueue_durable_job("outfits", active["id"], payload)
 
@@ -1634,7 +1771,7 @@ def outfits(body: OutfitRequest) -> dict[str, Any] | JSONResponse:
         if job is None:
             raise HTTPException(status_code=404, detail="Job not found")
         if job["status"] == "done":
-            return job["result"]
+            return _public_outfit_result(job["result"])
         if job["status"] == "error":
             error = job["error"] or {}
             raise HTTPException(
@@ -1781,6 +1918,7 @@ def verdict(outfit_id: str, body: VerdictRequest) -> dict[str, Any]:
         return {"outfit": _public_outfit(db.get_outfit(outfit_id)), "taste": None}
     except TaskError as exc:
         raise _http_task_error(exc) from exc
+    _schedule_outfit_prefetch(active)
     return {
         "outfit": _public_outfit(db.get_outfit(outfit_id)),
         "taste": {

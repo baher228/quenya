@@ -1,8 +1,11 @@
+import hashlib
 import json
 import logging
+import os
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from threading import Lock
+from threading import Lock, Thread
 from typing import Any
 
 import sentry_sdk
@@ -54,6 +57,196 @@ def enqueue(
             ),
         )
     return job_id
+
+
+def _profile_lock_key(profile_id: str) -> int:
+    digest = hashlib.sha256(f"outfit-prefetch:{profile_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
+def _lock_profile_jobs(connection: Any, profile_id: str) -> None:
+    if _is_postgres(connection):
+        connection.acquire_advisory_xact_lock(_profile_lock_key(profile_id))
+    else:
+        connection.execute("BEGIN IMMEDIATE")
+
+
+def _owner_clause(owner_id: str | None) -> tuple[str, tuple[str, ...]]:
+    if owner_id is None:
+        return "owner_id IS NULL", ()
+    return "owner_id=?", (owner_id,)
+
+
+def enqueue_outfit_prefetch(
+    owner_id: str,
+    profile_id: str,
+    payload: dict[str, Any],
+    queue_key: str,
+    *,
+    max_age: timedelta,
+    before_create: Callable[[Any], None] | None = None,
+) -> tuple[str, bool]:
+    """Queue one unclaimed set; run `before_create` only when inserting a new job."""
+    db.init_db()
+    owner_clause, owner_params = _owner_clause(owner_id)
+    with db.db_connection() as connection:
+        _lock_profile_jobs(connection, profile_id)
+        row_lock = " FOR UPDATE" if _is_postgres(connection) else ""
+        rows = connection.execute(
+            f"""SELECT * FROM jobs
+                WHERE kind='outfits' AND profile_id=? AND {owner_clause}
+                  AND status IN ('queued', 'running', 'done')
+                ORDER BY created_at DESC{row_lock}""",
+            (profile_id, *owner_params),
+        ).fetchall()
+        now = datetime.now(UTC)
+        for row in rows:
+            existing = _decode_job(row)
+            if existing is None:
+                continue
+            metadata = (existing.get("payload") or {}).get("_prefetch")
+            if not metadata:
+                if existing["status"] in {"queued", "running"}:
+                    created = _parse_timestamp(existing.get("created_at"))
+                    if created is not None and now - created <= max_age:
+                        return existing["id"], False
+                continue
+            if metadata.get("claimed"):
+                continue
+            if existing["status"] == "running":
+                # Let the active build finish, then its runner refreshes stale state.
+                return existing["id"], False
+            created = _parse_timestamp(existing.get("created_at"))
+            is_fresh = created is not None and now - created <= max_age
+            if (
+                metadata.get("queue_key") == queue_key
+                and is_fresh
+                and existing["status"] in {"queued", "running", "done"}
+            ):
+                return existing["id"], False
+            if existing["status"] in {"queued", "done"}:
+                connection.execute(
+                    "UPDATE jobs SET status='stale' WHERE id=? AND status=?",
+                    (existing["id"], existing["status"]),
+                )
+
+        if before_create is not None:
+            before_create(connection)
+
+        job_id = uuid.uuid4().hex
+        queued_payload = {
+            **payload,
+            "_prefetch": {"queue_key": queue_key, "claimed": False},
+        }
+        connection.execute(
+            """INSERT INTO jobs
+               (id, kind, owner_id, profile_id, status, payload_json, created_at)
+               VALUES (?, 'outfits', ?, ?, 'queued', ?, ?)""",
+            (
+                job_id,
+                owner_id,
+                profile_id,
+                json.dumps(queued_payload, ensure_ascii=False),
+                db.now_iso(),
+            ),
+        )
+    return job_id, True
+
+
+def _prefetch_result_is_available(connection: Any, result: dict[str, Any]) -> bool:
+    outfits = result.get("outfits")
+    if not isinstance(outfits, list) or not outfits:
+        return False
+
+    item_ids: set[str] = set()
+    for outfit in outfits:
+        pieces = outfit.get("pieces") if isinstance(outfit, dict) else None
+        if not isinstance(pieces, list) or not pieces:
+            return False
+        for piece in pieces:
+            item_id = piece.get("id") if isinstance(piece, dict) else None
+            if not item_id:
+                return False
+            item_ids.add(item_id)
+
+    placeholders = ",".join("?" for _ in item_ids)
+    rows = connection.execute(
+        f"SELECT id, availability FROM items WHERE id IN ({placeholders})",
+        tuple(item_ids),
+    ).fetchall()
+    if len(rows) != len(item_ids):
+        return False
+
+    unavailable_markers = ("soldout", "outofstock", "discontinued")
+    return all(
+        not any(
+            marker in str(row["availability"] or "").lower()
+            for marker in unavailable_markers
+        )
+        for row in rows
+    )
+
+
+def claim_outfit_prefetch(
+    owner_id: str,
+    profile_id: str,
+    queue_key: str,
+    *,
+    max_age: timedelta,
+) -> str | None:
+    """Claim a matching prepared outfit job once for its owning style."""
+    db.init_db()
+    owner_clause, owner_params = _owner_clause(owner_id)
+    with db.db_connection() as connection:
+        _lock_profile_jobs(connection, profile_id)
+        row_lock = " FOR UPDATE" if _is_postgres(connection) else ""
+        rows = connection.execute(
+            f"""SELECT * FROM jobs
+                WHERE kind='outfits' AND profile_id=? AND {owner_clause}
+                  AND status IN ('queued', 'running', 'done')
+                ORDER BY created_at DESC{row_lock}""",
+            (profile_id, *owner_params),
+        ).fetchall()
+        now = datetime.now(UTC)
+        for row in rows:
+            existing = _decode_job(row)
+            if existing is None:
+                continue
+            payload = existing.get("payload") or {}
+            metadata = payload.get("_prefetch")
+            if not metadata or metadata.get("claimed"):
+                continue
+            created = _parse_timestamp(existing.get("created_at"))
+            is_fresh = created is not None and now - created <= max_age
+            result = existing.get("result") or {}
+            result_key_matches = (
+                existing["status"] != "done"
+                or (
+                    result.get("_prefetch_key") == queue_key
+                    and _prefetch_result_is_available(connection, result)
+                )
+            )
+            if (
+                metadata.get("queue_key") == queue_key
+                and is_fresh
+                and result_key_matches
+            ):
+                metadata["claimed"] = True
+                connection.execute(
+                    "UPDATE jobs SET payload_json=? WHERE id=? AND status=?",
+                    (
+                        json.dumps(payload, ensure_ascii=False),
+                        existing["id"],
+                        existing["status"],
+                    ),
+                )
+                return existing["id"]
+            if existing["status"] in {"queued", "done"}:
+                connection.execute(
+                    "UPDATE jobs SET status='stale' WHERE id=? AND status=?",
+                    (existing["id"], existing["status"]),
+                )
+    return None
 
 
 def find_active(
@@ -154,6 +347,12 @@ def claim(job_id: str, worker_id: str) -> dict[str, Any] | None:
         else:
             with _SQLITE_CLAIM_LOCK:
                 connection.execute("BEGIN IMMEDIATE")
+                queued = connection.execute(
+                    "SELECT attempts FROM jobs WHERE id=? AND status='queued'",
+                    (job_id,),
+                ).fetchone()
+                if queued is None:
+                    return None
                 updated = connection.execute(
                     """UPDATE jobs
                        SET status='running', worker_id=?, attempts=attempts + 1,
@@ -166,7 +365,12 @@ def claim(job_id: str, worker_id: str) -> dict[str, Any] | None:
                     "SELECT * FROM jobs WHERE id=?",
                     (job_id,),
                 ).fetchone()
-                if row is None or dict(row).get("status") != "running":
+                if (
+                    row is None
+                    or dict(row).get("status") != "running"
+                    or dict(row).get("worker_id") != worker_id
+                    or dict(row).get("attempts") != queued["attempts"] + 1
+                ):
                     row = None
                 del updated
     return _decode_job(row)
@@ -218,6 +422,48 @@ def fail(job_id: str, status_code: int, detail: Any) -> None:
                 job_id,
             ),
         )
+
+
+def _resolve_stale_outfit_prefetch(
+    job_id: str, owner_id: str | None, profile_id: str
+) -> bool:
+    """Discard stale warmups, or requeue one already claimed by a user."""
+    db.init_db()
+    owner_clause, owner_params = _owner_clause(owner_id)
+    with db.db_connection() as connection:
+        _lock_profile_jobs(connection, profile_id)
+        row_lock = " FOR UPDATE" if _is_postgres(connection) else ""
+        row = connection.execute(
+            f"""SELECT * FROM jobs
+                WHERE id=? AND profile_id=? AND {owner_clause}
+                  AND status='running'{row_lock}""",
+            (job_id, profile_id, *owner_params),
+        ).fetchone()
+        existing = _decode_job(row)
+        if existing is None:
+            return False
+        payload = existing.get("payload") or {}
+        metadata = payload.get("_prefetch") or {}
+        if not metadata.get("claimed"):
+            connection.execute(
+                "UPDATE jobs SET status='stale', finished_at=? "
+                "WHERE id=? AND status='running'",
+                (db.now_iso(), job_id),
+            )
+            return False
+
+        request_payload = {
+            key: value for key, value in payload.items() if key != "_prefetch"
+        }
+        connection.execute(
+            """UPDATE jobs
+               SET status='queued', payload_json=?, result_json=NULL, error_json=NULL,
+                   attempts=0, worker_id=NULL, started_at=NULL, heartbeat_at=NULL,
+                   finished_at=NULL
+               WHERE id=? AND status='running'""",
+            (json.dumps(request_payload, ensure_ascii=False), job_id),
+        )
+        return True
 
 
 def _parse_timestamp(value: Any) -> datetime | None:
@@ -343,8 +589,12 @@ WORKER_KINDS = (
 def run_job(job: dict[str, Any]) -> None:
     from app import accounts
     from app.phase2_api import (
+        _board_profile,
+        _current_outfit_prefetch_key,
         _fetch_profile_items,
         _refill_vinted,
+        _run_inline_job,
+        _schedule_outfit_prefetch,
         _tag_pending_live,
         generate_outfits,
         update_board_taste,
@@ -367,8 +617,41 @@ def run_job(job: dict[str, Any]) -> None:
     try:
         payload = job.get("payload") or {}
         if kind == "outfits":
-            result = generate_outfits(OutfitRequest.model_validate(payload))
+            prefetch = payload.get("_prefetch") or {}
+            request_payload = {
+                key: value for key, value in payload.items() if key != "_prefetch"
+            }
+            outfit_request = OutfitRequest.model_validate(request_payload)
+            if prefetch.get("queue_key"):
+                result = generate_outfits(
+                    outfit_request, prefetch_key=prefetch["queue_key"]
+                )
+            else:
+                result = generate_outfits(outfit_request)
+            if prefetch.get("queue_key") and (
+                result.get("_prefetch_key") != prefetch["queue_key"]
+                or _current_outfit_prefetch_key(
+                    _board_profile(payload.get("board_id") or job["profile_id"])
+                )
+                != prefetch["queue_key"]
+            ):
+                raise HTTPException(409, "Outfit prefetch is stale")
             complete(job_id, result)
+            try:
+                latest = get(job_id, job.get("owner_id"))
+                latest_prefetch = (
+                    ((latest or {}).get("payload") or {}).get("_prefetch") or {}
+                )
+                active = _board_profile(payload.get("board_id") or job["profile_id"])
+                current_key = _current_outfit_prefetch_key(active)
+                if (
+                    not prefetch
+                    or latest_prefetch.get("claimed")
+                    or result.get("_prefetch_key") != current_key
+                ):
+                    _schedule_outfit_prefetch(active)
+            except Exception:
+                logger.exception("Unable to refresh outfit prefetch after job %s", job_id)
             return
         if kind == "taste_update":
             complete(job_id, update_board_taste(payload.get("board_id") or job["profile_id"]))
@@ -417,6 +700,35 @@ def run_job(job: dict[str, Any]) -> None:
             return
         fail(job_id, 400, "Unsupported job kind")
     except HTTPException as exc:
+        prefetch = (job.get("payload") or {}).get("_prefetch") or {}
+        if (
+            kind == "outfits"
+            and prefetch
+            and exc.status_code == 409
+            and exc.detail == "Outfit prefetch is stale"
+        ):
+            was_claimed = _resolve_stale_outfit_prefetch(
+                job_id, job.get("owner_id"), job["profile_id"]
+            )
+            if was_claimed:
+                if os.getenv("QUENYA_JOB_RUNNER", "inline").strip().lower() == "inline":
+                    Thread(
+                        target=_run_inline_job,
+                        args=(job_id,),
+                        name=f"outfit-refresh-{job_id[:8]}",
+                        daemon=True,
+                    ).start()
+            else:
+                try:
+                    active = _board_profile(
+                        (job.get("payload") or {}).get("board_id") or job["profile_id"]
+                    )
+                    _schedule_outfit_prefetch(active)
+                except Exception:
+                    logger.exception(
+                        "Unable to refresh stale outfit prefetch for job %s", job_id
+                    )
+            return
         fail(job_id, exc.status_code, exc.detail)
     except Exception:
         logger.exception("Job %s (%s) failed", job_id, kind)
