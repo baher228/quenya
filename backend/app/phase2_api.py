@@ -1518,28 +1518,33 @@ def _schedule_outfit_prefetch(active: dict[str, Any]) -> str | None:
             return None
         swiped_items = db.profile_swipe_items(active["id"])
         queue_key = _outfit_prefetch_key(active, current, swiped_items)
-        job_id, created = jobs.enqueue_outfit_prefetch(
-            owner_id,
-            active["id"],
-            {
-                "board_id": active["id"],
-                "count": 3,
-                "locked_ids": [],
-                "exclude_ids": [],
-            },
-            queue_key,
-            max_age=_OUTFIT_PREFETCH_MAX_AGE,
-        )
-        if not created:
-            return job_id
-
         try:
-            enforce_user_rate_limit(
-                owner_id, "outfits", limit=outfits_rate_limit()
+            job_id, created = jobs.enqueue_outfit_prefetch(
+                owner_id,
+                active["id"],
+                {
+                    "board_id": active["id"],
+                    "count": 3,
+                    "locked_ids": [],
+                    "exclude_ids": [],
+                },
+                queue_key,
+                max_age=_OUTFIT_PREFETCH_MAX_AGE,
+                # Keep warmups out of the interactive request quota and reserve
+                # their own budget before the job becomes visible to workers.
+                before_create=lambda connection: enforce_user_rate_limit(
+                    owner_id,
+                    "outfit_prefetch",
+                    limit=outfits_rate_limit(),
+                    connection=connection,
+                ),
             )
         except HTTPException as exc:
-            jobs.fail(job_id, exc.status_code, exc.detail)
-            return None
+            if exc.status_code == 429:
+                return None
+            raise
+        if not created:
+            return job_id
 
         runner = os.getenv("QUENYA_JOB_RUNNER", "inline").strip().lower()
         if runner not in {"inline", "worker"}:

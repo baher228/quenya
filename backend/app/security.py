@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Any
 
 from fastapi import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -42,7 +43,13 @@ def api_rate_window_s() -> float:
     return float(_int_env("QUENYA_API_RATE_WINDOW_S", 60))
 
 
-def enforce_user_rate_limit(owner_id: str | None, action: str, *, limit: int) -> None:
+def enforce_user_rate_limit(
+    owner_id: str | None,
+    action: str,
+    *,
+    limit: int,
+    connection: Any | None = None,
+) -> None:
     """Raise 429 when the per-user action bucket is exhausted."""
     if not owner_id or limit < 1:
         return
@@ -52,6 +59,7 @@ def enforce_user_rate_limit(owner_id: str | None, action: str, *, limit: int) ->
             bucket,
             limit=limit,
             window_seconds=api_rate_window_s(),
+            connection=connection,
         )
     except Exception:
         logger.warning("rate limit check failed for %s; allowing", bucket, exc_info=True)

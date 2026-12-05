@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from threading import Lock, Thread
 from typing import Any
@@ -83,8 +84,9 @@ def enqueue_outfit_prefetch(
     queue_key: str,
     *,
     max_age: timedelta,
+    before_create: Callable[[Any], None] | None = None,
 ) -> tuple[str, bool]:
-    """Queue one unclaimed outfit set for this owner's current style state."""
+    """Queue one unclaimed set; run `before_create` only when inserting a new job."""
     db.init_db()
     owner_clause, owner_params = _owner_clause(owner_id)
     with db.db_connection() as connection:
@@ -127,6 +129,9 @@ def enqueue_outfit_prefetch(
                     "UPDATE jobs SET status='stale' WHERE id=? AND status=?",
                     (existing["id"], existing["status"]),
                 )
+
+        if before_create is not None:
+            before_create(connection)
 
         job_id = uuid.uuid4().hex
         queued_payload = {
