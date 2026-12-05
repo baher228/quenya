@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
 
-from app import db, images, jobs
+from app import db, images, jobs, live_taste
 from app.accessories import is_accessory_slot
 from app.accounts import context_user, current_user, in_request
 from app.config import CONTEXT_SOURCES, SHARED_CORE_ENABLED, SHOP_TIERS, SPORT_CONTEXTS
@@ -1194,7 +1194,14 @@ def deck(
     )
     request_number = db.next_deck_request(active["id"])
     core = _core()
-    # Plain taste scores from the ranking pass, reused below instead of rescoring each item.
+    swiped_items = db.profile_swipe_items(active["id"])
+    # Optional per-swipe learning: tag keep-rate lifts from this board's swipes so far, so
+    # the deck reacts before the background taste update rewrites the profile.
+    live_enabled, live_weight, live_half_life = live_taste.settings()
+    live_lifts = (
+        live_taste.tag_lifts(swiped_items, half_life=live_half_life) if live_enabled else None
+    )
+    # Taste scores from the ranking pass, reused below instead of rescoring each item.
     taste_scores: dict[str, float] = {}
     tag_ranked = rank_items(
         candidates,
@@ -1204,8 +1211,9 @@ def deck(
         core_profile=as_profile(core) if SHARED_CORE_ENABLED else None,
         swipe_count=swipe_count,
         taste_scores=taste_scores,
+        live_lifts=live_lifts,
+        live_weight=live_weight,
     )
-    swiped_items = db.profile_swipe_items(active["id"])
     recent_item_ids = db.recent_deck_item_ids(active["id"]) if arm == "embed" else []
     vector_ids = list(dict.fromkeys([
         *[item["id"] for item in tag_ranked[:LOOKALIKE_VECTOR_WINDOW]],
@@ -1317,7 +1325,8 @@ def deck(
             "profile_id": active["id"],
             "item_id": item["id"],
             "arm": arm,
-            "policy": "clip32_mix_bootdiv" if use_embed else "tags",
+            "policy": ("clip32_mix_bootdiv" if use_embed else "tags")
+            + ("+live" if live_lifts else ""),
             "position": index,
             "score": float(
                 scores[item["id"]] if item["id"] in scores
