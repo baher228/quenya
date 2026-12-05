@@ -305,6 +305,12 @@ def claim(job_id: str, worker_id: str) -> dict[str, Any] | None:
         else:
             with _SQLITE_CLAIM_LOCK:
                 connection.execute("BEGIN IMMEDIATE")
+                queued = connection.execute(
+                    "SELECT attempts FROM jobs WHERE id=? AND status='queued'",
+                    (job_id,),
+                ).fetchone()
+                if queued is None:
+                    return None
                 updated = connection.execute(
                     """UPDATE jobs
                        SET status='running', worker_id=?, attempts=attempts + 1,
@@ -317,7 +323,12 @@ def claim(job_id: str, worker_id: str) -> dict[str, Any] | None:
                     "SELECT * FROM jobs WHERE id=?",
                     (job_id,),
                 ).fetchone()
-                if row is None or dict(row).get("status") != "running":
+                if (
+                    row is None
+                    or dict(row).get("status") != "running"
+                    or dict(row).get("worker_id") != worker_id
+                    or dict(row).get("attempts") != queued["attempts"] + 1
+                ):
                     row = None
                 del updated
     return _decode_job(row)
