@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import io
@@ -5,13 +6,14 @@ import json
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Thread
 from time import monotonic, sleep
 from typing import Annotated, Any
 
 import numpy as np
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
 
@@ -234,13 +236,17 @@ def _enqueue_durable_job(
     kind: str,
     profile_id: str,
     payload: dict[str, Any],
+    *,
+    start_now: bool = False,
 ) -> str:
+    """Record a job and run it: in this process when the runner is inline (or when
+    `start_now` asks for it), otherwise by `python -m app.worker`."""
     owner_id = _owner_id()
     runner = os.getenv("QUENYA_JOB_RUNNER", "inline").strip().lower()
     if runner not in {"inline", "worker"}:
         raise ValueError("QUENYA_JOB_RUNNER must be inline or worker")
     job_id = jobs.enqueue(kind, owner_id, profile_id, payload)
-    if runner == "inline":
+    if runner == "inline" or start_now:
         Thread(
             target=_run_inline_job,
             args=(job_id,),
@@ -1352,11 +1358,83 @@ def swipe(body: SwipeRequest) -> dict[str, Any]:
     }
 
 
-@router.post("/api/taste/update")
-def taste_update(body: TasteUpdateRequest | None = None) -> dict[str, Any]:
-    return _taste_update_result(
-        _board_profile(body.board_id if body else None)
+# A board's taste update reuses a queued or running job younger than this.
+_TASTE_JOB_REUSE_AGE = timedelta(minutes=10)
+# How long the compatibility endpoint waits, and how often it looks.
+_TASTE_JOB_WAIT_S = 300.0
+_TASTE_JOB_POLL_S = 0.5
+
+
+def update_board_taste(board_id: str | None) -> dict[str, Any]:
+    """Run one taste update for a board now. The `taste_update` job runs this."""
+    return _taste_update_result(_board_profile(board_id))
+
+
+def _enqueue_taste_job(board_id: str | None) -> str:
+    """Queue a taste update for a board, or join the one already queued or running.
+
+    The model call takes seconds to a minute. Running it as a job keeps it off the request
+    threads, and a second request for the same board (a double tap, or the web and iPhone
+    apps at once) shares the first job instead of racing it to the next version.
+    """
+    active = _board_profile(board_id)
+    existing = jobs.find_active("taste_update", active["id"], max_age=_TASTE_JOB_REUSE_AGE)
+    if existing is not None:
+        return existing["id"]
+    # Start it here rather than waiting for the worker: the worker runs one job at a time
+    # by default, and a taste update shouldn't queue behind a catalogue fetch. The job row
+    # still de-duplicates and serves polling, and the worker's stale-job sweep re-runs it
+    # if this process dies mid-update.
+    return _enqueue_durable_job(
+        "taste_update", active["id"], {"board_id": active["id"]}, start_now=True
     )
+
+
+def _job_status(job_id: str) -> dict[str, Any]:
+    job = jobs.get(job_id, _owner_id())
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    result: dict[str, Any] = {"status": job["status"]}
+    if job["status"] == "done":
+        result["result"] = job["result"]
+    elif job["status"] == "error":
+        result["error"] = job["error"]
+    return result
+
+
+@router.post("/api/taste/jobs", status_code=202)
+def enqueue_taste_job(body: TasteUpdateRequest | None = None) -> dict[str, str]:
+    job_id = _enqueue_taste_job(body.board_id if body else None)
+    return {"job_id": job_id, "status": "queued"}
+
+
+@router.get("/api/taste/jobs/{job_id}")
+def get_taste_job(job_id: str) -> dict[str, Any]:
+    return _job_status(job_id)
+
+
+@router.post("/api/taste/update")
+async def taste_update(body: TasteUpdateRequest | None = None) -> dict[str, Any]:
+    """Compatibility endpoint for app builds that expect the new version in the response.
+
+    It runs the same job as `/api/taste/jobs` and waits for it asynchronously, so no request
+    thread is held for the length of the model call.
+    """
+    job_id = await run_in_threadpool(_enqueue_taste_job, body.board_id if body else None)
+    deadline = monotonic() + _TASTE_JOB_WAIT_S
+    while True:
+        status = await run_in_threadpool(_job_status, job_id)
+        if status["status"] == "done":
+            return status["result"]
+        if status["status"] == "error":
+            error = status.get("error") or {}
+            raise HTTPException(
+                status_code=int(error.get("status_code") or 500),
+                detail=error.get("detail") or "Taste update failed",
+            )
+        if monotonic() >= deadline:
+            raise HTTPException(status_code=504, detail="Your taste is still updating")
+        await asyncio.sleep(_TASTE_JOB_POLL_S)
 
 
 @router.get("/api/taste")
@@ -1532,15 +1610,7 @@ def enqueue_outfit_job(body: OutfitRequest) -> dict[str, str]:
 
 @router.get("/api/outfits/jobs/{job_id}")
 def get_outfit_job(job_id: str) -> dict[str, Any]:
-    job = jobs.get(job_id, _owner_id())
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
-    result: dict[str, Any] = {"status": job["status"]}
-    if job["status"] == "done":
-        result["result"] = job["result"]
-    elif job["status"] == "error":
-        result["error"] = job["error"]
-    return result
+    return _job_status(job_id)
 
 
 @router.post("/api/outfits", response_model=None)

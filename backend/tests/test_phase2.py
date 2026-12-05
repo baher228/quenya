@@ -17,7 +17,6 @@ from app.schemas import (
     SwapRequest,
     SwipeRequest,
     TasteProfile,
-    TasteUpdateRequest,
     VerdictRequest,
 )
 
@@ -1056,7 +1055,7 @@ def test_taste_update_board_id_consumes_only_target_signals(
         ),
     )
 
-    result = phase2_api.taste_update(TasteUpdateRequest(board_id="board-b"))
+    result = phase2_api.update_board_taste("board-b")
 
     assert result["version"] == 2
     assert not db.unconsumed_signals("board-b")["swipes"]
@@ -1097,7 +1096,7 @@ def test_taste_update_without_body_uses_active_profile(monkeypatch, tmp_path):
         ),
     )
 
-    result = phase2_api.taste_update()
+    result = phase2_api.update_board_taste(None)
 
     assert result["version"] == 2
     assert not db.unconsumed_signals("board-a")["swipes"]
@@ -1137,7 +1136,8 @@ def test_swipe_deck_and_taste_reject_foreign_board_ids(monkeypatch):
         lambda: phase2_api.swipe(
             SwipeRequest(item_id="item", liked=True, board_id="foreign")
         ),
-        lambda: phase2_api.taste_update(TasteUpdateRequest(board_id="foreign")),
+        lambda: phase2_api.update_board_taste("foreign"),
+        lambda: phase2_api._enqueue_taste_job("foreign"),
         lambda: phase2_api.taste_history(board_id="foreign"),
     )
     for request in requests:

@@ -56,6 +56,30 @@ def enqueue(
     return job_id
 
 
+def find_active(
+    kind: str, profile_id: str, *, max_age: timedelta
+) -> dict[str, Any] | None:
+    """The newest queued or running job of this kind for a board, if it is recent.
+
+    The age limit keeps a job orphaned by a crashed inline runner from being reused forever.
+    """
+    db.init_db()
+    with db.db_connection() as connection:
+        row = connection.execute(
+            """SELECT * FROM jobs WHERE kind=? AND profile_id=?
+               AND status IN ('queued', 'running')
+               ORDER BY created_at DESC LIMIT 1""",
+            (kind, profile_id),
+        ).fetchone()
+    job = _decode_job(row)
+    if job is None:
+        return None
+    created = _parse_timestamp(job.get("created_at"))
+    if created is None or datetime.now(UTC) - created > max_age:
+        return None
+    return job
+
+
 def get(job_id: str, owner_id: str | None) -> dict[str, Any] | None:
     db.init_db()
     owner_clause = "owner_id IS NULL" if owner_id is None else "owner_id=?"
@@ -308,6 +332,7 @@ def _load_owner(owner_id: str | None) -> dict[str, Any] | None:
 
 WORKER_KINDS = (
     "outfits",
+    "taste_update",
     "catalogue_fetch",
     "vinted_refill",
     "live_tag",
@@ -322,6 +347,7 @@ def run_job(job: dict[str, Any]) -> None:
         _refill_vinted,
         _tag_pending_live,
         generate_outfits,
+        update_board_taste,
     )
     from app.schemas import OutfitRequest
     from app.vinted_retention import run_retention
@@ -343,6 +369,9 @@ def run_job(job: dict[str, Any]) -> None:
         if kind == "outfits":
             result = generate_outfits(OutfitRequest.model_validate(payload))
             complete(job_id, result)
+            return
+        if kind == "taste_update":
+            complete(job_id, update_board_taste(payload.get("board_id") or job["profile_id"]))
             return
         if kind == "catalogue_fetch":
             _fetch_profile_items(
@@ -395,6 +424,8 @@ def run_job(job: dict[str, Any]) -> None:
         detail = (
             "Outfit generation failed"
             if kind == "outfits"
+            else "Taste update failed"
+            if kind == "taste_update"
             else f"{kind} job failed"
         )
         fail(job_id, 500, detail)
