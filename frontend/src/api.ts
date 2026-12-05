@@ -81,27 +81,26 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, data?: unknown) =>
   req<T>(path, { method: "POST", body: data === undefined ? undefined : JSON.stringify(data) });
 
-type OutfitJobResponse = {
+type JobResponse<T> = {
   status: "queued" | "running" | "done" | "error";
-  result?: OutfitsResponse;
+  result?: T;
   error?: { status_code: number; detail: unknown };
 };
 
-async function pollOutfitJob(jobId: string): Promise<OutfitsResponse> {
+/** Poll a background job (outfits, taste updates) until it finishes or the deadline passes. */
+async function pollJob<T>(path: string, stillWorking: string, intervalMs: number): Promise<T> {
   const deadline = Date.now() + 5 * 60_000;
   while (Date.now() < deadline) {
-    const delay = Math.min(1_500, deadline - Date.now());
+    const delay = Math.min(intervalMs, deadline - Date.now());
     await new Promise(resolve => window.setTimeout(resolve, delay));
     if (Date.now() >= deadline) break;
-    const job = await req<OutfitJobResponse>(
-      `/api/outfits/jobs/${encodeURIComponent(jobId)}`,
-    );
+    const job = await req<JobResponse<T>>(path);
     if (job.status === "done" && job.result) return job.result;
     if (job.status === "error" && job.error) {
       throw apiErrorFromDetail(job.error.detail, job.error.status_code);
     }
   }
-  throw new ApiError("Outfits are still being made", 504);
+  throw new ApiError(stillWorking, 504);
 }
 
 export const api = {
@@ -148,8 +147,15 @@ export const api = {
   },
   swipe: (item_id: string, liked: boolean, board_id?: string) =>
     post<{ swipes_since_update: number; update_due: boolean }>("/api/swipe", { item_id, liked, board_id }),
-  updateTaste: (board_id?: string) =>
-    post<TasteVersion>("/api/taste/update", board_id ? { board_id } : undefined),
+  /** Runs as a server job (shared with any update already running for the board). */
+  updateTaste: async (board_id?: string) => {
+    const job = await post<{ job_id: string; status: string }>(
+      "/api/taste/jobs", board_id ? { board_id } : undefined,
+    );
+    return pollJob<TasteVersion>(
+      `/api/taste/jobs/${encodeURIComponent(job.job_id)}`, "Your taste is still updating", 1_000,
+    );
+  },
   taste: (board_id?: string) =>
     req<TasteState>(`/api/taste${board_id ? `?board_id=${encodeURIComponent(board_id)}` : ""}`),
   outfits: async (count: number, locked_ids: string[] = [], exclude_ids: string[] = [], board_id?: string) => {
@@ -157,7 +163,9 @@ export const api = {
       "/api/outfits/jobs",
       { count, locked_ids, exclude_ids, board_id },
     );
-    return pollOutfitJob(job.job_id);
+    return pollJob<OutfitsResponse>(
+      `/api/outfits/jobs/${encodeURIComponent(job.job_id)}`, "Outfits are still being made", 1_500,
+    );
   },
   swap: (outfitId: string, item_id: string, exclude_ids: string[] = [], board_id?: string) =>
     post<Outfit | { outfit: Outfit }>(`/api/outfits/${outfitId}/swap`, { item_id, exclude_ids, board_id }).then(r => ("outfit" in r ? r.outfit : r)),

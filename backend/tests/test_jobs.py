@@ -1,6 +1,7 @@
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
-from threading import Thread
+from threading import Event, Thread
+from time import sleep
 
 import pytest
 from fastapi import HTTPException
@@ -462,3 +463,166 @@ def test_runner_maps_unexpected_errors(isolated_jobs_db, monkeypatch, caplog):
     }
     assert "sensitive internal details" in caplog.text
     assert captured == [True]
+
+
+def _fake_taste_result(contexts, *, fail_with=None):
+    def run(profile):
+        contexts.append((profile["id"], (accounts.context_user() or {}).get("id")))
+        if fail_with is not None:
+            raise fail_with
+        return {
+            "version": 2,
+            "profile": {"likes": {"workwear": 1.0}},
+            "changes": ["+ workwear"],
+            "request_id": "taste-request",
+            "latency_ms": 5,
+        }
+
+    return run
+
+
+def test_legacy_taste_update_runs_as_a_job_and_returns_the_new_version(
+    isolated_jobs_db, monkeypatch
+):
+    owner, token = _user_and_profile("Taste")
+    contexts = []
+    monkeypatch.setattr(phase2_api, "_taste_update_result", _fake_taste_result(contexts))
+    monkeypatch.setenv("QUENYA_JOB_RUNNER", "inline")
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/api/taste/update",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"board_id": f"profile-{owner['id']}"},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["version"] == 2
+    assert response.json()["request_id"] == "taste-request"
+    # The job ran as the signed-in owner, on the requested board.
+    assert contexts == [(f"profile-{owner['id']}", owner["id"])]
+
+
+def test_legacy_taste_update_keeps_the_job_error_status(isolated_jobs_db, monkeypatch):
+    owner, token = _user_and_profile("No signals")
+    monkeypatch.setattr(
+        phase2_api,
+        "_taste_update_result",
+        _fake_taste_result([], fail_with=HTTPException(409, "No unconsumed taste signals")),
+    )
+    monkeypatch.setenv("QUENYA_JOB_RUNNER", "inline")
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/api/taste/update",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"board_id": f"profile-{owner['id']}"},
+        )
+
+    assert response.status_code == 409
+    assert "No unconsumed taste signals" in response.text
+
+
+def _blocking_taste_result(release: Event, started: Event):
+    def run(_profile):
+        started.set()
+        assert release.wait(10)
+        return {"version": 2, "profile": {}, "changes": [], "request_id": None,
+                "latency_ms": 1}
+
+    return run
+
+
+def test_taste_jobs_start_at_once_even_with_the_worker_runner(isolated_jobs_db, monkeypatch):
+    owner, token = _user_and_profile("Prompt")
+    release, started = Event(), Event()
+    monkeypatch.setattr(
+        phase2_api, "_taste_update_result", _blocking_taste_result(release, started)
+    )
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/api/taste/jobs",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"board_id": f"profile-{owner['id']}"},
+        )
+        assert response.status_code == 202, response.text
+        assert started.wait(5), "the taste job should not wait for the worker"
+        release.set()
+
+
+def test_legacy_taste_update_times_out_and_leaves_the_job_running(
+    isolated_jobs_db, monkeypatch
+):
+    owner, token = _user_and_profile("Slow")
+    release, started = Event(), Event()
+    monkeypatch.setattr(
+        phase2_api, "_taste_update_result", _blocking_taste_result(release, started)
+    )
+    monkeypatch.setattr(phase2_api, "_TASTE_JOB_WAIT_S", 0.0)
+    board = f"profile-{owner['id']}"
+
+    try:
+        with TestClient(main.app) as client:
+            response = client.post(
+                "/api/taste/update",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"board_id": board},
+            )
+        assert response.status_code == 504
+        assert started.wait(5)
+        running = jobs.find_active("taste_update", board, max_age=timedelta(minutes=10))
+        assert running is not None and running["status"] == "running"
+    finally:
+        release.set()
+
+
+def test_taste_jobs_are_shared_per_board_and_owner_scoped(isolated_jobs_db, monkeypatch):
+    owner, token = _user_and_profile("Shared")
+    _other, other_token = _user_and_profile("Someone else")
+    board = f"profile-{owner['id']}"
+    headers = {"Authorization": f"Bearer {token}"}
+    release, started = Event(), Event()
+    monkeypatch.setattr(
+        phase2_api, "_taste_update_result", _blocking_taste_result(release, started)
+    )
+
+    with TestClient(main.app) as client:
+        first = client.post("/api/taste/jobs", headers=headers, json={"board_id": board})
+        second = client.post("/api/taste/jobs", headers=headers, json={"board_id": board})
+        assert first.status_code == 202, first.text
+        job_id = first.json()["job_id"]
+        assert second.json()["job_id"] == job_id
+        assert started.wait(5)
+
+        running = client.get(f"/api/taste/jobs/{job_id}", headers=headers)
+        release.set()
+        for _ in range(100):
+            done = client.get(f"/api/taste/jobs/{job_id}", headers=headers)
+            if done.json()["status"] == "done":
+                break
+            sleep(0.05)
+        stranger = client.get(
+            f"/api/taste/jobs/{job_id}",
+            headers={"Authorization": f"Bearer {other_token}"},
+        )
+        # Once the job has finished, the next request starts a fresh one.
+        third = client.post("/api/taste/jobs", headers=headers, json={"board_id": board})
+
+    assert running.json() == {"status": "running"}
+    assert done.json()["status"] == "done"
+    assert done.json()["result"]["version"] == 2
+    assert stranger.status_code == 404
+    assert third.json()["job_id"] != job_id
+
+
+def test_an_orphaned_taste_job_is_not_reused(isolated_jobs_db):
+    owner, _token = _user_and_profile("Orphan")
+    board = f"profile-{owner['id']}"
+    job_id = jobs.enqueue("taste_update", owner["id"], board, {"board_id": board})
+    old = (datetime.now(UTC) - timedelta(minutes=11)).isoformat()
+    with db.db_connection() as connection:
+        connection.execute("UPDATE jobs SET created_at=? WHERE id=?", (old, job_id))
+
+    assert jobs.find_active("taste_update", board, max_age=timedelta(minutes=10)) is None
+    assert jobs.find_active("taste_update", board, max_age=timedelta(minutes=20))["id"] == job_id

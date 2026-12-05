@@ -469,7 +469,7 @@ def test_forced_board_creation_and_taste_updates_are_board_local(monkeypatch, tm
         phase2_api.swipe(SwipeRequest(item_id=f"item-{index}", liked=True))
     phase2_api.activate_board(created_b["profile_id"])
     phase2_api.swipe(SwipeRequest(item_id="item-3", liked=False))
-    result = phase2_api.taste_update()
+    result = phase2_api.update_board_taste(None)
 
     counts = {board["id"]: board["counts"]["swipes"] for board in phase2_api.boards()}
     assert counts == {created_a["profile_id"]: 3, created_b["profile_id"]: 1}
