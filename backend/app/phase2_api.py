@@ -1533,6 +1533,14 @@ def _schedule_outfit_prefetch(active: dict[str, Any]) -> str | None:
         if not created:
             return job_id
 
+        try:
+            enforce_user_rate_limit(
+                owner_id, "outfits", limit=outfits_rate_limit()
+            )
+        except HTTPException as exc:
+            jobs.fail(job_id, exc.status_code, exc.detail)
+            return None
+
         runner = os.getenv("QUENYA_JOB_RUNNER", "inline").strip().lower()
         if runner not in {"inline", "worker"}:
             raise ValueError("QUENYA_JOB_RUNNER must be inline or worker")
