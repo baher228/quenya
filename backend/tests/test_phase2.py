@@ -1311,6 +1311,12 @@ def test_swap_and_verdict_use_board_id_to_match_outfit(monkeypatch):
             or (2, _taste_profile(), SimpleNamespace(request_id="taste-2"), None)
         ),
     )
+    scheduled_profiles = []
+    monkeypatch.setattr(
+        phase2_api,
+        "_schedule_outfit_prefetch",
+        lambda profile: scheduled_profiles.append(profile["id"]),
+    )
 
     result = phase2_api.verdict(
         "outfit-b", VerdictRequest(verdict="like", board_id="board-b")
@@ -1318,6 +1324,7 @@ def test_swap_and_verdict_use_board_id_to_match_outfit(monkeypatch):
 
     assert result["outfit"]["verdict"] == "like"
     assert profile_ids == ["board-b", "board-b"]
+    assert scheduled_profiles == ["board-b"]
 
     def no_signals(_profile):
         raise ValueError("No unconsumed taste signals")
