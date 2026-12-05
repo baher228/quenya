@@ -298,14 +298,57 @@ def test_prefetch_starts_immediately_outside_worker_queue(
     assert first_id == second_id
     assert jobs.get(first_id, owner["id"])["status"] == "queued"
     assert started == [(phase2_api._run_inline_job, (first_id,))]
+    with db.db_connection() as connection:
+        rate_limit_hits = connection.execute(
+            "SELECT COUNT(*) FROM rate_limit_events WHERE bucket=?",
+            (f"api:outfit_prefetch:{owner['id']}",),
+        ).fetchone()[0]
+    assert rate_limit_hits == 1
 
 
-def test_prefetch_respects_outfit_rate_limit(isolated_jobs_db, monkeypatch):
+def test_prefetch_quota_does_not_consume_outfit_request_quota(
+    isolated_jobs_db, monkeypatch
+):
+    owner, _token = _user_and_profile("Separate prefetch quota")
+    profile_id = f"profile-{owner['id']}"
+    db.save_taste_version(profile_id, 1, {"likes": {}}, {}, "taste")
+
+    class CapturedThread:
+        def __init__(self, **_kwargs):
+            pass
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(phase2_api, "_owner_id", lambda: owner["id"])
+    monkeypatch.setattr(phase2_api, "_core", lambda: {"rules": []})
+    monkeypatch.setattr(phase2_api, "SHARED_CORE_ENABLED", False)
+    monkeypatch.setattr(phase2_api, "Thread", CapturedThread)
+    monkeypatch.setattr(phase2_api, "outfits_rate_limit", lambda: 2)
+    active = {
+        "id": profile_id,
+        "brief": {"text": "Relaxed workwear", "looking_for": "outfits"},
+    }
+
+    phase2_api.enforce_user_rate_limit(owner["id"], "outfits", limit=2)
+    assert phase2_api._schedule_outfit_prefetch(active) is not None
+    phase2_api.enforce_user_rate_limit(owner["id"], "outfits", limit=2)
+    with pytest.raises(HTTPException) as exc:
+        phase2_api.enforce_user_rate_limit(owner["id"], "outfits", limit=2)
+
+    assert exc.value.status_code == 429
+
+
+def test_prefetch_is_not_queued_when_rate_limited(isolated_jobs_db, monkeypatch):
     owner, _token = _user_and_profile("Rate-limited prefetch")
     profile_id = f"profile-{owner['id']}"
     db.save_taste_version(profile_id, 1, {"likes": {}}, {}, "taste")
 
-    def rate_limited(*_args, **_kwargs):
+    def rate_limited(owner_id, action, *, limit, connection=None):
+        assert owner_id == owner["id"]
+        assert action == "outfit_prefetch"
+        assert limit == phase2_api.outfits_rate_limit()
+        assert connection is not None
         raise HTTPException(429, "Too many requests, try again later")
 
     monkeypatch.setattr(phase2_api, "_owner_id", lambda: owner["id"])
@@ -320,11 +363,11 @@ def test_prefetch_respects_outfit_rate_limit(isolated_jobs_db, monkeypatch):
     assert phase2_api._schedule_outfit_prefetch(active) is None
     with db.db_connection() as connection:
         row = connection.execute(
-            "SELECT status FROM jobs WHERE profile_id=? AND kind='outfits'",
+            "SELECT COUNT(*) FROM jobs WHERE profile_id=? AND kind='outfits'",
             (profile_id,),
         ).fetchone()
 
-    assert row["status"] == "error"
+    assert row[0] == 0
 
 
 def test_unclaimed_stale_prefetch_is_discarded_and_refreshed(
