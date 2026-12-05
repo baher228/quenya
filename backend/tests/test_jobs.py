@@ -93,6 +93,168 @@ def test_sqlite_concurrent_claims_do_not_duplicate_jobs(isolated_jobs_db):
     assert set(claimed) == job_ids
 
 
+def test_outfit_prefetch_is_private_and_claimed_once(isolated_jobs_db):
+    max_age = timedelta(minutes=20)
+    payload = {"board_id": "profile-a", "count": 3}
+    first_id, created = jobs.enqueue_outfit_prefetch(
+        "owner-a", "profile-a", payload, "state-a", max_age=max_age
+    )
+    reused_id, created_again = jobs.enqueue_outfit_prefetch(
+        "owner-a", "profile-a", payload, "state-a", max_age=max_age
+    )
+    other_owner_id, other_created = jobs.enqueue_outfit_prefetch(
+        "owner-b", "profile-a", payload, "state-b", max_age=max_age
+    )
+
+    assert created is True
+    assert reused_id == first_id
+    assert created_again is False
+    assert other_created is True
+    assert other_owner_id != first_id
+    assert jobs.get(first_id, "owner-b") is None
+    assert jobs.claim_outfit_prefetch(
+        "owner-a", "profile-a", "state-a", max_age=max_age
+    ) == first_id
+    assert jobs.claim_outfit_prefetch(
+        "owner-a", "profile-a", "state-a", max_age=max_age
+    ) is None
+    assert jobs.claim_outfit_prefetch(
+        "owner-b", "profile-a", "state-b", max_age=max_age
+    ) == other_owner_id
+
+
+def test_done_outfit_prefetch_requires_matching_result_key(isolated_jobs_db):
+    job_id, _created = jobs.enqueue_outfit_prefetch(
+        "owner", "profile", {"board_id": "profile", "count": 3}, "state-a",
+        max_age=timedelta(minutes=20),
+    )
+    jobs.complete(job_id, {"_prefetch_key": "state-b", "outfits": []})
+
+    assert jobs.claim_outfit_prefetch(
+        "owner", "profile", "state-a", max_age=timedelta(minutes=20)
+    ) is None
+    assert jobs.get(job_id, "owner")["status"] == "stale"
+
+
+def test_outfit_prefetch_key_tracks_private_style_state(monkeypatch):
+    active = {
+        "id": "profile-a",
+        "brief": {"text": "Relaxed workwear", "budget_gbp": 200},
+    }
+    current = {"version": 2, "profile": {"likes": {"workwear": 0.8}}}
+    swipes = [({"id": "item-1"}, True)]
+    monkeypatch.setattr(phase2_api, "_owner_id", lambda: "owner-a")
+
+    original = phase2_api._outfit_prefetch_key(active, current, swipes)
+    changed_brief = phase2_api._outfit_prefetch_key(
+        active | {"brief": {"text": "Minimal tailoring", "budget_gbp": 200}},
+        current,
+        swipes,
+    )
+    changed_taste = phase2_api._outfit_prefetch_key(
+        active, current | {"version": 3}, swipes
+    )
+    changed_swipes = phase2_api._outfit_prefetch_key(
+        active, current, [({"id": "item-1"}, False)]
+    )
+    monkeypatch.setattr(phase2_api, "_owner_id", lambda: "owner-b")
+    changed_owner = phase2_api._outfit_prefetch_key(active, current, swipes)
+
+    assert len({original, changed_brief, changed_taste, changed_swipes, changed_owner}) == 5
+
+
+def test_outfit_endpoint_claims_only_the_matching_prefetch(
+    isolated_jobs_db, monkeypatch
+):
+    owner, token = _user_and_profile("Prefetch")
+    profile_id = f"profile-{owner['id']}"
+    monkeypatch.setattr(
+        phase2_api, "_current_outfit_prefetch_key", lambda _active: "state-a"
+    )
+    monkeypatch.setattr(phase2_api, "_schedule_outfit_prefetch", lambda _active: None)
+    job_id, _created = jobs.enqueue_outfit_prefetch(
+        owner["id"],
+        profile_id,
+        {"board_id": profile_id, "count": 3},
+        "state-a",
+        max_age=timedelta(minutes=20),
+    )
+    jobs.complete(job_id, {"_prefetch_key": "state-a", "outfits": []})
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/api/outfits/jobs",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"board_id": profile_id},
+        )
+
+    assert response.status_code == 202, response.text
+    assert response.json()["job_id"] == job_id
+    assert jobs.get(job_id, owner["id"])["payload"]["_prefetch"]["claimed"] is True
+
+
+def test_prefetch_starts_immediately_outside_worker_queue(
+    isolated_jobs_db, monkeypatch
+):
+    owner, _token = _user_and_profile("Immediate prefetch")
+    profile_id = f"profile-{owner['id']}"
+    db.save_taste_version(profile_id, 1, {"price_ceiling_gbp": 200}, {}, "taste")
+    started = []
+
+    class CapturedThread:
+        def __init__(self, *, target, args, **_kwargs):
+            self.target = target
+            self.args = args
+
+        def start(self):
+            started.append((self.target, self.args))
+
+    monkeypatch.setattr(phase2_api, "_owner_id", lambda: owner["id"])
+    monkeypatch.setattr(phase2_api, "_core", lambda: {"rules": []})
+    monkeypatch.setattr(phase2_api, "SHARED_CORE_ENABLED", False)
+    monkeypatch.setattr(phase2_api, "Thread", CapturedThread)
+    monkeypatch.setenv("QUENYA_JOB_RUNNER", "worker")
+    active = {
+        "id": profile_id,
+        "brief": {"text": "Relaxed workwear", "looking_for": "outfits"},
+    }
+
+    first_id = phase2_api._schedule_outfit_prefetch(active)
+    second_id = phase2_api._schedule_outfit_prefetch(active)
+
+    assert first_id == second_id
+    assert jobs.get(first_id, owner["id"])["status"] == "queued"
+    assert started == [(phase2_api._run_inline_job, (first_id,))]
+
+
+def test_stale_prefetch_falls_back_to_fresh_outfit_generation(
+    isolated_jobs_db, monkeypatch
+):
+    owner, _token = _user_and_profile("Stale prefetch")
+    profile_id = f"profile-{owner['id']}"
+    job_id, _created = jobs.enqueue_outfit_prefetch(
+        owner["id"],
+        profile_id,
+        {"board_id": profile_id, "count": 3},
+        "old-state",
+        max_age=timedelta(minutes=20),
+    )
+    claimed = jobs.claim(job_id, "test-worker")
+
+    def stale_generation(*_args, **_kwargs):
+        raise HTTPException(409, "Outfit prefetch is stale")
+
+    monkeypatch.setattr(phase2_api, "generate_outfits", stale_generation)
+    monkeypatch.setenv("QUENYA_JOB_RUNNER", "worker")
+
+    jobs.run_job(claimed)
+
+    refreshed = jobs.get(job_id, owner["id"])
+    assert refreshed["status"] == "queued"
+    assert "_prefetch" not in refreshed["payload"]
+    assert refreshed["attempts"] == 0
+
+
 def test_stats_reports_queue_depth_and_oldest_wait(isolated_jobs_db):
     queued_id = jobs.enqueue("outfits", "owner", "profile", {"count": 1})
     running_id = jobs.enqueue("outfits", "owner", "profile", {"count": 1})
@@ -347,6 +509,7 @@ def test_inline_runner_and_legacy_endpoint_return_generation_result(
     )
     monkeypatch.setattr(phase2_api, "order_outfit_pieces", lambda pieces: pieces)
     monkeypatch.setattr(phase2_api.db, "save_outfit", lambda *_args: "outfit-1")
+    monkeypatch.setattr(phase2_api, "_schedule_outfit_prefetch", lambda _active: None)
     monkeypatch.setenv("QUENYA_JOB_RUNNER", "inline")
     monkeypatch.setenv("QUENYA_OUTFIT_SYNC_WAIT_S", "3")
 
