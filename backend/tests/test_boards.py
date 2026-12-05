@@ -214,6 +214,12 @@ def test_existing_brief_route_activates_board_without_new_taste(monkeypatch, tmp
 
 def test_new_board_flag_ignores_existing_route(monkeypatch, tmp_path):
     _db(monkeypatch, tmp_path)
+    scheduled_profiles = []
+    monkeypatch.setattr(
+        phase2_api,
+        "_schedule_outfit_prefetch",
+        lambda active: scheduled_profiles.append(active["id"]),
+    )
     _create_board("existing", context="city", active=True)
     previous = db.get_profile("existing")
     previous_taste = db.latest_taste("existing")
@@ -262,6 +268,7 @@ def test_new_board_flag_ignores_existing_route(monkeypatch, tmp_path):
     )
 
     assert result["profile_id"] != "existing"
+    assert scheduled_profiles == [result["profile_id"]]
     assert result["board"]["label"] == "Tech bro"
     assert result["route"]["label"] == "Tech bro"
     assert len(db.profile_boards()) == 2
@@ -408,6 +415,7 @@ def test_update_board_brief_returns_404_for_unknown_or_non_user(
 
 def test_forced_board_creation_and_taste_updates_are_board_local(monkeypatch, tmp_path):
     _db(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_api, "_schedule_outfit_prefetch", lambda _active: None)
     def fake_route_input(*_args):
         existing = next(iter(db.profile_boards()), None)
         output = RouteOut(
