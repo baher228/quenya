@@ -148,6 +148,40 @@ def enqueue_outfit_prefetch(
     return job_id, True
 
 
+def _prefetch_result_is_available(connection: Any, result: dict[str, Any]) -> bool:
+    outfits = result.get("outfits")
+    if not isinstance(outfits, list) or not outfits:
+        return False
+
+    item_ids: set[str] = set()
+    for outfit in outfits:
+        pieces = outfit.get("pieces") if isinstance(outfit, dict) else None
+        if not isinstance(pieces, list) or not pieces:
+            return False
+        for piece in pieces:
+            item_id = piece.get("id") if isinstance(piece, dict) else None
+            if not item_id:
+                return False
+            item_ids.add(item_id)
+
+    placeholders = ",".join("?" for _ in item_ids)
+    rows = connection.execute(
+        f"SELECT id, availability FROM items WHERE id IN ({placeholders})",
+        tuple(item_ids),
+    ).fetchall()
+    if len(rows) != len(item_ids):
+        return False
+
+    unavailable_markers = ("soldout", "outofstock", "discontinued")
+    return all(
+        not any(
+            marker in str(row["availability"] or "").lower()
+            for marker in unavailable_markers
+        )
+        for row in rows
+    )
+
+
 def claim_outfit_prefetch(
     owner_id: str,
     profile_id: str,
@@ -182,7 +216,10 @@ def claim_outfit_prefetch(
             result = existing.get("result") or {}
             result_key_matches = (
                 existing["status"] != "done"
-                or result.get("_prefetch_key") == queue_key
+                or (
+                    result.get("_prefetch_key") == queue_key
+                    and _prefetch_result_is_available(connection, result)
+                )
             )
             if (
                 metadata.get("queue_key") == queue_key
