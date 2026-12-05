@@ -244,16 +244,30 @@ def _normalized_weights(
     return tuple(normalized)
 
 
+@lru_cache(maxsize=1024)
+def _compiled_weights(
+    likes: tuple[tuple[Any, Any], ...], avoids: tuple[tuple[Any, Any], ...]
+) -> tuple[
+    tuple[tuple[str, str, Any], ...],
+    tuple[tuple[str, str, Any], ...],
+]:
+    return _normalized_weights(dict(likes)), _normalized_weights(dict(avoids))
+
+
 def _profile_weights(
     profile: dict[str, Any],
 ) -> tuple[
     tuple[tuple[str, str, Any], ...],
     tuple[tuple[str, str, Any], ...],
 ]:
-    return (
-        _normalized_weights(profile.get("likes") or {}),
-        _normalized_weights(profile.get("avoids") or {}),
-    )
+    # A taste version is scored against thousands of items per request; normalise its
+    # weights once per distinct version instead of once per item.
+    likes = profile.get("likes") or {}
+    avoids = profile.get("avoids") or {}
+    try:
+        return _compiled_weights(tuple(likes.items()), tuple(avoids.items()))
+    except TypeError:  # unhashable weight values: fall back to the uncached path
+        return _normalized_weights(likes), _normalized_weights(avoids)
 
 
 @lru_cache(maxsize=32768)
@@ -276,7 +290,27 @@ def _match_score(
     return total
 
 
+# Catalogue rows (and their tag dicts) are shared across requests by the catalogue cache,
+# so their normalised tokens are cached by the identity of the tag dict. Each entry keeps a
+# reference to its dict, so an id can't be reused by a different dict while it is cached.
+_ITEM_TOKEN_CACHE_SIZE = 65536
+_item_token_cache: dict[int, tuple[dict[str, Any], tuple[frozenset[str], frozenset[str]]]] = {}
+
+
 def _normalized_item_tokens(
+    tags: dict[str, Any],
+) -> tuple[frozenset[str], frozenset[str]]:
+    cached = _item_token_cache.get(id(tags))
+    if cached is not None and cached[0] is tags:
+        return cached[1]
+    result = _compute_normalized_item_tokens(tags)
+    if len(_item_token_cache) >= _ITEM_TOKEN_CACHE_SIZE:
+        _item_token_cache.clear()
+    _item_token_cache[id(tags)] = (tags, result)
+    return result
+
+
+def _compute_normalized_item_tokens(
     tags: dict[str, Any],
 ) -> tuple[frozenset[str], frozenset[str]]:
     normalized_tokens = frozenset(
@@ -442,7 +476,13 @@ def rank_items(
     exclude_ids: set[str] | None = None,
     core_profile: dict[str, Any] | None = None,
     swipe_count: int | None = None,
+    taste_scores: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
+    """Rank eligible items by taste-profile score.
+
+    If `taste_scores` is given, it is filled with each ranked item's plain
+    `score_item(item, profile)` value, so later stages can reuse it instead of rescoring.
+    """
     weights = _profile_weights(profile)
     core_weights = _profile_weights(core_profile) if core_profile else None
     preferred_keys = preferred_brand_keys(brief)
@@ -453,6 +493,8 @@ def rank_items(
             continue
         item_tokens = _normalized_item_tokens(tags)
         score = _score_item(item, profile, tags, item_tokens, weights)
+        if taste_scores is not None:
+            taste_scores[item["id"]] = score
         if core_profile and core_weights:
             score += 0.3 * _score_item(item, core_profile, tags, item_tokens, core_weights)
         if preferred_keys:

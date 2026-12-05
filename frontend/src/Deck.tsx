@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { api, gbp, img } from "./api";
 import { ItemImage } from "./ItemImage";
 import { get as getCache, set as setCache } from "./cache";
@@ -119,32 +119,40 @@ export function DeckScreen({ profile, version, board, userId, boardId, swipesSin
     if (hasLoaded) setCache(userId, boardId, "deck", items);
   }, [boardId, hasLoaded, items, userId]);
 
+  // The parent passes fresh callbacks on every render. Reading them through a ref keeps
+  // `decide` and `openItem` stable, so the memoised cards behind the top one don't re-render.
+  const callbacks = useRef({ onSignal, onOpenItem });
+  callbacks.current = { onSignal, onOpenItem };
+
   const decide = useCallback((liked: boolean) => {
-    const top = items[0];
+    const top = itemsRef.current[0];
     if (!top) return;
     setKick(null);
-    const remaining = items.slice(1);
     decidedIds.current.add(top.id);
     recentSwipes.current = pushRecent(recentSwipes.current, top.id);
-    setItems(remaining);
-    setCache(userId, boardId, "deck", remaining);
+    // The cache effect above persists the deck after this state change.
+    setItems(current => (current[0]?.id === top.id ? current.slice(1) : current.filter(item => item.id !== top.id)));
     setSeen(n => n + 1);
     setError(null);
     const requestBoardId = boardId;
     api.swipe(top.id, liked, requestBoardId)
-      .then(r => onSignal(r.update_due, requestBoardId, r.swipes_since_update))
+      .then(r => callbacks.current.onSignal(r.update_due, requestBoardId, r.swipes_since_update))
       .catch(err => {
         decidedIds.current.delete(top.id);
-        setItems(current => {
-          if (current.some(item => item.id === top.id)) return current;
-          const restored = [top, ...current];
-          setCache(userId, boardId, "deck", restored);
-          return restored;
-        });
+        setItems(current => (current.some(item => item.id === top.id) ? current : [top, ...current]));
         setSeen(n => Math.max(0, n - 1));
         setError(err);
       });
-  }, [boardId, items, onSignal, userId]);
+  }, [boardId]);
+
+  const openItem = useCallback((item: Item) => callbacks.current.onOpenItem(item), []);
+
+  const endNudge = useCallback(() => {
+    setNudge(current => {
+      if (current) sessionStorage.setItem("q-nudged", "1");
+      return false;
+    });
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -156,13 +164,7 @@ export function DeckScreen({ profile, version, board, userId, boardId, swipesSin
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [items.length]);
-
-  function endNudge() {
-    if (!nudge) return;
-    sessionStorage.setItem("q-nudged", "1");
-    setNudge(false);
-  }
+  }, [items.length, endNudge]);
 
   const likes = profile ? uniqueTasteEntries(
     Object.entries(profile.likes).sort((a, b) => b[1] - a[1]),
@@ -209,7 +211,7 @@ export function DeckScreen({ profile, version, board, userId, boardId, swipesSin
           </div>
         )}
         {!loading && items.slice(0, 3).reverse().map((it, i, arr) => (
-          <Card key={it.id} item={it} depth={arr.length - 1 - i} onDecide={decide} onOpen={() => onOpenItem(it)}
+          <Card key={it.id} item={it} depth={arr.length - 1 - i} onDecide={decide} onOpen={openItem}
             kick={arr.length - 1 - i === 0 ? kick : null}
             nudge={nudge && arr.length - 1 - i === 0} onTouch={endNudge} />
         ))}
@@ -249,8 +251,9 @@ function TasteDots({ filled, updating }: { filled: number; updating: boolean }) 
   );
 }
 
-function Card({ item, depth, onDecide, onOpen, kick, nudge, onTouch }: {
-  item: Item; depth: number; onDecide: (liked: boolean) => void; onOpen: () => void;
+// Memoised: a background refill or a taste update re-renders the deck, not the cards.
+const Card = memo(function Card({ item, depth, onDecide, onOpen, kick, nudge, onTouch }: {
+  item: Item; depth: number; onDecide: (liked: boolean) => void; onOpen: (item: Item) => void;
   kick: { dir: number; at: number } | null; nudge: boolean; onTouch: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -311,7 +314,7 @@ function Card({ item, depth, onDecide, onOpen, kick, nudge, onTouch }: {
       onPointerUp={depth === 0 ? () => {
         const d = drag.current; if (!d.on) return; d.on = false;
         if (Math.abs(d.dx) > 90) fling(Math.sign(d.dx));
-        else { reset(); if (!d.moved) onOpen(); }
+        else { reset(); if (!d.moved) onOpen(item); }
       } : undefined}
     >
       <div className="ph">
@@ -326,4 +329,4 @@ function Card({ item, depth, onDecide, onOpen, kick, nudge, onTouch }: {
       </div>
     </div>
   );
-}
+});

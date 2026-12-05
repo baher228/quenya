@@ -21,6 +21,7 @@ from app.accounts import context_user, current_user, in_request
 from app.config import CONTEXT_SOURCES, SHARED_CORE_ENABLED, SHOP_TIERS, SPORT_CONTEXTS
 from app.core import as_profile, shared_core
 from app.embedding_ranker import (
+    BootdivContext,
     catalogue_sample,
     choose_bootdiv,
     fallback_arm,
@@ -1162,12 +1163,10 @@ def deck(
     active = _board_profile(board_id)
     taste = _taste(active["id"])
     share = secondhand_share(active["brief"], taste)
-    with db.db_connection() as connection:
-        swipe_rows = connection.execute(
-            "SELECT item_id FROM swipes WHERE profile_id=?", (active["id"],)
-        ).fetchall()
-    swiped = {row[0] for row in swipe_rows}
-    swipe_count = len(swipe_rows)
+    # One ordered read serves the exclusion set, the count and the ranker's history.
+    swipes = db.profile_swipes(active["id"])
+    swiped = {swipe["item_id"] for swipe in swipes}
+    swipe_count = len(swipes)
     candidates = db.deck_catalogue()
     profile_live_items = _fitting_sizes(
         db.profile_live_items(active["id"]), active["brief"]
@@ -1189,6 +1188,8 @@ def deck(
     )
     request_number = db.next_deck_request(active["id"])
     core = _core()
+    # Plain taste scores from the ranking pass, reused below instead of rescoring each item.
+    taste_scores: dict[str, float] = {}
     tag_ranked = rank_items(
         candidates,
         active["brief"],
@@ -1196,8 +1197,8 @@ def deck(
         exclude_ids=excluded,
         core_profile=as_profile(core) if SHARED_CORE_ENABLED else None,
         swipe_count=swipe_count,
+        taste_scores=taste_scores,
     )
-    swipes = db.profile_swipes(active["id"])
     swiped_items = db.profile_swipe_items(active["id"])
     recent_item_ids = db.recent_deck_item_ids(active["id"]) if arm == "embed" else []
     vector_ids = list(dict.fromkeys([
@@ -1259,6 +1260,7 @@ def deck(
             embeddings,
             sample,
             nearest_ids=nearest_ids,
+            tag_scores=taste_scores,
         )
         seed_text = f"{active['id']}:{swipe_count}:{request_number}"
         rng = np.random.default_rng(
@@ -1268,11 +1270,14 @@ def deck(
             (embeddings.get(item_id) or {}).get("mix")
             for item_id in recent_item_ids
         ]
+        bootdiv_context = BootdivContext(
+            swipes, embeddings, brief_vector, taste, sample, tag_scores=taste_scores
+        )
 
         def selector(pool, selected):
             return choose_bootdiv(
                 pool, selected, swipes, embeddings, scores, brief_vector,
-                taste, sample, recent_vectors, rng,
+                taste, sample, recent_vectors, rng, context=bootdiv_context,
             )
 
     else:
@@ -1308,7 +1313,11 @@ def deck(
             "arm": arm,
             "policy": "clip32_mix_bootdiv" if use_embed else "tags",
             "position": index,
-            "score": float(scores.get(item["id"], score_item(item, taste))),
+            "score": float(
+                scores[item["id"]] if item["id"] in scores
+                else taste_scores[item["id"]] if item["id"] in taste_scores
+                else score_item(item, taste)
+            ),
             "created_at": now,
         }
         for index, item in enumerate(explored_deck, start=1)
@@ -1336,10 +1345,10 @@ def swipe(body: SwipeRequest) -> dict[str, Any]:
     if not item or not item.get("tags"):
         raise HTTPException(status_code=404, detail="Tagged item not found")
     db.insert_swipe(active["id"], body.item_id, body.liked)
-    signals = db.unconsumed_signals(active["id"])
+    pending = db.unconsumed_swipe_count(active["id"])
     return {
-        "swipes_since_update": len(signals["swipes"]),
-        "update_due": len(signals["swipes"]) >= 10,
+        "swipes_since_update": pending,
+        "update_due": pending >= 10,
     }
 
 

@@ -1372,3 +1372,22 @@ def test_fetch_job_state_persists_and_looks_up_latest_job_for_profile(
     assert phase2_api.fetch_job("job-1")["fetched"] == 2
     assert phase2_api.fetch_job("board-1")["status"] == "running"
     assert phase2_api.fetch_job("board-1")["fetched"] == 0
+
+
+def test_unconsumed_swipe_count_matches_the_signals_taste_updates_read(monkeypatch, tmp_path):
+    _create_board_pair(monkeypatch, tmp_path)
+    items = [_item(f"count-item-{index}", "outerwear") for index in range(4)]
+    _insert_tagged_items(*items)
+    for item in items:
+        db.insert_swipe("board-b", item["id"], True)
+    with db.db_connection() as connection:
+        connection.execute(
+            "UPDATE swipes SET consumed_version=1 WHERE profile_id=? AND item_id=?",
+            ("board-b", items[0]["id"]),
+        )
+
+    assert db.unconsumed_swipe_count("board-b") == 3
+    assert db.unconsumed_swipe_count("board-b") == len(
+        db.unconsumed_signals("board-b")["swipes"]
+    )
+    assert db.unconsumed_swipe_count("board-a") == 0
