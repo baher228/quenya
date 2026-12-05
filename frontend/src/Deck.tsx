@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, gbp } from "./api";
+import { api, gbp, img } from "./api";
 import { ItemImage } from "./ItemImage";
 import { get as getCache, set as setCache } from "./cache";
+import {
+  DECK_PAGE_SIZE, DECK_PREFETCH_AHEAD, EMPTY_REFILL_COOLDOWN_MS,
+  appendUnique, deckExclusions, pushRecent, shouldRefill,
+} from "./deckBuffer";
+import { prefetchImages } from "./imagePrefetch";
 import { ErrorBox, Loading, Provenance, pretty, uniqueTasteEntries } from "./ui";
 import type { Item, TasteProfile } from "./types";
 
 const CACHE_MAX_AGE_MS = 10 * 60 * 1000;
-const CACHE_MIN_ITEMS = 3;
-
-function appendUnique(existing: Item[], incoming: Item[], excluded: Set<string>) {
-  const ids = new Set([...existing.map(item => item.id), ...excluded]);
-  return [...existing, ...incoming.filter(item => !ids.has(item.id) && !!ids.add(item.id))];
-}
 
 export function DeckScreen({ profile, version, board, userId, boardId, swipesSinceUpdate, updating, onChange, onSignal, onDone, onOpenItem }: {
   profile: TasteProfile | null;
@@ -36,45 +35,85 @@ export function DeckScreen({ profile, version, board, userId, boardId, swipesSin
   const [kick, setKick] = useState<{ dir: number; at: number } | null>(null);
   const [nudge, setNudge] = useState(() => !sessionStorage.getItem("q-nudged"));
   const initialized = useRef(false);
+  const mounted = useRef(true);
   const decidedIds = useRef(new Set<string>());
+  const recentSwipes = useRef<string[]>([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  // One deck request at a time; a manual load joins the background refill instead of racing it.
+  const inFlight = useRef<Promise<void> | null>(null);
+  const emptyUntil = useRef(0);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const fetchMore = useCallback(() => {
+    if (inFlight.current) return inFlight.current;
+    const request = (async () => {
+      try {
+        const incoming = await api.deck(
+          DECK_PAGE_SIZE,
+          boardId,
+          deckExclusions(itemsRef.current, recentSwipes.current),
+        );
+        if (!mounted.current) return;
+        const known = new Set([...itemsRef.current.map(item => item.id), ...decidedIds.current]);
+        const fresh = incoming.some(item => !known.has(item.id));
+        emptyUntil.current = fresh ? 0 : Date.now() + EMPTY_REFILL_COOLDOWN_MS;
+        setItems(current => appendUnique(current, incoming, decidedIds.current));
+        setHasLoaded(true);
+      } finally {
+        inFlight.current = null;
+      }
+    })();
+    inFlight.current = request;
+    return request;
+  }, [boardId]);
 
   const load = useCallback(async () => {
-    const showLoading = items.length === 0;
+    const showLoading = itemsRef.current.length === 0;
     if (showLoading) setLoading(true);
     setError(null);
+    emptyUntil.current = 0;
     try {
-      const incoming = await api.deck(10, boardId);
-      setItems(current => appendUnique(current, incoming, decidedIds.current));
-      setHasLoaded(true);
+      await fetchMore();
     } catch (e) {
-      if (showLoading) setError(e);
+      if (showLoading && mounted.current) setError(e);
     } finally {
-      if (showLoading) setLoading(false);
+      if (showLoading && mounted.current) setLoading(false);
     }
-  }, [boardId, items.length]);
-
-  const refreshQuietly = useCallback(async () => {
-    try {
-      const incoming = await api.deck(10, boardId);
-      setItems(current => appendUnique(current, incoming, decidedIds.current));
-      setHasLoaded(true);
-    } catch {
-      return;
-    }
-  }, [boardId]);
+  }, [fetchMore]);
 
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
     if (!cached) {
       void load();
-    } else if (
-      cachedItems.length < CACHE_MIN_ITEMS
-      || Date.now() - cached.savedAt > CACHE_MAX_AGE_MS
-    ) {
-      void refreshQuietly();
+    } else if (Date.now() - cached.savedAt > CACHE_MAX_AGE_MS) {
+      void fetchMore().catch(() => undefined);
     }
-  }, [cached, cachedItems.length, load, refreshQuietly]);
+  }, [cached, fetchMore, load]);
+
+  // Keep a buffer: top up in the background long before the deck runs dry.
+  useEffect(() => {
+    if (!shouldRefill({
+      remaining: items.length,
+      inFlight: inFlight.current !== null,
+      hasLoaded,
+      blocked: loading,
+      emptyUntil: emptyUntil.current,
+      now: Date.now(),
+    })) return;
+    void fetchMore().catch(() => undefined);
+  }, [items.length, hasLoaded, loading, fetchMore]);
+
+  // Fetch and decode the next few photos so each card is painted the moment it reaches the top.
+  const upcoming = items.slice(0, DECK_PREFETCH_AHEAD).map(img).join("\n");
+  useEffect(() => {
+    prefetchImages(upcoming ? upcoming.split("\n") : []);
+  }, [upcoming]);
 
   useEffect(() => {
     if (hasLoaded) setCache(userId, boardId, "deck", items);
@@ -86,6 +125,7 @@ export function DeckScreen({ profile, version, board, userId, boardId, swipesSin
     setKick(null);
     const remaining = items.slice(1);
     decidedIds.current.add(top.id);
+    recentSwipes.current = pushRecent(recentSwipes.current, top.id);
     setItems(remaining);
     setCache(userId, boardId, "deck", remaining);
     setSeen(n => n + 1);
@@ -156,7 +196,7 @@ export function DeckScreen({ profile, version, board, userId, boardId, swipesSin
                 <p className="h3">Enough to go on.</p>
                 <p className="muted">Your swipes are in. Build outfits from them, or keep calibrating.</p>
                 <button className="btn primary" onClick={() => onDone(boardId)}>Build outfits</button>
-                <button className="btn ghost" onClick={load}>10 more cards</button>
+                <button className="btn ghost" onClick={load}>More cards</button>
               </>
             ) : (
               <>
@@ -275,7 +315,7 @@ function Card({ item, depth, onDecide, onOpen, kick, nudge, onTouch }: {
       } : undefined}
     >
       <div className="ph">
-        <ItemImage item={item} alt={item.title} draggable={false} />
+        <ItemImage item={item} alt={item.title} draggable={false} loading="eager" priority={depth === 0 ? "high" : "low"} />
         <span className="stamp like">Keep</span><span className="stamp pass">Pass</span>
       </div>
       <div className="meta">
