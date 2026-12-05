@@ -1913,6 +1913,7 @@ def verdict(outfit_id: str, body: VerdictRequest) -> dict[str, Any]:
         return {"outfit": _public_outfit(db.get_outfit(outfit_id)), "taste": None}
     except TaskError as exc:
         raise _http_task_error(exc) from exc
+    _schedule_outfit_prefetch(active)
     return {
         "outfit": _public_outfit(db.get_outfit(outfit_id)),
         "taste": {
