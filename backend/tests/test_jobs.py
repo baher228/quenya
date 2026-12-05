@@ -1,6 +1,6 @@
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
-from threading import Event, Thread
+from threading import Barrier, Event, Thread
 from time import sleep
 
 import pytest
@@ -91,6 +91,27 @@ def test_sqlite_concurrent_claims_do_not_duplicate_jobs(isolated_jobs_db):
 
     assert len(claimed) == len(job_ids)
     assert set(claimed) == job_ids
+
+
+def test_sqlite_specific_job_can_only_be_claimed_by_one_runner(isolated_jobs_db):
+    job_id = jobs.enqueue("outfits", "owner", "profile", {"count": 2})
+    barrier = Barrier(2)
+    claimed = []
+
+    def claim_job(worker_id: str) -> None:
+        barrier.wait()
+        claimed.append(jobs.claim(job_id, worker_id))
+
+    runners = [
+        Thread(target=claim_job, args=(worker_id,))
+        for worker_id in ("inline-runner", "worker-process")
+    ]
+    for runner in runners:
+        runner.start()
+    for runner in runners:
+        runner.join()
+
+    assert sum(job is not None for job in claimed) == 1
 
 
 def test_outfit_prefetch_is_private_and_claimed_once(isolated_jobs_db):
