@@ -157,6 +157,36 @@ def test_done_outfit_prefetch_requires_matching_result_key(isolated_jobs_db):
     assert jobs.get(job_id, "owner")["status"] == "stale"
 
 
+def test_done_outfit_prefetch_is_staled_when_a_piece_is_sold(isolated_jobs_db):
+    db.insert_items([{
+        "id": "sold-listing",
+        "source": "retail",
+        "source_url": None,
+        "title": "Jacket",
+        "price_gbp": 40,
+        "image_url": None,
+    }])
+    job_id, _created = jobs.enqueue_outfit_prefetch(
+        "owner", "profile", {"board_id": "profile", "count": 3}, "state",
+        max_age=timedelta(minutes=20),
+    )
+    jobs.claim(job_id, "prefetch-runner")
+    jobs.complete(job_id, {
+        "_prefetch_key": "state",
+        "outfits": [{"pieces": [{"id": "sold-listing"}]}],
+    })
+    with db.db_connection() as connection:
+        connection.execute(
+            "UPDATE items SET availability='SoldOut' WHERE id=?",
+            ("sold-listing",),
+        )
+
+    assert jobs.claim_outfit_prefetch(
+        "owner", "profile", "state", max_age=timedelta(minutes=20)
+    ) is None
+    assert jobs.get(job_id, "owner")["status"] == "stale"
+
+
 def test_outfit_prefetch_key_tracks_private_style_state(monkeypatch):
     active = {
         "id": "profile-a",
