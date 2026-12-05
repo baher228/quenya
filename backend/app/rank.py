@@ -468,6 +468,13 @@ def preferred_brand_boost(
     return max(0.0, float(boost))
 
 
+def mean_tag_lift(tokens: frozenset[str], lifts: dict[str, float]) -> float:
+    """Mean live-evidence lift over an item's tag tokens (see `app.live_taste`)."""
+    if not tokens or not lifts:
+        return 0.0
+    return sum(lifts.get(token, 0.0) for token in tokens) / len(tokens)
+
+
 def rank_items(
     items: list[dict[str, Any]],
     brief: dict[str, Any],
@@ -477,11 +484,15 @@ def rank_items(
     core_profile: dict[str, Any] | None = None,
     swipe_count: int | None = None,
     taste_scores: dict[str, float] | None = None,
+    live_lifts: dict[str, float] | None = None,
+    live_weight: float = 0.0,
 ) -> list[dict[str, Any]]:
     """Rank eligible items by taste-profile score.
 
-    If `taste_scores` is given, it is filled with each ranked item's plain
-    `score_item(item, profile)` value, so later stages can reuse it instead of rescoring.
+    If `taste_scores` is given, it is filled with each ranked item's taste score, so later
+    stages can reuse it instead of rescoring. That is the plain `score_item(item, profile)`
+    value, plus `live_weight` times the item's mean tag lift when `live_lifts` (from
+    `app.live_taste.tag_lifts`) is given.
     """
     weights = _profile_weights(profile)
     core_weights = _profile_weights(core_profile) if core_profile else None
@@ -493,6 +504,8 @@ def rank_items(
             continue
         item_tokens = _normalized_item_tokens(tags)
         score = _score_item(item, profile, tags, item_tokens, weights)
+        if live_lifts and live_weight:
+            score += live_weight * mean_tag_lift(item_tokens[0], live_lifts)
         if taste_scores is not None:
             taste_scores[item["id"]] = score
         if core_profile and core_weights:

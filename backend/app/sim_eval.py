@@ -25,9 +25,10 @@ from typing import Any
 
 import numpy as np
 
-from app import embedding_ranker
+from app import embedding_ranker, live_taste
 from app.embedding_ranker import (
     PRODUCTION_WEIGHT,
+    BootdivContext,
     choose_bootdiv,
     history_query,
     rank_candidates,
@@ -428,6 +429,63 @@ def policy_random(context: Context) -> list[dict]:
     return make_deck(pool, DECK, context.user.brief, secondhand_share=SHARE)
 
 
+def _live_ranked(
+    context: Context, weight: float, half_life: float | None
+) -> tuple[list[dict], dict[str, float]]:
+    """Re-rank the candidates as `deck()` does with QUENYA_LIVE_TASTE on."""
+    lifts = live_taste.tag_lifts(_swiped_items(context), half_life=half_life)
+    scores: dict[str, float] = {}
+    ranked = rank_items(
+        context.tag_ranked, context.user.brief, context.user.taste,
+        taste_scores=scores, live_lifts=lifts, live_weight=weight,
+    )
+    return ranked, scores
+
+
+def live_policy(
+    arm: str, *, weight: float = 2.0, half_life: float | None = None
+) -> Callable[[Context], list[dict]]:
+    """Either production arm with live tag evidence from the swipes so far."""
+    def policy(context: Context) -> list[dict]:
+        tag_ranked, tag_scores = _live_ranked(context, weight, half_life)
+        if arm == "tags":
+            ranked = drop_lookalikes(tag_ranked, _swiped_items(context), _plain_vectors(context))
+            deck = make_deck(ranked, DECK, context.user.brief, secondhand_share=SHARE)
+            return add_exploration(
+                deck, ranked, DECK, context.user.taste, swipes=len(context.swipes),
+                seed=f"{context.user.id}:{len(context.swipes)}", brief=context.user.brief,
+            )
+        tag_ranked = drop_lookalikes(
+            tag_ranked, _swiped_items(context), _plain_vectors(context), vector_window=200
+        )
+        history = history_query(context.swipes, context.world.embeddings)
+        query = history if history is not None else context.user.brief_vector
+        ranked, scores, _history = rank_candidates(
+            tag_ranked, context.user.id, context.user.taste, context.user.brief_vector,
+            context.swipes, context.world.embeddings, context.world.sample,
+            nearest_ids=_nearest(context, query, tag_ranked), tag_scores=tag_scores,
+        )
+        rng = context.rng()
+        recent = [context.vector(item_id) for item_id in context.recent_ids]
+        shared = BootdivContext(
+            context.swipes, context.world.embeddings, context.user.brief_vector,
+            context.user.taste, context.world.sample, tag_scores=tag_scores,
+        )
+
+        def selector(pool, selected):
+            return choose_bootdiv(
+                pool, selected, context.swipes, context.world.embeddings, scores,
+                context.user.brief_vector, context.user.taste, context.world.sample,
+                recent, rng, context=shared,
+            )
+
+        return make_deck(
+            ranked, DECK, context.user.brief, secondhand_share=SHARE, selector=selector
+        )
+
+    return policy
+
+
 POLICIES: dict[str, Callable[[Context], list[dict]]] = {
     "embed (prod)": policy_prod,
     "prod replica": embed_policy(),
@@ -440,7 +498,10 @@ POLICIES: dict[str, Callable[[Context], list[dict]]] = {
     "brief k=4": embed_policy(retrieval="blend", lookalikes="all", k=4.0),
     "brief k=16": embed_policy(retrieval="blend", lookalikes="all", k=16.0),
     "pass weight 1.0": embed_policy(retrieval="blend", lookalikes="all", pass_weight=1.0),
+    "embed + live tags": live_policy("embed"),
     "tags (prod)": policy_tags,
+    "tags + live tags": live_policy("tags"),
+    "tags + live tags hl=20": live_policy("tags", half_life=20.0),
     "random": policy_random,
 }
 

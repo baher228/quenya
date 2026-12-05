@@ -1545,3 +1545,46 @@ def test_context_source_selection():
     assert CONTEXT_SOURCES["smart"] == [
         "vinted", "ssense.com", "arket.com", "mango.com", "asos.com",
     ]
+
+
+@pytest.mark.parametrize("flag", [None, "1"])
+def test_deck_live_taste_flag(monkeypatch, tmp_path, flag):
+    _db(monkeypatch, tmp_path)
+    monkeypatch.setenv("QUENYA_RANKER", "tags")
+    if flag:
+        monkeypatch.setenv("QUENYA_LIVE_TASTE", flag)
+    else:
+        monkeypatch.delenv("QUENYA_LIVE_TASTE", raising=False)
+    brief = _brief(pieces=["top"])
+    profile = _profile(likes={}, avoids={})
+    items = [_item(f"tech-{n}", "top", ["techwear"]) for n in range(3)]
+    items += [_item(f"prep-{n}", "top", ["preppy"]) for n in range(3)]
+    for item in items:
+        item["source"] = "retail"
+    kept = _item("kept-tech", "top", ["techwear"])
+    passed = _item("passed-prep", "top", ["preppy"])
+    swiped_items = [(kept, True), (passed, False)] * 3
+    monkeypatch.setattr(phase2_api, "_user_profile", lambda: {"id": "board", "brief": brief})
+    monkeypatch.setattr(phase2_api, "_taste", lambda _profile_id: profile)
+    monkeypatch.setattr(phase2_api, "secondhand_share", lambda *_args: 0.0)
+    monkeypatch.setattr(db, "deck_catalogue", _catalogue(items))
+    monkeypatch.setattr(db, "profile_swipe_items", lambda _profile_id: swiped_items)
+    monkeypatch.setattr(
+        db, "profile_swipes",
+        lambda _profile_id: [{"item_id": item["id"], "liked": liked}
+                             for item, liked in swiped_items],
+    )
+    events = []
+    monkeypatch.setattr(db, "record_deck_events", events.extend)
+
+    result = phase2_api.deck(6)
+
+    # Same taste profile either way; only the live evidence (techwear kept, preppy passed)
+    # moves techwear ahead of the price/id tie-break that puts preppy first.
+    policies = {event["policy"] for event in events}
+    if flag:
+        assert result[0]["id"].startswith("tech")
+        assert policies == {"tags+live"}
+    else:
+        assert result[0]["id"] == "prep-0"
+        assert policies == {"tags"}
