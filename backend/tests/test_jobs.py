@@ -227,6 +227,33 @@ def test_prefetch_starts_immediately_outside_worker_queue(
     assert started == [(phase2_api._run_inline_job, (first_id,))]
 
 
+def test_prefetch_respects_outfit_rate_limit(isolated_jobs_db, monkeypatch):
+    owner, _token = _user_and_profile("Rate-limited prefetch")
+    profile_id = f"profile-{owner['id']}"
+    db.save_taste_version(profile_id, 1, {"likes": {}}, {}, "taste")
+
+    def rate_limited(*_args, **_kwargs):
+        raise HTTPException(429, "Too many requests, try again later")
+
+    monkeypatch.setattr(phase2_api, "_owner_id", lambda: owner["id"])
+    monkeypatch.setattr(phase2_api, "_core", lambda: {"rules": []})
+    monkeypatch.setattr(phase2_api, "SHARED_CORE_ENABLED", False)
+    monkeypatch.setattr(phase2_api, "enforce_user_rate_limit", rate_limited)
+    active = {
+        "id": profile_id,
+        "brief": {"text": "Relaxed workwear", "looking_for": "outfits"},
+    }
+
+    assert phase2_api._schedule_outfit_prefetch(active) is None
+    with db.db_connection() as connection:
+        row = connection.execute(
+            "SELECT status FROM jobs WHERE profile_id=? AND kind='outfits'",
+            (profile_id,),
+        ).fetchone()
+
+    assert row["status"] == "error"
+
+
 def test_stale_prefetch_falls_back_to_fresh_outfit_generation(
     isolated_jobs_db, monkeypatch
 ):
