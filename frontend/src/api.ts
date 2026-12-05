@@ -139,10 +139,13 @@ export const api = {
       `/api/brands?q=${encodeURIComponent(q)}&limit=${limit}`,
     ).then(result => result.brands),
   fetchJob: (id: string) => req<FetchJob>(`/api/fetch/${id}`),
-  deck: (n = 10, board_id?: string) =>
-    req<Item[] | { items: Item[] }>(
-      `/api/deck?n=${n}${board_id ? `&board_id=${encodeURIComponent(board_id)}` : ""}`,
-    ).then(r => (Array.isArray(r) ? r : r.items)),
+  deck: (n = 10, board_id?: string, exclude_ids: string[] = []) => {
+    const params = new URLSearchParams({ n: String(n) });
+    if (board_id) params.set("board_id", board_id);
+    for (const id of exclude_ids) params.append("exclude_ids", id);
+    return req<Item[] | { items: Item[] }>(`/api/deck?${params}`)
+      .then(r => (Array.isArray(r) ? r : r.items));
+  },
   swipe: (item_id: string, liked: boolean, board_id?: string) =>
     post<{ swipes_since_update: number; update_due: boolean }>("/api/swipe", { item_id, liked, board_id }),
   updateTaste: (board_id?: string) =>

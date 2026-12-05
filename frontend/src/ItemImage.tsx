@@ -6,6 +6,8 @@ type ItemImageProps = {
   item: Item;
   alt: string;
   loading?: "eager" | "lazy";
+  /** Network priority hint: the visible top card should beat the cards queued behind it. */
+  priority?: "high" | "low" | "auto";
   draggable?: boolean;
 };
 
@@ -13,6 +15,7 @@ export function ItemImage({
   item,
   alt,
   loading = "lazy",
+  priority = "auto",
   draggable,
 }: ItemImageProps) {
   const source = img(item);
@@ -51,6 +54,8 @@ export function ItemImage({
           src={source}
           alt={alt}
           loading={loading}
+          // React 18 doesn't know the camelCase prop yet; the lowercase attribute passes straight through.
+          {...{ fetchpriority: priority }}
           decoding="async"
           referrerPolicy="no-referrer"
           draggable={draggable}
