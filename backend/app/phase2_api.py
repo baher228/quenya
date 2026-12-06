@@ -93,6 +93,20 @@ from app.taste import create_taste, update_taste
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(current_user)])
 
+# Uploads are shrunk to 512px before storage, so a bigger original is a client
+# bug or an abuse attempt; refusing early keeps the function's memory bounded.
+MAX_UPLOAD_BYTES = 12 * 1024 * 1024
+_UPLOAD_CHUNK_BYTES = 256 * 1024
+
+
+async def _read_bounded_upload(file: UploadFile) -> bytes:
+    buffer = bytearray()
+    while chunk := await file.read(_UPLOAD_CHUNK_BYTES):
+        buffer.extend(chunk)
+        if len(buffer) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Image is too large")
+    return bytes(buffer)
+
 
 def _owner_id() -> str | None:
     user = context_user()
@@ -1991,8 +2005,8 @@ def keyword_search(q: str, slot: str | None = None, limit: int = 20) -> list[dic
 
 @router.post("/api/uploads")
 async def upload_inspiration(file: Annotated[UploadFile, File()]) -> dict[str, Any]:
+    data = await _read_bounded_upload(file)
     active = _user_profile()
-    data = await file.read()
     try:
         with Image.open(io.BytesIO(data)) as original:
             image = ImageOps.exif_transpose(original).convert("RGB")

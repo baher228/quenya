@@ -440,6 +440,22 @@ def test_foreign_object_ids_are_hidden_from_other_testers(isolated_accounts_db):
         ).status_code == 404
 
 
+def test_upload_rejects_images_over_the_size_cap(monkeypatch):
+    monkeypatch.setattr(phase2_api, "MAX_UPLOAD_BYTES", 1024)
+    _owner, token = _user_and_session("Large uploader")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/api/uploads",
+            files={"file": ("big.jpg", b"x" * 4096, "image/jpeg")},
+            headers=headers,
+        )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == {"error": "Image is too large", "request_ids": []}
+
+
 def test_reset_deletes_only_callers_data(isolated_accounts_db):
     owner, token = _user_and_session("Reset owner")
     other, _ = _user_and_session("Keep owner")
