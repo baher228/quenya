@@ -776,6 +776,52 @@ def test_legacy_endpoint_returns_job_id_when_sync_wait_expires(
     assert response.json()["job_id"]
 
 
+def test_outfit_sync_wait_backs_off_instead_of_polling_every_second(
+    isolated_jobs_db, monkeypatch
+):
+    _owner, token = _user_and_profile("Backoff")
+    monkeypatch.setenv("QUENYA_OUTFIT_SYNC_WAIT_S", "20")
+    # Never finishes: every poll sees `queued`, so the loop must exit on the
+    # deadline rather than hanging.
+    monkeypatch.setattr(
+        jobs,
+        "get",
+        lambda job_id, owner_id=None: {"id": job_id, "status": "queued"},
+    )
+    sleeps = []
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(phase2_api, "sleep", fake_sleep)
+    clock = [0.0]
+    monkeypatch.setattr(phase2_api, "monotonic", lambda: clock[0])
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/api/outfits",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"count": 1},
+        )
+
+    assert response.status_code == 504
+    # Fixed 1s delays would need one poll per second; doubling needs ~13 for 20s
+    # and, more importantly for long waits, far fewer than that per second.
+    assert len(sleeps) < 15
+    assert len(sleeps) < sum(sleeps) / phase2_api._OUTFIT_POLL_MAX_S + 5
+    assert sleeps[0] == phase2_api._OUTFIT_POLL_MIN_S
+    # The last sleep is clamped to whatever remains before the deadline.
+    assert all(
+        sleep_value <= phase2_api._OUTFIT_POLL_MAX_S for sleep_value in sleeps
+    )
+    assert sum(sleeps) <= 20
+    # The schedule doubles up to the cap and only the final sleep is clamped
+    # down to whatever remains before the deadline.
+    assert sleeps[:-1] == sorted(sleeps[:-1])
+    assert sleeps[-2] == phase2_api._OUTFIT_POLL_MAX_S
+
+
 def test_runner_maps_http_errors_and_resets_context(isolated_jobs_db, monkeypatch):
     owner, _token = _user_and_profile("Runner")
     job_id = jobs.enqueue("outfits", owner["id"], f"profile-{owner['id']}", {})

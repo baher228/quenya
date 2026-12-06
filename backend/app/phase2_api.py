@@ -1397,6 +1397,9 @@ _OUTFIT_PREFETCH_VERSION = 1
 # How long the compatibility endpoint waits, and how often it looks.
 _TASTE_JOB_WAIT_S = 300.0
 _TASTE_JOB_POLL_S = 0.5
+# Synchronous outfit wait: first check after this long, then double up to the max.
+_OUTFIT_POLL_MIN_S = 0.25
+_OUTFIT_POLL_MAX_S = 2.0
 
 
 def update_board_taste(board_id: str | None) -> dict[str, Any]:
@@ -1781,8 +1784,12 @@ def outfits(body: OutfitRequest) -> dict[str, Any] | JSONResponse:
     job_id = _enqueue_outfit_job(body)
     owner_id = _owner_id()
     wait_s = max(0.0, float(os.getenv("QUENYA_OUTFIT_SYNC_WAIT_S", "100")))
+    # Start tight (prefetched jobs usually finish in well under a second) and
+    # back off, so a fast job is returned without a fixed 1s delay while a slow
+    # one does not hammer the database ~100 times inside one request.
+    interval = _OUTFIT_POLL_MIN_S
     deadline = monotonic() + wait_s
-    while monotonic() < deadline:
+    while True:
         job = jobs.get(job_id, owner_id)
         if job is None:
             raise HTTPException(status_code=404, detail="Job not found")
@@ -1794,7 +1801,11 @@ def outfits(body: OutfitRequest) -> dict[str, Any] | JSONResponse:
                 status_code=error.get("status_code", 500),
                 detail=error.get("detail", "Outfit generation failed"),
             )
-        sleep(1.0)
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        sleep(min(interval, remaining))
+        interval = min(interval * 2, _OUTFIT_POLL_MAX_S)
     return JSONResponse(
         status_code=504,
         content={"error": "Outfits are still being made", "job_id": job_id},
