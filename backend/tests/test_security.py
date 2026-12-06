@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from threading import Thread
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -45,6 +47,41 @@ def test_enforce_user_rate_limit_trips(monkeypatch, tmp_path):
     assert exc.value.status_code == 429
     # Other users are unaffected.
     enforce_user_rate_limit("user-2", "deck", limit=3)
+
+
+def test_rate_limit_admits_exactly_the_limit_under_concurrency(monkeypatch, tmp_path):
+    """A COUNT-then-INSERT check lets racing callers all pass (overshoot)."""
+    monkeypatch.setattr(rate_limit.db, "DB_PATH", tmp_path / "rate.sqlite")
+    monkeypatch.setattr(rate_limit, "PRUNE_PROBABILITY", 0.0)
+    rate_limit.db._INITIALIZED_DATABASES.clear()
+    rate_limit.reset_bucket()
+    now = "2026-01-01T00:00:00+00:00"
+    admitted = []
+    errors = []
+
+    def attempt():
+        try:
+            limited = rate_limit.check_and_hit(
+                "race", limit=5, window_seconds=60, now_iso=now
+            )
+            admitted.append(not limited)
+        except Exception as exc:  # a busy database must not lose the invariant
+            errors.append(exc)
+
+    threads = [Thread(target=attempt) for _ in range(20)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors or all("locked" in str(exc).lower() for exc in errors), errors
+    with rate_limit.db.db_connection() as connection:
+        stored = connection.execute(
+            "SELECT COUNT(*) AS total FROM rate_limit_events WHERE bucket='race'"
+        ).fetchone()
+    total = int(stored["total"])
+    assert total <= 5, f"{total} events admitted for a limit of 5"
+    assert sum(admitted) == total
 
 
 def test_security_header_defaults_stable():

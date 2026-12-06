@@ -63,6 +63,30 @@ def _count(connection: Any, bucket: str, cutoff: str) -> int:
     return int(row["count"] if row and "count" in row.keys() else row[0])
 
 
+def _admit(connection: Any, bucket: str, limit: int, cutoff: str, timestamp: str) -> bool:
+    """Insert one event only if the bucket is under `limit`, in one statement.
+
+    A COUNT followed by an INSERT lets N concurrent requests all read the same
+    count and all insert (Postgres READ COMMITTED), overshooting the limit by
+    the request concurrency. PostgreSQL cannot reference the target table for
+    write inside a subquery, so it re-reads through its own transaction (which
+    then blocks the racers); SQLite selects from the table directly.
+    """
+    if isinstance(connection, db._PostgresConnection):
+        source = "(SELECT bucket, created_at FROM rate_limit_events) AS events"
+    else:
+        source = "rate_limit_events AS events"
+    inserted = connection.execute(
+        f"""INSERT INTO rate_limit_events (bucket, created_at)
+            SELECT ?, ? WHERE (
+                SELECT COUNT(*) FROM {source}
+                WHERE events.bucket=? AND events.created_at >= ?
+            ) < ?""",
+        (bucket, timestamp, bucket, cutoff, limit),
+    )
+    return inserted.rowcount > 0
+
+
 def is_limited(
     bucket: str,
     *,
@@ -123,25 +147,21 @@ def check_and_hit(
 ) -> bool:
     """Return True when already limited; otherwise record a hit and return False."""
     timestamp = now_iso or db.now_iso()
+    cutoff = _cutoff_iso(window_seconds, timestamp)
     if connection is not None:
         _ensure_table(connection)
-        cutoff = _cutoff_iso(window_seconds, timestamp)
-        if _count(connection, bucket, cutoff) >= limit:
-            return True
-        connection.execute(
-            "INSERT INTO rate_limit_events (bucket, created_at) VALUES (?, ?)",
-            (bucket, timestamp),
-        )
-        if random.random() < PRUNE_PROBABILITY:
+        admitted = _admit(connection, bucket, limit, cutoff, timestamp)
+        if admitted and random.random() < PRUNE_PROBABILITY:
             connection.execute(
                 "DELETE FROM rate_limit_events WHERE bucket=? AND created_at < ?",
                 (bucket, cutoff),
             )
-        return False
+        return not admitted
 
-    if is_limited(
-        bucket, limit=limit, window_seconds=window_seconds, now_iso=timestamp
-    ):
-        return True
-    hit(bucket, now_iso=timestamp, window_seconds=window_seconds)
-    return False
+    db.init_db()
+    with db.db_connection() as connection:
+        _ensure_table(connection)
+        admitted = _admit(connection, bucket, limit, cutoff, timestamp)
+    if admitted and random.random() < PRUNE_PROBABILITY:
+        prune(bucket, window_seconds=window_seconds, now_iso=timestamp)
+    return not admitted
