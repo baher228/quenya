@@ -1055,12 +1055,7 @@ def live_catalogue_batches(
 
             def batches():
                 while rows := cursor.fetchmany(batch_size):
-                    items = []
-                    for row in rows:
-                        item = dict(row)
-                        item["tags"] = json.loads(item["tags_json"])
-                        items.append(item)
-                    yield items
+                    yield [_catalogue_row(row) for row in rows]
 
             yield batches()
         finally:
