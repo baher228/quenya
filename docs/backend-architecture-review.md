@@ -42,7 +42,7 @@ that knows about dialects, which is the right seam even though it is too big.
 ## 2. Shipped on `swe-hardening`
 
 Each item below is committed separately with its own tests. Full-suite result
-after all changes: **1191 passed, 25 failed** — and the 25 are byte-identical to
+after all changes: **1193 passed, 25 failed** — and the 25 are byte-identical to
 the baseline failure set on Windows (§6).
 
 ### 2.1 Job lifecycle correctness (P0 bugs, not optimisation)
@@ -116,7 +116,38 @@ New tests pin all of it, including the exact double-execution scenario.
 all**, and the VPS has no cron. `llm_calls` is also counted on *every* model
 attempt for the daily cap (no index on bare `created_at` — a sequential scan
 that grows forever). Added `app.telemetry_retention` (90/30/1 days, dry-run by
-default, CLI), and the scheduled `vinted_retention` job now runs it too.
+default, CLI), and the scheduled `vinted_retention` unit now runs it too —
+the unit previously only ran `vinted_retention`, so a retention module with no
+scheduler would have been dead code. Each table commits separately, so one
+failure cannot roll back rows already retired, and a telemetry failure cannot
+fail the catalogue retention that already committed.
+
+### 2.7 Rate limiting was bypassable (security)
+
+`check_and_hit` did `COUNT` then `INSERT` as two statements. Twenty concurrent
+requests against `limit=5` admitted **20** events: every limited action (deck,
+search, outfits, admin login, waitlist, invites) could be bypassed by
+concurrency, and the effective limit was `limit + concurrency`. Admission is
+now a single `INSERT ... SELECT WHERE (count) < limit`; SQLite reads the table
+directly while Postgres reads it through its own transaction (it may not
+reference the INSERT target in a write subquery), which serialises racers. The
+regression test fails on the previous implementation.
+
+### 2.8 Synchronous outfit wait
+
+`POST /api/outfits` polled `jobs.get` every fixed 1s for up to 100s inside a
+threadpool worker. It now starts at 0.25s and doubles to a 2s cap, so prefetched
+jobs no longer pay an artificial 1s delay and a long wait costs a few reads
+instead of ~100. No contract change: the 504 still carries `job_id`.
+
+### 2.9 CI Postgres coverage
+
+CI's `postgres` job now also runs the **full suite** with `QUENYA_TEST_PG_URL`,
+as advisory (`continue-on-error`). It is not blocking yet: only four test
+modules have a PG branch, and the autouse `fresh_postgres_schema` fixture drops
+and recreates the schema for every test, so a module that holds a connection or
+pool across tests can fail for isolation reasons rather than real bugs. Making
+it blocking is the prerequisite for the remaining Postgres-only work in §3.
 
 ---
 
@@ -132,12 +163,12 @@ Being explicit about *why* matters more than the list.
 | **`pool max_size=8` is per process** → 2 API workers + 1 worker process + N lambda instances against one Supabase pooler. | Needs a platform-aware default (`min_size=0, max_size=2` on serverless). Unverifiable locally. |
 | **`POST /api/outfits` polls with `sleep(1.0)` for up to 100s** while holding one of Starlette's 40 anyio worker threads; 40 concurrent calls stall every other sync route including the deck. | Changes the API contract (sync → 202 + `job_id`), which the iOS client and PWA both consume. Needs a client change, so it is your call. Top remaining *user-visible* win. |
 | **Inline runner spawns daemon threads on Vercel** and the work is lost when the function freezes, leaving rows `running` forever. | The fix is deployment config (`QUENYA_JOB_RUNNER=worker` on Vercel), not code; verify against your Vercel env first. |
-| **`mix` embedding is derivable from `img`+`txt`** (`0.5·img + txt`, normalised) — 2 KB/row = ~200 MB at 100k items, for zero information. | Needs a migration **plus** verification that the derivation holds for every existing row; a wrong assumption silently corrupts ranking. Do it as its own change with a backfill + spot check. |
+| **`mix` embedding is derivable from `img`+`txt`** — 2 KB/row = ~200 MB at 100k items, for zero information. | **Tried and reverted (2026-12-06): the premise is false.** There are two different formulas: `app/tagging.py` writes `unit(unit(img) + 0.5*unit(txt))` while `app/embed.py` writes `unit(img + txt)`. A generated/rebuilt column cannot match both, and `tests/test_embed_backfill.py` pins the second. To reclaim this space, unify the two formulas first, backfill, verify per-row, then drop the column. |
 | **`accounting`: daily cap is check-then-act**; N concurrent calls all pass the cap check. | Small overshoot; needs a single-statement reservation. |
 | **`GET /api/search`** re-ranks the accumulator on every batch (O(n²/batch)) and has no SQL `LIMIT`; `pg_trgm` GIN index already exists. | Needs a heap-based merge + SQL-side ordering; worth doing with an eval harness so ranking output is provably unchanged. |
 | **`phase2_api.py` is 2.2k lines / 28 routes.** | A pure refactor with no behavioural gain for the user; do it *when* touching a route family, not as a big-bang split. |
-| **Rate limiting is fail-open**; admin login is the one bucket that should fail closed. | Policy decision. |
-| **`accounts.py` `_client_ip` trusts client-supplied `X-Real-IP`/`X-Forwarded-For`** before `request.client.host`, so the invite/admin-login rate-limit key is spoofable on the VPS. | Real hardening item; needs the reverse-proxy topology confirmed so the correct header source is chosen. |
+| **Rate limiting is fail-open**; admin login is the one bucket that should fail closed. | Policy decision. (The *atomicity* bug is fixed — see §2.7.) |
+| **`accounts.py` `_client_ip` trusts client-supplied `X-Real-IP`/`X-Forwarded-For`** before `request.client.host`, so the invite/admin-login rate-limit key is spoofable on the VPS. | Investigated: nginx overwrites `X-Real-IP` from `$remote_addr`, and `tests/test_admin_login.py` deliberately pins `X-Forwarded-For` as a broadened fallback. Removing it is a policy change (it made the suite fail), so only a clarifying docstring was added. On Vercel the header is forwarded verbatim, so cloud deployments may still need a proxy-aware allowlist. |
 
 ---
 
@@ -157,13 +188,19 @@ Being explicit about *why* matters more than the list.
   correctness problem without changing timing, so the default stayed.
 - **Folded telemetry retention into the existing scheduled job** rather than
   inventing a new job kind that nothing would schedule.
+- **Reverted the `mix`-column removal** after one attempt: the redundancy is
+  real, but the two writers disagree on the formula (§3), so the premise that
+  it can be derived does not hold today.
+- **Did not weaken `_client_ip`.** The obvious "spoofing fix" contradicts a
+  documented, tested fallback; only the reasoning was written down.
 
 ---
 
 ## 5. Where the speed actually is (remaining, ranked)
 
-1. **`POST /api/outfits` 100s thread-blocking poll** — worst tail latency in
-   the product; becomes a 202 + `job_id`.
+1. **`POST /api/outfits` still holds a threadpool worker for up to 100s**
+   (§2.8 lowered the cost of the wait but did not remove it). The real fix is
+   202 + `job_id`; it needs a client change.
 2. **Idle-in-transaction pooling + pool sizing** — fewer connections, no
    snapshot retention, no migration blockers.
 3. **`db.py` request-scoped connection** — a warm deck is ~15 pool checkouts;
@@ -171,7 +208,8 @@ Being explicit about *why* matters more than the list.
    win on a remote Postgres (each checkout is a network round trip).
 4. **Precompile tag scoring / cache item tokens** (`docs/ranking-and-speed-plan.md`
    §A2) — pure CPU on the hot path, and it provably preserves ranking output.
-5. **Drop the `mix` column** — pure storage win.
+5. **Unify the two embedding `mix` formulas, then drop the redundant
+   column** — pure storage win, but only after the writers agree (§3).
 6. **Extend CI's `postgres` job to the full suite** — unblocks 2, 3 and the
    trustworthy completion of every PG-only item above.
 
