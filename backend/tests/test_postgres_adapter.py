@@ -82,6 +82,42 @@ def test_postgres_rows_support_index_and_key_access():
     assert dict(row) == {"id": 7, "title": "Wax jacket"}
 
 
+def test_postgres_executemany_translates_and_starts_the_transaction():
+    calls = []
+
+    class FakeConnection:
+        def execute(self, sql, params=None):
+            calls.append(("execute", sql, params))
+
+        def executemany(self, sql, rows):
+            calls.append(("executemany", sql, rows))
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+        class info:
+            transaction_status = 0
+
+    connection = db._PostgresConnection(FakeConnection())
+    connection.executemany(
+        "INSERT OR IGNORE INTO items (id, title) VALUES (?, ?)",
+        [(1, "Wax jacket"), (2, "Wool coat")],
+    )
+    connection.executemany("INSERT INTO items (id) VALUES (?)", [])
+
+    assert calls[0] == ("execute", "SET LOCAL search_path TO quenya, extensions", None)
+    assert calls[1] == (
+        "executemany",
+        "INSERT INTO items (id, title) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+        [(1, "Wax jacket"), (2, "Wool coat")],
+    )
+    # An empty batch must not reach the driver.
+    assert len(calls) == 2
+
+
 def test_postgres_connect_disables_prepared_statements_and_sets_search_path(
     monkeypatch,
 ):

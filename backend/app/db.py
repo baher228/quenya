@@ -266,6 +266,15 @@ class _PostgresConnection:
         self._start_transaction()
         return self._connection.execute(self._translate(sql, params), params or None)
 
+    def executemany(self, sql: str, seq_of_params):
+        self._start_transaction()
+        rows = list(seq_of_params)
+        if not rows:
+            return None
+        return self._connection.executemany(
+            self._translate(sql, rows[0]), rows
+        )
+
     def commit(self):
         self._connection.commit()
         self._in_transaction = False
@@ -1819,17 +1828,18 @@ def record_deck_events(events: list[dict[str, Any]]) -> None:
     if not events:
         return
     init_db()
+    fields = (
+        "id", "profile_id", "item_id", "arm", "policy",
+        "position", "score", "created_at",
+    )
     with db_connection() as connection:
-        for event in events:
-            connection.execute(
-                """INSERT INTO deck_events
-                   (id, profile_id, item_id, arm, policy, position, score, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                tuple(event[key] for key in (
-                    "id", "profile_id", "item_id", "arm", "policy",
-                    "position", "score", "created_at",
-                )),
-            )
+        # One executable round trip for the whole deck instead of one per card.
+        connection.executemany(
+            """INSERT INTO deck_events
+               (id, profile_id, item_id, arm, policy, position, score, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            [tuple(event[key] for key in fields) for event in events],
+        )
 
 
 def set_profile_label(profile_id: str, label: str) -> None:
