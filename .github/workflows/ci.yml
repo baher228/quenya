@@ -112,6 +112,17 @@ jobs:
       - name: Run PostgreSQL-backed tests
         run: pytest -q tests/test_waitlist.py tests/test_deck_catalogue_sql.py
         working-directory: backend
+      - name: Run the full suite against PostgreSQL (non-blocking)
+        # QUENYA_TEST_PG_URL switches every pg-aware fixture to Postgres. This
+        # is advisory until every module is confirmed PG-safe: only four test
+        # modules have a PG branch today, and the autouse conftest fixture drops
+        # and re-creates the `quenya` schema per test, so a module that binds a
+        # connection or pool beyond one test can fail here for isolation
+        # reasons. Read `tests/test_postgres_adapter.py` for the PG-only paths
+        # that are unit-tested without a server.
+        continue-on-error: true
+        run: pytest -q --no-header -p no:cacheprovider
+        working-directory: backend
 
   docker:
     runs-on: ubuntu-latest

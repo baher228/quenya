@@ -757,10 +757,15 @@ def run_job(job: dict[str, Any]) -> None:
                 clear_raw_json=bool(payload.get("clear_raw_json")),
             )
             # Same scheduled sweep: telemetry has no other cleanup path, and a
-            # dry run must not delete it either.
-            result["telemetry"] = telemetry_retention.run_retention(
-                dry_run=bool(payload.get("dry_run"))
-            )
+            # dry run must not delete it either. A failure here must not fail
+            # the catalogue retention that already committed.
+            try:
+                result["telemetry"] = telemetry_retention.run_retention(
+                    dry_run=bool(payload.get("dry_run"))
+                )
+            except Exception as exc:
+                logger.exception("Telemetry retention failed")
+                result["telemetry"] = {"error": str(exc)}
             complete(job, result)
             return
         fail(job, 400, "Unsupported job kind")

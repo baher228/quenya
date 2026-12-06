@@ -1,5 +1,5 @@
 [Unit]
-Description=Delete aged or unavailable Vinted catalogue rows
+Description=Delete aged Vinted catalogue rows and telemetry rows
 After=docker.service
 Requires=docker.service
 
@@ -16,3 +16,14 @@ ExecStart=/usr/bin/docker run --rm \
     -e PYTHONPATH=/app/backend \
     quenya-quenya-api:latest \
     python -m app.vinted_retention --clear-raw-json --clear-previews --limit 5000
+# llm_calls/deck_events/rate_limit_events have no other cleanup path.
+ExecStart=/usr/bin/docker run --rm \
+    --memory 256m \
+    --memory-swap 256m \
+    --cpus 0.10 \
+    --network container:quenya-quenya-api-1 \
+    --env-file /etc/quenya/quenya.env \
+    -w /app/backend \
+    -e PYTHONPATH=/app/backend \
+    quenya-quenya-api:latest \
+    python -m app.telemetry_retention --execute
