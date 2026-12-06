@@ -189,6 +189,13 @@ def redeem_invite(token: str, *, allow_tester: bool = True) -> str:
 
 
 def _client_ip(request: Request) -> str:
+    """Best-effort client address for rate limiting.
+
+    `X-Real-IP` wins because the bundled nginx overwrites it with
+    `$remote_addr` (deploy/vps/nginx-quenya-api.conf). `X-Forwarded-For` is the
+    fallback for proxies that only set it; the last hop is the closest thing to
+    the connecting client that such a chain offers.
+    """
     real_ip = request.headers.get("x-real-ip", "").strip()
     if real_ip:
         return real_ip
