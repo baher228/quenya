@@ -108,6 +108,32 @@ def _db(monkeypatch, tmp_path):
     db.init_db()
 
 
+def test_route_for_upload_matches_in_sql_and_scopes_to_the_owner(monkeypatch, tmp_path):
+    _db(monkeypatch, tmp_path)
+    older = db.create_route(
+        "user", "photo", "first", {"upload_id": "upload-a", "marker": "older"},
+        "mreq-1", "board", owner_id="owner-a",
+    )
+    newer = db.create_route(
+        "user", "photo", "second", {"upload_id": "upload-a", "marker": "newer"},
+        "mreq-2", "board", owner_id="owner-a",
+    )
+    db.create_route(
+        "user", "photo", "other", {"upload_id": "upload-b"},
+        "mreq-3", "board", owner_id="owner-b",
+    )
+
+    found = db.route_for_upload("upload-a", owner_id="owner-a")
+
+    assert found["id"] == newer
+    assert found["output"]["marker"] == "newer"
+    assert found["id"] != older
+    assert db.route_for_upload("upload-a", owner_id="owner-b") is None
+    assert db.route_for_upload("upload-missing", owner_id="owner-a") is None
+    # No owner means no scoping: the newest match wins.
+    assert db.route_for_upload("upload-b")["owner_id"] == "owner-b"
+
+
 def _create_board(board_id, *, context="city", brief=None, profile=None, active=True):
     board_brief = brief or _brief()
     db.save_taste_version(board_id, 1, profile or _profile(), {}, "mreq-v1")

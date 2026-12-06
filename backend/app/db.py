@@ -1945,13 +1945,30 @@ def profile_boards(kind: str = "user", owner_id: str | None = None) -> list[dict
             params.append(owner_id)
         query += " ORDER BY COALESCE(updated_at, created_at) DESC, created_at DESC"
         rows = connection.execute(query, params).fetchall()
+        # One query for every board's newest taste instead of one per board;
+        # profile_json is the only column the caller needs.
+        taste_rows = connection.execute(
+            """SELECT profile_id, version, profile_json,
+                      ROW_NUMBER() OVER (
+                          PARTITION BY profile_id ORDER BY version DESC
+                      ) AS rank
+               FROM taste_versions"""
+        ).fetchall()
+    latest_by_board = {}
+    for row in taste_rows:
+        if row["rank"] != 1:
+            continue
+        latest_by_board[row["profile_id"]] = (
+            row["version"],
+            json.loads(row["profile_json"]),
+        )
     boards = []
     for row in rows:
         board = dict(row)
         board["brief"] = json.loads(board.pop("brief_json"))
-        latest = latest_taste(board["id"])
-        board["version"] = latest["version"] if latest else 0
-        board["taste"] = latest["profile"] if latest else None
+        version, taste = latest_by_board.get(board["id"], (0, None))
+        board["version"] = version
+        board["taste"] = taste
         boards.append(board)
     return boards
 
@@ -2084,21 +2101,28 @@ def route_for_upload(
     upload_id: str, kind: str = "user", owner_id: str | None = None
 ) -> dict[str, Any] | None:
     init_db()
+    owner_filter = "" if owner_id is None else " AND owner_id=?"
+    owner_params: tuple[Any, ...] = () if owner_id is None else (owner_id,)
     with db_connection() as connection:
-        rows = connection.execute(
-            """SELECT * FROM routes WHERE profile_kind=? AND input_kind='photo'
-               ORDER BY created_at DESC""",
-            (kind,),
-        ).fetchall()
-    for row in rows:
-        if owner_id is not None and row["owner_id"] != owner_id:
-            continue
-        output = json.loads(row["output_json"])
-        if output.get("upload_id") == upload_id:
-            result = dict(row)
-            result["output"] = output
-            return result
-    return None
+        postgres = isinstance(connection, _PostgresConnection)
+        output_filter = (
+            "output_json::jsonb ->> 'upload_id' = ?" if postgres
+            else "json_extract(output_json, '$.upload_id') = ?"
+        )
+        # Match in SQL: these tables keep every photo the user has ever filed,
+        # and parsing each output_json to find one is unbounded work.
+        row = connection.execute(
+            f"""SELECT * FROM routes
+                WHERE profile_kind=? AND input_kind='photo'
+                  AND {output_filter}{owner_filter}
+                ORDER BY created_at DESC LIMIT 1""",
+            (kind, upload_id, *owner_params),
+        ).fetchone()
+    if row is None:
+        return None
+    result = dict(row)
+    result["output"] = json.loads(result["output_json"])
+    return result
 
 
 def remove_pending_brief_correction(profile_id: str, route_id: str) -> None:
@@ -2346,10 +2370,16 @@ def explicit_history_lines(profile_id: str) -> list[str]:
             (profile_id,),
         ).fetchall()
 
+    pieces_by_id = get_items_with_tags(
+        [
+            item_id
+            for outfit in outfit_rows
+            for item_id in json.loads(outfit["piece_ids_json"])
+        ]
+    )
     lines = []
     for outfit in outfit_rows:
         piece_ids = json.loads(outfit["piece_ids_json"])
-        pieces_by_id = get_items_with_tags(piece_ids)
         pieces = [pieces_by_id.get(item_id) for item_id in piece_ids]
         categories = [
             (item.get("tags") or {}).get("category", item["title"])
