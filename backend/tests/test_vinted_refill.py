@@ -72,6 +72,24 @@ def test_profile_live_items_reuses_live_catalogue_filters(monkeypatch, tmp_path)
     assert isinstance(live[0]["tags"], dict)
 
 
+def test_profile_live_items_caps_what_a_deck_request_scans(monkeypatch, tmp_path):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "live-cap.sqlite")
+    monkeypatch.setattr(db, "LIVE_ITEMS_FOR_DECK", 2)
+    db.init_db()
+    records = [
+        _item(f"live-{index}", source="vinted", query="live:board") for index in range(5)
+    ]
+    for index, item in enumerate(records):
+        item["fetched_at"] = f"2026-12-0{index + 1}T00:00:00+00:00"
+    db.insert_items(records)
+    for item in records:
+        db.save_tags(item["id"], item["tags"], None)
+
+    live = db.profile_live_items("board")
+
+    assert [item["id"] for item in live] == ["live-4", "live-3"]
+
+
 def test_tag_pending_live_tags_only_the_requested_profile(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "pending-live.sqlite")
     db.init_db()

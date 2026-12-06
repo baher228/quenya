@@ -1196,9 +1196,11 @@ def deck(
     profile_live_items = _fitting_sizes(
         db.profile_live_items(active["id"]), active["brief"]
     )
-    candidate_by_id = {item["id"]: item for item in candidates}
-    candidate_by_id.update({item["id"]: item for item in profile_live_items})
-    candidates = list(candidate_by_id.values())
+    # The live snapshot is a small per-board subset; it wins over the shared one.
+    if profile_live_items:
+        candidate_by_id = {item["id"]: item for item in candidates}
+        candidate_by_id.update({item["id"]: item for item in profile_live_items})
+        candidates = list(candidate_by_id.values())
     _schedule_vinted_refill(
         active, share, profile_live_items, swiped, background_tasks
     )

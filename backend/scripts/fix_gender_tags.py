@@ -54,9 +54,9 @@ def _plan_changes(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], Co
         if gender is None or gender == old_gender:
             continue
         source = str(item.get("source") or "unknown")
-        old_tags_json = item.get("tags_json")
-        if old_tags_json is None:
-            continue
+        # The catalogue snapshot exposes parsed `tags`, not the raw column, so
+        # rebuild the original JSON for the backup and the compare-and-set.
+        old_tags_json = json.dumps(tags, ensure_ascii=False)
         new_tags = {**tags, "gender": gender}
         changes[(old_gender, gender)] += 1
         by_source[source][(old_gender, gender)] += 1
