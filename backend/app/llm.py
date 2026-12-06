@@ -38,6 +38,9 @@ _CALL_SEMAPHORE = BoundedSemaphore(4)
 _CURSOR_RETRIES = 1
 _VALIDATION_RETRIES = 1
 _IMAGE_TIMEOUT_S = 20
+# Hotlinked product photos are arbitrary size; cap what a single call can pull
+# into memory (up to _CALL_SEMAPHORE calls run at once).
+_MAX_IMAGE_BYTES = 8 * 1024 * 1024
 _REQUIRED_CURSOR_FIELDS = {"is_error", "result", "request_id", "usage"}
 
 
@@ -353,6 +356,24 @@ def _image_extension(content_type: str | None, url: str) -> str:
     return suffix if re.fullmatch(r"[a-z0-9]{1,8}", suffix) else "jpg"
 
 
+def _download_image(url: str) -> tuple[str | None, bytes]:
+    """Stream one image with a hard byte cap so a huge or malicious URL cannot
+    exhaust the function's memory."""
+    with httpx.stream(
+        "GET", url, timeout=_IMAGE_TIMEOUT_S, follow_redirects=True
+    ) as response:
+        response.raise_for_status()
+        declared = response.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > _MAX_IMAGE_BYTES:
+            raise ValueError(f"Image is larger than {_MAX_IMAGE_BYTES} bytes")
+        buffer = bytearray()
+        for chunk in response.iter_bytes():
+            buffer.extend(chunk)
+            if len(buffer) > _MAX_IMAGE_BYTES:
+                raise ValueError(f"Image is larger than {_MAX_IMAGE_BYTES} bytes")
+        return response.headers.get("content-type"), bytes(buffer)
+
+
 def _write_cursor_images(image_urls: list[str], directory: Path) -> list[str]:
     names = []
     for index, url in enumerate(image_urls, 1):
@@ -367,10 +388,7 @@ def _write_cursor_images(image_urls: list[str], directory: Path) -> list[str]:
             else:
                 content = unquote_to_bytes(payload)
         elif url.startswith(("http://", "https://")):
-            response = httpx.get(url, timeout=_IMAGE_TIMEOUT_S, follow_redirects=True)
-            response.raise_for_status()
-            content = response.content
-            content_type = response.headers.get("content-type")
+            content_type, content = _download_image(url)
         else:
             raise ValueError("Cursor image URLs must use data:, http://, or https://")
         name = f"image_{index}.{_image_extension(content_type, url)}"
@@ -503,10 +521,20 @@ def _cursor_once(
                     stdout, stderr = proc.communicate(timeout=timeout)
                 except subprocess.TimeoutExpired:
                     _kill_cursor_process_group(proc.pid)
-                    proc.communicate()
+                    # A grandchild can keep the pipes open after the group is
+                    # killed, so never wait on it unbounded while holding a
+                    # call slot: reap what we can and give up.
+                    try:
+                        stdout, stderr = proc.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        stdout, stderr = "", ""
                     raise
             finally:
-                _kill_cursor_process_group(proc.pid)
+                # Only signal a group we still own; the pid may be recycled
+                # once the child has been reaped.
+                if proc.returncode is None:
+                    _kill_cursor_process_group(proc.pid)
             completed = subprocess.CompletedProcess(
                 argv, proc.returncode, stdout, stderr
             )
