@@ -647,7 +647,7 @@ WORKER_KINDS = (
 
 
 def run_job(job: dict[str, Any]) -> None:
-    from app import accounts
+    from app import accounts, telemetry_retention
     from app.phase2_api import (
         _board_profile,
         _current_outfit_prefetch_key,
@@ -755,6 +755,11 @@ def run_job(job: dict[str, Any]) -> None:
                 limit=int(payload.get("limit") or 5000),
                 dry_run=bool(payload.get("dry_run")),
                 clear_raw_json=bool(payload.get("clear_raw_json")),
+            )
+            # Same scheduled sweep: telemetry has no other cleanup path, and a
+            # dry run must not delete it either.
+            result["telemetry"] = telemetry_retention.run_retention(
+                dry_run=bool(payload.get("dry_run"))
             )
             complete(job, result)
             return
