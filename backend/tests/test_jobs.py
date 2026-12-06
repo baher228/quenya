@@ -72,6 +72,55 @@ def test_sqlite_queue_lifecycle_claims_and_requeues_stale_jobs(isolated_jobs_db)
     }
 
 
+def test_requeued_job_ignores_the_previous_worker_result(isolated_jobs_db):
+    job_id = jobs.enqueue("outfits", "owner", "profile", {"count": 2})
+    first_run = jobs.claim_next(["outfits"], "worker-1")
+
+    stale_at = (datetime.now(UTC) - timedelta(minutes=6)).isoformat()
+    with db.db_connection() as connection:
+        connection.execute(
+            "UPDATE jobs SET heartbeat_at=? WHERE id=?",
+            (stale_at, job_id),
+        )
+    assert jobs.requeue_stale() == 1
+    second_run = jobs.claim_next(["outfits"], "worker-2")
+    assert second_run["worker_id"] == "worker-2"
+
+    # The abandoned first run finishes late: it must not write over worker-2.
+    assert jobs.complete(first_run, {"outfits": ["stale"]}) is False
+    assert jobs.fail(first_run, 500, "stale failure") is False
+    assert jobs.get(job_id, "owner")["status"] == "running"
+    assert jobs.complete(second_run, {"outfits": ["fresh"]}) is True
+    assert jobs.get(job_id, "owner")["result"] == {"outfits": ["fresh"]}
+
+
+def test_released_job_returns_to_the_queue_without_using_an_attempt(
+    isolated_jobs_db,
+):
+    job_id = jobs.enqueue("outfits", "owner", "profile", {"count": 2})
+    claimed = jobs.claim_next(["outfits"], "worker-1")
+    assert claimed["attempts"] == 1
+
+    assert jobs.release(claimed) is True
+    released = jobs.get(job_id, "owner")
+    assert released["status"] == "queued"
+    assert released["attempts"] == 0
+    assert released["worker_id"] is None
+    assert jobs.release(claimed) is False
+    assert jobs.claim_next(["outfits"], "worker-2")["attempts"] == 1
+
+
+def test_claim_next_skips_jobs_that_used_up_their_attempts(isolated_jobs_db):
+    job_id = jobs.enqueue("outfits", "owner", "profile", {"count": 2})
+    with db.db_connection() as connection:
+        connection.execute(
+            "UPDATE jobs SET attempts=? WHERE id=?",
+            (jobs._MAX_ATTEMPTS, job_id),
+        )
+
+    assert jobs.claim_next(["outfits"], "worker-1") is None
+
+
 def test_sqlite_concurrent_claims_do_not_duplicate_jobs(isolated_jobs_db):
     job_ids = {
         jobs.enqueue("outfits", "owner", "profile", {"count": 1})
@@ -500,7 +549,7 @@ def test_postgres_claim_uses_skip_locked_update(monkeypatch):
     assert statement.startswith("UPDATE jobs")
     assert "FOR UPDATE" in statement and "SKIP LOCKED" in statement
     assert "RETURNING *" in statement
-    assert params == ("worker", ["outfits"])
+    assert params == ("worker", ["outfits"], jobs._MAX_ATTEMPTS)
 
 
 def test_job_reads_are_owner_scoped(isolated_jobs_db):

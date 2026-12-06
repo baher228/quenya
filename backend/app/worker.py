@@ -23,7 +23,7 @@ def _run_job(job: dict[str, Any]) -> None:
     def heartbeat_loop() -> None:
         while not heartbeat_stop.wait(30):
             try:
-                if not jobs.heartbeat(job["id"]):
+                if not jobs.heartbeat(job):
                     return
             except Exception:
                 logger.exception("Job heartbeat failed id=%s", job["id"])
@@ -44,6 +44,11 @@ def _run_job(job: dict[str, Any]) -> None:
         try:
             latest = jobs.get(job["id"], job.get("owner_id"))
             status = latest["status"] if latest else "missing"
+            if _stop.is_set() and status == "running":
+                # Shutdown interrupted it: hand it straight back instead of
+                # leaving it leased until the stale timeout reaps it.
+                jobs.release(job)
+                status = "released"
         except Exception:
             logger.exception("Unable to read final job status id=%s", job["id"])
             status = "unknown"
