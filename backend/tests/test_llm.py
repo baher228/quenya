@@ -126,6 +126,61 @@ def cursor_response(result, *, request_id="cursor-request-1", is_error=False):
     }
 
 
+def test_image_download_is_capped_by_content_length(monkeypatch, tmp_path):
+    monkeypatch.setattr(llm, "_MAX_IMAGE_BYTES", 1024)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "image/jpeg", "content-length": "5000"},
+            content=b"x" * 5000,
+        )
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        llm.httpx, "stream", lambda *a, **k: httpx.Client(transport=transport).stream(*a, **k)
+    )
+    with pytest.raises(ValueError, match="larger than 1024 bytes"):
+        llm._write_cursor_images(["https://example.test/big.jpg"], tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_image_download_is_capped_while_streaming(monkeypatch, tmp_path):
+    monkeypatch.setattr(llm, "_MAX_IMAGE_BYTES", 1024)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "image/jpeg"},
+            content=b"x" * 5000,
+        )
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        llm.httpx, "stream", lambda *a, **k: httpx.Client(transport=transport).stream(*a, **k)
+    )
+    with pytest.raises(ValueError, match="larger than 1024 bytes"):
+        llm._write_cursor_images(["https://example.test/big.jpg"], tmp_path)
+
+
+def test_image_download_writes_a_small_image(monkeypatch, tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "image/png"},
+            content=b"png-bytes",
+        )
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        llm.httpx, "stream", lambda *a, **k: httpx.Client(transport=transport).stream(*a, **k)
+    )
+    assert llm._write_cursor_images(["https://example.test/small.png"], tmp_path) == [
+        "image_1.png"
+    ]
+    assert (tmp_path / "image_1.png").read_bytes() == b"png-bytes"
+
+
 def test_openai_provider_preserves_request_id_and_json_mode(monkeypatch, tmp_path):
     def handler(request):
         assert request.url.path.endswith("/chat/completions")
