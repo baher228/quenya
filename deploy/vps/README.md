@@ -76,8 +76,11 @@ sudo systemctl enable --now quenya-ingest-vinted.timer quenya-ingest-retail.time
 Vinted runs every three hours with a 40-query sample and a ten-minute
 randomized delay. Retail runs daily at 04:00 UTC. Vinted retention runs daily
 around 05:30 UTC and deletes aged/sold rows (plus clears leftover raw_json /
-image_preview). Dry-run first with
-`docker run ... python -m app.vinted_retention --dry-run` before enabling the
+image_preview); the same unit also runs `python -m app.telemetry_retention
+--execute`, which trims `llm_calls` (90d), `deck_events` (30d) and
+`rate_limit_events` (1d). Dry-run first with
+`docker run ... python -m app.vinted_retention --dry-run` and
+`docker run ... python -m app.telemetry_retention` before enabling the
 timer if you have not already verified the match count. Ingest jobs use
 `Nice=10` and the wrapper's 2560 MiB memory limit, equal memory-plus-swap
 limit (no extra swap), and 0.75 CPU Docker limit. Tagging uses concurrency 1

@@ -41,11 +41,14 @@ def run_retention(
     if unknown:
         raise ValueError(f"Unknown retention tables: {', '.join(unknown)}")
     report: dict[str, Any] = {"dry_run": dry_run, "tables": {}}
-    with db.db_connection() as connection:
-        for table in selected:
-            column, default_days = RETENTION[table]
-            retention_days = default_days if days is None else days
-            cutoff = (datetime.now(UTC) - timedelta(days=retention_days)).isoformat()
+    for table in selected:
+        column, default_days = RETENTION[table]
+        retention_days = default_days if days is None else days
+        cutoff = (datetime.now(UTC) - timedelta(days=retention_days)).isoformat()
+        # One transaction per table: a failure on a later table must not roll
+        # back the rows already retired here (this runs unattended over Postgres,
+        # where statements are transactional, unlike a bare sqlite3 default).
+        with db.db_connection() as connection:
             matched = connection.execute(
                 f"SELECT COUNT(*) AS total FROM {table} WHERE {column} < ?",
                 (cutoff,),
@@ -57,13 +60,13 @@ def run_retention(
                     (cutoff,),
                 )
                 deleted = result.rowcount
-            report["tables"][table] = {
-                "retention_days": retention_days,
-                "cutoff": cutoff,
-                "matched": matched,
-                "deleted": deleted,
-                "would_delete": matched if dry_run else deleted,
-            }
+        report["tables"][table] = {
+            "retention_days": retention_days,
+            "cutoff": cutoff,
+            "matched": matched,
+            "deleted": deleted,
+            "would_delete": matched if dry_run else deleted,
+        }
     report["total_deleted"] = sum(
         entry["deleted"] for entry in report["tables"].values()
     )
