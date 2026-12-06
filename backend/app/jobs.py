@@ -15,7 +15,11 @@ from app import db
 
 logger = logging.getLogger(__name__)
 _SQLITE_CLAIM_LOCK = Lock()
-_STALE_AFTER = timedelta(minutes=5)
+# A job whose worker stopped heartbeating is re-queued after this long. Keep it
+# above the slowest real job (outfit builds run several model calls); raise
+# QUENYA_JOB_STALE_S if job latency grows, because requeueing a live job runs
+# it twice. Lease fencing (_lease_clause) keeps that from corrupting results.
+_STALE_AFTER = timedelta(seconds=int(os.getenv("QUENYA_JOB_STALE_S") or "300"))
 _MAX_ATTEMPTS = 2
 _TIMEOUT_ERROR = {"status_code": 504, "detail": "Outfit job timed out"}
 
@@ -297,13 +301,13 @@ def claim_next(kinds: list[str], worker_id: str) -> dict[str, Any] | None:
                        started_at=now(), heartbeat_at=now(), finished_at=NULL
                    WHERE id=(
                        SELECT id FROM jobs
-                       WHERE status='queued' AND kind = ANY(?)
+                       WHERE status='queued' AND kind = ANY(?) AND attempts < ?
                        ORDER BY created_at
                        FOR UPDATE SKIP LOCKED
                        LIMIT 1
                    )
                    RETURNING *""",
-                (worker_id, kinds),
+                (worker_id, kinds, _MAX_ATTEMPTS),
             ).fetchone()
         else:
             with _SQLITE_CLAIM_LOCK:
@@ -312,8 +316,9 @@ def claim_next(kinds: list[str], worker_id: str) -> dict[str, Any] | None:
                 row = connection.execute(
                     f"""SELECT id FROM jobs
                         WHERE status='queued' AND kind IN ({placeholders})
+                          AND attempts < ?
                         ORDER BY created_at LIMIT 1""",
-                    kinds,
+                    (*kinds, _MAX_ATTEMPTS),
                 ).fetchone()
                 if row is None:
                     return None
@@ -376,42 +381,89 @@ def claim(job_id: str, worker_id: str) -> dict[str, Any] | None:
     return _decode_job(row)
 
 
-def heartbeat(job_id: str) -> bool:
+def heartbeat(job: dict[str, Any] | str) -> bool:
+    """Extend a running lease. Returns False once this worker lost the job."""
     db.init_db()
+    job_id = _job_key(job)
+    clause, lease_params = _lease_clause(job)
     with db.db_connection() as connection:
         result = connection.execute(
-            """UPDATE jobs SET heartbeat_at=?
-               WHERE id=? AND status='running'""",
-            (db.now_iso(), job_id),
+            f"""UPDATE jobs SET heartbeat_at=?
+                WHERE id=? AND status='running'{clause}""",
+            (db.now_iso(), job_id, *lease_params),
         )
     return result.rowcount > 0
 
 
-def complete(job_id: str, result: dict[str, Any]) -> None:
+def release(job: dict[str, Any]) -> bool:
+    """Hand a claimed job back to the queue (graceful shutdown, lost lease)."""
     db.init_db()
+    clause, lease_params = _lease_clause(job)
     with db.db_connection() as connection:
-        connection.execute(
-            """UPDATE jobs
-               SET status='done', result_json=?, error_json=NULL,
-                   finished_at=?, heartbeat_at=?
-               WHERE id=?""",
+        result = connection.execute(
+            f"""UPDATE jobs
+                SET status='queued', worker_id=NULL, started_at=NULL,
+                    heartbeat_at=NULL, finished_at=NULL,
+                    attempts=CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END
+                WHERE id=?{clause}""",
+            (job["id"], *lease_params),
+        )
+    return result.rowcount > 0
+
+
+def _lease_clause(job: dict[str, Any] | str) -> tuple[str, tuple[Any, ...]]:
+    """Only the worker that currently holds a running lease may finish it.
+
+    Without this, a run that overran the stale-lease timeout (and was requeued
+    for another worker) would overwrite the newer run's result when it finished.
+    Callers that do not hold a claimed job (scripts, tests) pass a bare id.
+    """
+    worker_id = job.get("worker_id") if isinstance(job, dict) else None
+    if not worker_id:
+        return "", ()
+    return " AND worker_id=? AND status='running'", (worker_id,)
+
+
+def _job_key(job: dict[str, Any] | str) -> str:
+    return job["id"] if isinstance(job, dict) else job
+
+
+def complete(job: dict[str, Any] | str, result: dict[str, Any]) -> bool:
+    """Mark a claimed job done. Returns False when the lease was lost."""
+    db.init_db()
+    job_id = _job_key(job)
+    clause, lease_params = _lease_clause(job)
+    with db.db_connection() as connection:
+        updated = connection.execute(
+            f"""UPDATE jobs
+                SET status='done', result_json=?, error_json=NULL,
+                    finished_at=?, heartbeat_at=?
+                WHERE id=?{clause}""",
             (
                 json.dumps(result, ensure_ascii=False),
                 db.now_iso(),
                 db.now_iso(),
                 job_id,
+                *lease_params,
             ),
         )
+    if updated.rowcount > 0:
+        return True
+    logger.warning("Job lease lost before completion id=%s", job_id)
+    return False
 
 
-def fail(job_id: str, status_code: int, detail: Any) -> None:
+def fail(job: dict[str, Any] | str, status_code: int, detail: Any) -> bool:
+    """Mark a claimed job failed. Returns False when the lease was lost."""
     db.init_db()
+    job_id = _job_key(job)
+    clause, lease_params = _lease_clause(job)
     with db.db_connection() as connection:
-        connection.execute(
-            """UPDATE jobs
-               SET status='error', error_json=?, result_json=NULL,
-                   finished_at=?, heartbeat_at=?
-               WHERE id=?""",
+        updated = connection.execute(
+            f"""UPDATE jobs
+                SET status='error', error_json=?, result_json=NULL,
+                    finished_at=?, heartbeat_at=?
+                WHERE id=?{clause}""",
             (
                 json.dumps(
                     {"status_code": status_code, "detail": detail},
@@ -420,8 +472,13 @@ def fail(job_id: str, status_code: int, detail: Any) -> None:
                 db.now_iso(),
                 db.now_iso(),
                 job_id,
+                *lease_params,
             ),
         )
+    if updated.rowcount > 0:
+        return True
+    logger.warning("Job lease lost before failure id=%s", job_id)
+    return False
 
 
 def _resolve_stale_outfit_prefetch(
@@ -482,25 +539,28 @@ def _parse_timestamp(value: Any) -> datetime | None:
 def requeue_stale() -> int:
     db.init_db()
     changed = 0
+    stale_seconds = int(_STALE_AFTER.total_seconds())
     with db.db_connection() as connection:
         if _is_postgres(connection):
+            stale_filter = (
+                "status='running' AND (heartbeat_at IS NULL OR "
+                "heartbeat_at < now() - make_interval(secs => ?))"
+            )
             requeued = connection.execute(
-                """UPDATE jobs
-                   SET status='queued', worker_id=NULL, started_at=NULL,
-                       heartbeat_at=NULL, finished_at=NULL, error_json=NULL
-                   WHERE status='running'
-                     AND heartbeat_at < now() - interval '5 minutes'
-                     AND attempts < ?""",
-                (_MAX_ATTEMPTS,),
+                f"""UPDATE jobs
+                    SET status='queued', worker_id=NULL, started_at=NULL,
+                        heartbeat_at=NULL, finished_at=NULL, error_json=NULL
+                    WHERE {stale_filter}
+                      AND attempts < ?""",
+                (stale_seconds, _MAX_ATTEMPTS),
             )
             failed = connection.execute(
-                """UPDATE jobs
-                   SET status='error', worker_id=NULL, error_json=?,
-                       finished_at=now()
-                   WHERE status='running'
-                     AND heartbeat_at < now() - interval '5 minutes'
-                     AND attempts >= ?""",
-                (json.dumps(_TIMEOUT_ERROR), _MAX_ATTEMPTS),
+                f"""UPDATE jobs
+                    SET status='error', worker_id=NULL, error_json=?,
+                        finished_at=now()
+                    WHERE {stale_filter}
+                      AND attempts >= ?""",
+                (json.dumps(_TIMEOUT_ERROR), stale_seconds, _MAX_ATTEMPTS),
             )
             changed = requeued.rowcount + failed.rowcount
         else:
@@ -606,10 +666,10 @@ def run_job(job: dict[str, Any]) -> None:
     kind = job.get("kind")
     owner = _load_owner(job.get("owner_id"))
     if owner is None:
-        fail(job_id, 401, "Sign in with your invite link")
+        fail(job, 401, "Sign in with your invite link")
         return
     if kind not in WORKER_KINDS:
-        fail(job_id, 400, "Unsupported job kind")
+        fail(job, 400, "Unsupported job kind")
         return
 
     user_token = accounts._user_context.set(owner)
@@ -636,7 +696,7 @@ def run_job(job: dict[str, Any]) -> None:
                 != prefetch["queue_key"]
             ):
                 raise HTTPException(409, "Outfit prefetch is stale")
-            complete(job_id, result)
+            complete(job, result)
             try:
                 latest = get(job_id, job.get("owner_id"))
                 latest_prefetch = (
@@ -654,7 +714,7 @@ def run_job(job: dict[str, Any]) -> None:
                 logger.exception("Unable to refresh outfit prefetch after job %s", job_id)
             return
         if kind == "taste_update":
-            complete(job_id, update_board_taste(payload.get("board_id") or job["profile_id"]))
+            complete(job, update_board_taste(payload.get("board_id") or job["profile_id"]))
             return
         if kind == "catalogue_fetch":
             _fetch_profile_items(
@@ -664,7 +724,7 @@ def run_job(job: dict[str, Any]) -> None:
                 payload.get("gender") or "both",
                 payload.get("context") or "other",
             )
-            complete(job_id, {"fetch_job_id": payload["fetch_job_id"]})
+            complete(job, {"fetch_job_id": payload["fetch_job_id"]})
             return
         if kind == "vinted_refill":
             _refill_vinted(
@@ -672,7 +732,7 @@ def run_job(job: dict[str, Any]) -> None:
                 job["profile_id"],
                 int(payload.get("page") or 1),
             )
-            complete(job_id, {"fetch_job_id": payload["fetch_job_id"]})
+            complete(job, {"fetch_job_id": payload["fetch_job_id"]})
             return
         if kind == "live_tag":
             tagged, failed, errors, domain_counts = _tag_pending_live(
@@ -680,7 +740,7 @@ def run_job(job: dict[str, Any]) -> None:
                 source_urls=payload.get("source_urls"),
             )
             complete(
-                job_id,
+                job,
                 {
                     "tagged": tagged,
                     "failed": failed,
@@ -696,9 +756,9 @@ def run_job(job: dict[str, Any]) -> None:
                 dry_run=bool(payload.get("dry_run")),
                 clear_raw_json=bool(payload.get("clear_raw_json")),
             )
-            complete(job_id, result)
+            complete(job, result)
             return
-        fail(job_id, 400, "Unsupported job kind")
+        fail(job, 400, "Unsupported job kind")
     except HTTPException as exc:
         prefetch = (job.get("payload") or {}).get("_prefetch") or {}
         if (
@@ -729,7 +789,7 @@ def run_job(job: dict[str, Any]) -> None:
                         "Unable to refresh stale outfit prefetch for job %s", job_id
                     )
             return
-        fail(job_id, exc.status_code, exc.detail)
+        fail(job, exc.status_code, exc.detail)
     except Exception:
         logger.exception("Job %s (%s) failed", job_id, kind)
         sentry_sdk.capture_exception()
@@ -740,7 +800,7 @@ def run_job(job: dict[str, Any]) -> None:
             if kind == "taste_update"
             else f"{kind} job failed"
         )
-        fail(job_id, 500, detail)
+        fail(job, 500, detail)
     finally:
         accounts._in_request.reset(request_token)
         accounts._user_context.reset(user_token)
