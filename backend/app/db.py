@@ -978,6 +978,10 @@ def list_items(
 _LIVE_CATALOGUE_COLUMNS = """id, source, source_url, title, brand, price_gbp, size,
     image_url, image_preview, gender_hint, condition_hint,
     availability, query, fetched_at, tags_json"""
+# Each deck request loads its board's live-search items to merge into the
+# catalogue; five times the deck size keeps recent live finds visible without
+# scanning a board's entire live history.
+LIVE_ITEMS_FOR_DECK = 250
 _LIVE_CATALOGUE_FILTER = """tags_json IS NOT NULL
     AND (availability IS NULL OR
          (availability NOT LIKE '%OutOfStock'
@@ -1054,26 +1058,44 @@ def live_catalogue_batches(
             cursor.close()
 
 
-def _live_catalogue_items(query: str | None = None) -> list[dict[str, Any]]:
+def _catalogue_row(row: Any) -> dict[str, Any]:
+    """Catalogue item with `tags` parsed.
+
+    `tags_json` is dropped: the raw string is only used when the row is written
+    back, and keeping it next to the parsed dict doubles the per-item heap cost
+    of the long-lived catalogue snapshots (up to 7,500 items per worker).
+    """
+    item = dict(row)
+    item["tags"] = json.loads(item.pop("tags_json"))
+    return item
+
+
+def _live_catalogue_items(
+    query: str | None = None, limit: int | None = None
+) -> list[dict[str, Any]]:
     sql = f"SELECT {_LIVE_CATALOGUE_COLUMNS} FROM items WHERE {_LIVE_CATALOGUE_FILTER}"
     params = ()
     if query is not None:
         sql += " AND query=?"
         params = (query,)
     sql += " ORDER BY fetched_at DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        params = (*params, int(limit))
     with db_connection() as connection:
         rows = connection.execute(sql, params).fetchall()
-    catalogue = []
-    for row in rows:
-        item = dict(row)
-        item["tags"] = json.loads(item["tags_json"])
-        catalogue.append(item)
-    return catalogue
+    return [_catalogue_row(row) for row in rows]
 
 
 def profile_live_items(profile_id: str) -> list[dict[str, Any]]:
+    """This board's own live-search items, newest first, capped for deck use.
+
+    Only `cache_swr` refreshes need the whole set; every request path that calls
+    this (deck, swap) ranks a bounded window, so an unbounded per-request scan
+    of a board's whole live history is pure waste.
+    """
     init_db()
-    return _live_catalogue_items(f"live:{profile_id}")
+    return _live_catalogue_items(f"live:{profile_id}", limit=LIVE_ITEMS_FOR_DECK)
 
 
 def _load_deck_catalogue() -> list[dict[str, Any]]:
@@ -1121,12 +1143,7 @@ def _load_deck_catalogue() -> list[dict[str, Any]]:
             ORDER BY s.bucket, s.fetched_at DESC, s.id COLLATE {collation} ASC""",
             (DECK_SECONDHAND_LIMIT, DECK_CANDIDATE_LIMIT, DECK_ACCESSORY_LIMIT),
         ).fetchall()
-    result = []
-    for row in rows:
-        item = dict(row)
-        item["tags"] = json.loads(item["tags_json"])
-        result.append(item)
-    return result
+    return [_catalogue_row(row) for row in rows]
 
 
 class _CatalogueCache:
@@ -1159,6 +1176,12 @@ class _CatalogueCache:
             self.generation += 1
 
     def get(self, load: Callable, select: Callable | None = None) -> list[dict[str, Any]]:
+        """Return a shallow copy of the matching rows.
+
+        One `dict.copy()` per row is cheap and stops callers from mutating the
+        long-lived snapshot; re-parsing tags or re-copying the whole catalogue
+        per request is not.
+        """
         init_db()
         with self.lock:
             if self.items is None:
