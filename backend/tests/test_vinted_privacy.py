@@ -88,6 +88,20 @@ def test_public_item_hotlinks_vinted_source_url():
     assert "/img/" not in public["image"]
 
 
+def test_public_item_serves_the_card_sized_variant_for_hotlinked_retail():
+    # Retail is hotlinked unless re-hosting is explicitly enabled.
+    item = {
+        "id": "retail:cos",
+        "source": "retail",
+        "image_url": "https://media.cos.com/assets/00/ab/cd/abcdef_xxl-1.jpg",
+        "tags": {"slot": "top"},
+    }
+    public = phase2_api._public_item(item)
+    assert public["image"] == "https://media.cos.com/assets/00/ab/cd/abcdef_xl-1.jpg"
+    assert public["image_url"] == public["image"]
+    assert public["image_preview"] is None
+
+
 def test_public_item_uses_img_route_when_retail_persist_enabled(monkeypatch):
     monkeypatch.setenv("QUENYA_PERSIST_RETAIL_IMAGES", "1")
     item = {

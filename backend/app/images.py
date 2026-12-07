@@ -86,6 +86,60 @@ def preview_data_url(content: bytes) -> str:
     return f"data:image/jpeg;base64,{encoded}"
 
 
+def card_image_url(url: str) -> str:
+    """Smallest-good CDN variant for a hotlinked card image.
+
+    Applies only to what the phone is sent for a swipe card. It never touches
+    the URL the backend downloads for re-hosting or tagging (`upscale_image_url`
+    is the opposite direction, for full-resolution copies).
+
+    Centra-hosted shops (COS, Arket, &Other Stories) name variants by size in
+    the filename. The listing payloads give `_xxl`, which measured 2000x3000 px
+    and ~1.1 MB for one COS image; the same photo as `_xl` is 1600x2400 and
+    ~0.6 MB. A phone card is at most ~430 CSS px wide (about 1300 device px at
+    3x), so `_xl` is visually identical and roughly halves the download. Only
+    host/variant pairs that were verified to exist are rewritten; everything
+    else is returned unchanged rather than risk a 404 image.
+    """
+    if not url:
+        return url
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if not any(
+        host == domain or host.endswith(f".{domain}")
+        for domain in CENTRA_IMAGE_DOMAINS
+    ):
+        return url
+    directory, _, filename = parts.path.rpartition("/")
+    stem, dot, extension = filename.rpartition(".")
+    if not dot:
+        return url
+    for oversized, sized in CENTRA_CARD_VARIANTS:
+        if stem.endswith(oversized):
+            return urlunsplit(
+                (
+                    parts.scheme,
+                    parts.netloc,
+                    f"{directory}/{stem[: -len(oversized)]}{sized}{dot}{extension}",
+                    parts.query,
+                    parts.fragment,
+                )
+            )
+    return url
+
+
+# Centra shops whose image CDN names size variants in the filename.
+CENTRA_IMAGE_DOMAINS = (
+    "cos.com",
+    "arket.com",
+    "stories.com",
+)
+# (suffix in the stored listing payload, smaller suffix to serve). `_xl` is
+# 1600x2400 and exists for every verified host; `_m` (400x600) would look soft
+# on a full-width card.
+CENTRA_CARD_VARIANTS = (("_xxl-1", "_xl-1"),)
+
+
 def upscale_image_url(url: str) -> str:
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()

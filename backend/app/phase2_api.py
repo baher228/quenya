@@ -387,9 +387,14 @@ def _public_item(item: dict[str, Any]) -> dict[str, Any]:
     result["tags"] = tags
     image_url = result.get("image_url")
     if image_url and media_policy.hotlink_listing_images(result.get("source")):
+        # Serve the CDN's card-sized variant where one exists. The listing
+        # payloads carry multi-megapixel originals (a COS photo is ~1.1 MB as
+        # stored and ~0.6 MB as the card variant), and the phone fetches this
+        # URL directly for every card.
+        card_image = images.card_image_url(image_url)
         # Prefer the marketplace CDN URL; do not advertise re-hosted copies.
-        result["image"] = image_url
-        result["image_url"] = image_url
+        result["image"] = card_image
+        result["image_url"] = card_image
         # Previews were derived from re-hosted bytes; omit for hotlinked rows.
         result["image_preview"] = None
     else:

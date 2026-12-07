@@ -43,6 +43,29 @@ def test_upscale_image_url_rewrites_only_verified_cdn_variants():
     assert images.upscale_image_url(unknown) == unknown
 
 
+def test_card_image_url_uses_the_card_variant_on_verified_centra_hosts():
+    # Every (host, variant) pair here was checked against the live CDN.
+    for host in ("media.cos.com", "media.arket.com", "media.stories.com"):
+        url = f"https://{host}/assets/00/ab/cd/abcdef_xxl-1.jpg"
+        assert images.card_image_url(url) == f"https://{host}/assets/00/ab/cd/abcdef_xl-1.jpg"
+
+
+def test_card_image_url_keeps_everything_else_untouched():
+    # A lookalike suffix on a host we have not verified must not be rewritten.
+    unknown_host = "https://media.example.test/assets/00/ab/cd/abcdef_xxl-1.jpg"
+    assert images.card_image_url(unknown_host) == unknown_host
+    # Not a Centra host: other shops' URLs are served exactly as stored.
+    vinted = "https://images1.vinted.net/t/05_003dd_ma/f800/91fec162.webp?s=abc"
+    assert images.card_image_url(vinted) == vinted
+    # Already card-sized, or a size we do not map.
+    sized = "https://media.cos.com/assets/00/ab/cd/abcdef_xl-1.jpg"
+    assert images.card_image_url(sized) == sized
+    medium = "https://media.cos.com/assets/00/ab/cd/abcdef_m-1.jpg"
+    assert images.card_image_url(medium) == medium
+    # Empty input is passed through rather than raising.
+    assert images.card_image_url("") == ""
+
+
 def test_asos_image_download_normalizes_url_and_retries_timeout(monkeypatch, tmp_path):
     source_url = (
         "https://images.asos-media.com/products/jacket/123456789-1-black"
