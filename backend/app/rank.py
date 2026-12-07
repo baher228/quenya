@@ -438,12 +438,32 @@ def preferred_brand_keys(brief: dict[str, Any] | None) -> frozenset[str]:
 
 def item_brand_key(item: dict[str, Any]) -> str:
     brand = item.get("brand")
+    source = item.get("source")
+    # `brand` and `source` are immutable strings on a catalogue row, so the
+    # pair is a safe memo key even though `deck_catalogue()` hands out a fresh
+    # shallow copy of each row per request. This is called several times per
+    # item per deck (ranking, brand caps, exploration), and the casefold/join
+    # work showed up as the top cost in a deck-request profile.
+    cached = _item_brand_key_cache.get((brand, source))
+    if cached is not None:
+        return cached
     if brand and str(brand).strip():
-        return " ".join(str(brand).split()).strip().casefold()
-    source = str(item.get("source") or "").strip().casefold()
-    if source and source not in {"vinted", "retail", "sport"}:
-        return source
-    return ""
+        key = " ".join(str(brand).split()).strip().casefold()
+    else:
+        normalized_source = str(source or "").strip().casefold()
+        if normalized_source and normalized_source not in {"vinted", "retail", "sport"}:
+            key = normalized_source
+        else:
+            key = ""
+    if len(_item_brand_key_cache) >= _ITEM_BRAND_KEY_CACHE_SIZE:
+        _item_brand_key_cache.clear()
+    _item_brand_key_cache[(brand, source)] = key
+    return key
+
+
+# Keyed on (brand, source); bounded and cleared wholesale, like the token cache.
+_ITEM_BRAND_KEY_CACHE_SIZE = 65536
+_item_brand_key_cache: dict[tuple[Any, Any], str] = {}
 
 
 def preferred_brand_boost(
@@ -577,6 +597,18 @@ def make_deck(
     seen_aesthetics: set[str] = set()
     next_slot = 0
     non_shoe_goal = max(0, count - available_shoes)
+    # Per-item facts used by the selection loop below. They are fixed for a
+    # given item, so they are computed once instead of being re-derived for
+    # every card that gets picked (this loop used to rescan the whole pool and
+    # re-parse tags on each iteration, which was the hot spot of a deck call).
+    secondhand_by_id = {item["id"]: _is_secondhand(item) for item in ranked}
+    aesthetics_by_id = {
+        item["id"]: {str(value).lower() for value in tags_for(item).get("aesthetics", [])}
+        for item in ranked
+    }
+    brand_counts: dict[str, int] = {}
+    brand_key_by_id = {item["id"]: item_brand_key(item) for item in ranked}
+    secondhand_in_deck = 0
     while len(deck) < non_shoe_goal and remaining:
         candidates = [
             item for item in remaining
@@ -597,12 +629,14 @@ def make_deck(
                     slots = []
             continue
         position = len(deck)
-        secondhand_pool = [item for item in candidates if _is_secondhand(item)]
-        new_pool = [item for item in candidates if not _is_secondhand(item)]
+        secondhand_pool = [
+            item for item in candidates if secondhand_by_id[item["id"]]
+        ]
+        new_pool = [item for item in candidates if not secondhand_by_id[item["id"]]]
         target_secondhand = secondhand_share * (len(deck) + 1)
         preferred = (
             secondhand_pool
-            if sum(_is_secondhand(item) for item in deck) < target_secondhand
+            if secondhand_in_deck < target_secondhand
             else new_pool
         )
         alternative = new_pool if preferred is secondhand_pool else secondhand_pool
@@ -611,30 +645,28 @@ def make_deck(
         if position % 3 == 2:
             distinct = [
                 item for item in choice_pool
-                if {
-                    str(value).lower() for value in tags_for(item).get("aesthetics", [])
-                } - seen_aesthetics
+                if aesthetics_by_id[item["id"]] - seen_aesthetics
             ]
             if distinct:
                 choice_pool = distinct
         # Soft brand diversity so preferred-brand boost cannot monopolize the deck.
-        brand_counts: dict[str, int] = {}
-        for deck_item in deck:
-            key = item_brand_key(deck_item)
-            if key:
-                brand_counts[key] = brand_counts.get(key, 0) + 1
         brand_cap = max(1, int(0.45 * (len(deck) + 1)))
         brand_diverse = [
             item
             for item in choice_pool
-            if not item_brand_key(item)
-            or brand_counts.get(item_brand_key(item), 0) < brand_cap
+            if not brand_key_by_id[item["id"]]
+            or brand_counts.get(brand_key_by_id[item["id"]], 0) < brand_cap
         ]
         if brand_diverse:
             choice_pool = brand_diverse
         chosen = selector(choice_pool, deck) if selector else choice_pool[0]
         remaining.remove(chosen)
         deck.append(chosen)
+        if secondhand_by_id[chosen["id"]]:
+            secondhand_in_deck += 1
+        chosen_brand = brand_key_by_id[chosen["id"]]
+        if chosen_brand:
+            brand_counts[chosen_brand] = brand_counts.get(chosen_brand, 0) + 1
         if (
             is_accessory_slot(tags_for(chosen).get("slot"))
             and sum(is_accessory_slot(tags_for(item).get("slot")) for item in deck)
@@ -645,9 +677,7 @@ def make_deck(
                 if not is_accessory_slot(tags_for(item).get("slot"))
             ]
             slots = [slot for slot in slots if not is_accessory_slot(slot)]
-        seen_aesthetics.update(
-            str(value).lower() for value in tags_for(chosen).get("aesthetics", [])
-        )
+        seen_aesthetics.update(aesthetics_by_id[chosen["id"]])
     if len(deck) < non_shoe_goal:
         while remaining and len(deck) < non_shoe_goal:
             chosen = selector(remaining, deck) if selector else remaining[0]
@@ -704,6 +734,17 @@ def add_exploration(
     accessory_count = sum(
         is_accessory_slot(tags_for(item).get("slot")) for item in deck
     )
+    # Scores and slot classes are fixed per item. Computing them once, rather
+    # than re-scoring the whole pool for every card that gets swapped in,
+    # removes most of the work here without changing the RNG draw order.
+    is_accessory_by_id = {
+        item["id"]: is_accessory_slot(tags_for(item).get("slot"))
+        for item in candidates
+    }
+    explore_weight_by_id = {
+        item["id"]: 1.0 / (1.0 + max(0.0, -score_item(item, profile)))
+        for item in candidates
+    }
     removal_indexes = list(reversed(non_shoe_indices[-explore_count:]))
     for removed_index in removal_indexes:
         removed_item = deck[removed_index]
@@ -712,22 +753,19 @@ def add_exploration(
         )
         choice_pool = [
             item for item in pool
-            if not is_accessory_slot(tags_for(item).get("slot"))
+            if not is_accessory_by_id[item["id"]]
             or remaining_accessories < accessory_limit
         ]
         if not choice_pool:
             break
-        weights = [
-            1.0 / (1.0 + max(0.0, -score_item(item, profile)))
-            for item in choice_pool
-        ]
+        weights = [explore_weight_by_id[item["id"]] for item in choice_pool]
         selected = rng.choices(range(len(choice_pool)), weights=weights, k=1)[0]
         chosen = choice_pool[selected]
         pool.remove(chosen)
         explore_items.append(chosen)
         removed.add(removed_index)
         accessory_count = remaining_accessories + int(
-            is_accessory_slot(tags_for(chosen).get("slot"))
+            is_accessory_by_id[chosen["id"]]
         )
     if not explore_items:
         return [{**item, "explore": False} for item in deck]
