@@ -98,11 +98,22 @@ run (about 300 per day maximum). Product-page requests are separated by
 
 ## Update, logs and rollback
 
+Pushing to `main` does **not** deploy this server. It redeploys Vercel only,
+and `frontend/vercel.json` sends `/api/*` and `/img/*` here, so the app keeps
+running the previous release until the step below is run on the host.
+
 Sync the approved branch/revision to the host, then deploy a release:
 
 ```sh
 QUENYA_RELEASE=<git sha> sh deploy/vps/deploy.sh
 docker compose -f deploy/vps/docker-compose.yml logs -f quenya-api quenya-worker
+```
+
+Confirm which code is live (the deploy passes its tag through as
+`QUENYA_RELEASE`, and the API reports it):
+
+```sh
+curl -fsS http://127.0.0.1:8100/api/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["release"])'
 ```
 
 Outfit generation runs in the `quenya-worker` container; the API enqueues

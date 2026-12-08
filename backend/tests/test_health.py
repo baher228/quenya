@@ -39,6 +39,23 @@ def test_health_reports_llm_provider_readiness(monkeypatch):
     assert any(route.path == "/health" for route in main.app.routes)
 
 
+def test_health_reports_the_running_release(monkeypatch):
+    monkeypatch.setattr(main.db, "total_counts", lambda: (0, 0))
+    monkeypatch.setattr(main.jobs, "stats", lambda: {})
+    monkeypatch.setattr(
+        main.db,
+        "schema_migration_status",
+        lambda: {"version": "0001_baseline", "latest": "0001_baseline", "ok": True},
+    )
+
+    monkeypatch.setenv("QUENYA_RELEASE", "30e9d36")
+    assert main.health()["release"] == "30e9d36"
+
+    # Unset (local dev, Vercel without the var) is reported as null, not "".
+    monkeypatch.delenv("QUENYA_RELEASE", raising=False)
+    assert main.health()["release"] is None
+
+
 def test_health_survives_job_stats_failure(monkeypatch):
     monkeypatch.setattr(main.db, "total_counts", lambda: (12, 8))
     monkeypatch.setattr(
