@@ -138,6 +138,43 @@ CENTRA_IMAGE_DOMAINS = (
 # 1600x2400 and exists for every verified host; `_m` (400x600) would look soft
 # on a full-width card.
 CENTRA_CARD_VARIANTS = (("_xxl-1", "_xl-1"),)
+# The CDN's ~100x150 thumbnail (2-4 KB), used to build a blurred placeholder.
+CENTRA_THUMBNAIL_VARIANT = "_xs-1"
+
+
+def thumbnail_image_url(url: str) -> str | None:
+    """Tiny CDN variant to build a blurred placeholder from, or None.
+
+    Only hosts and variants verified on the live CDN. Returns None when the
+    image has no known thumbnail, so callers never guess a URL that might 404.
+    """
+    if not url:
+        return None
+    card = card_image_url(url)
+    parts = urlsplit(card)
+    host = (parts.hostname or "").lower()
+    if not any(
+        host == domain or host.endswith(f".{domain}")
+        for domain in CENTRA_IMAGE_DOMAINS
+    ):
+        return None
+    directory, _, filename = parts.path.rpartition("/")
+    stem, dot, extension = filename.rpartition(".")
+    if not dot:
+        return None
+    for _oversized, sized in CENTRA_CARD_VARIANTS:
+        if stem.endswith(sized):
+            return urlunsplit(
+                (
+                    parts.scheme,
+                    parts.netloc,
+                    f"{directory}/{stem[: -len(sized)]}{CENTRA_THUMBNAIL_VARIANT}"
+                    f"{dot}{extension}",
+                    parts.query,
+                    parts.fragment,
+                )
+            )
+    return None
 
 
 def upscale_image_url(url: str) -> str:

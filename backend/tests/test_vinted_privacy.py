@@ -99,8 +99,8 @@ def test_public_item_serves_the_card_sized_variant_for_hotlinked_retail():
     public = phase2_api._public_item(item)
     assert public["image"] == "https://media.cos.com/assets/00/ab/cd/abcdef_xl-1.jpg"
     assert public["image_url"] == public["image"]
+    # No placeholder has been built for this row yet.
     assert public["image_preview"] is None
-
 
 def test_public_item_uses_img_route_when_retail_persist_enabled(monkeypatch):
     monkeypatch.setenv("QUENYA_PERSIST_RETAIL_IMAGES", "1")

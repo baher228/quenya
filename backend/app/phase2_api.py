@@ -395,8 +395,13 @@ def _public_item(item: dict[str, Any]) -> dict[str, Any]:
         # Prefer the marketplace CDN URL; do not advertise re-hosted copies.
         result["image"] = card_image
         result["image_url"] = card_image
-        # Previews were derived from re-hosted bytes; omit for hotlinked rows.
-        result["image_preview"] = None
+        # Vinted photos are never fetched or re-hosted, so they have no
+        # placeholder. Other hotlinked sources may carry a blurred preview
+        # built from the retailer's own thumbnail (backfill_previews --hotlinked).
+        if str(result.get("source") or "").lower() == "vinted":
+            result["image_preview"] = None
+        else:
+            result.setdefault("image_preview", None)
     else:
         local_image = (
             f"/img/{images.image_key(image_url)}.jpg" if image_url else None
