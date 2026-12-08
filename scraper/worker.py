@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from app.sources.listing_readers import infer_category, parse_listing
 from store import _ensure_bucket, upload_row
 
+import utils.transport
+import utils.session
 ROOT = Path(__file__).resolve().parent
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

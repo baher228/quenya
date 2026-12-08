@@ -51,8 +51,14 @@ def test_health_reports_the_running_release(monkeypatch):
     monkeypatch.setenv("QUENYA_RELEASE", "30e9d36")
     assert main.health()["release"] == "30e9d36"
 
-    # Unset (local dev, Vercel without the var) is reported as null, not "".
+    # Unset (local dev) is reported as null, not "".
     monkeypatch.delenv("QUENYA_RELEASE", raising=False)
+    assert main.health()["release"] is None
+
+    # Vercel sets the variable to an empty string; blank still means "not set".
+    monkeypatch.setenv("QUENYA_RELEASE", "")
+    assert main.health()["release"] is None
+    monkeypatch.setenv("QUENYA_RELEASE", "  ")
     assert main.health()["release"] is None
 
 
