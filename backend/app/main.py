@@ -252,8 +252,9 @@ def health() -> dict:
     return {
         "ok": True,
         # Image tag the deploy set (a git sha or timestamp). Lets anyone confirm
-        # which code a server is actually running; not a secret.
-        "release": os.getenv("QUENYA_RELEASE") or None,
+        # which code a server is actually running; not a secret. Some hosts set
+        # the variable to an empty string, so treat blank as "not set".
+        "release": (os.getenv("QUENYA_RELEASE") or "").strip() or None,
         "llm_provider": provider,
         "llm_ready": llm_ready,
         "tavily_key_present": bool(TAVILY_API_KEY),
