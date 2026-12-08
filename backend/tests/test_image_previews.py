@@ -160,3 +160,93 @@ def test_backfill_dry_run_and_real_run_skip_failures(monkeypatch, tmp_path):
     assert db.get_item("b-item")["image_preview"] is None
     assert db.get_item("c-item")["image_preview"].startswith("data:image/jpeg;base64,")
     db._INITIALIZED_DATABASES.clear()
+
+
+def test_thumbnail_image_url_only_for_verified_centra_hosts():
+    centra = "https://media.cos.com/assets/00/ab/cd/abcdef_xxl-1.jpg"
+    assert images.thumbnail_image_url(centra) == (
+        "https://media.cos.com/assets/00/ab/cd/abcdef_xs-1.jpg"
+    )
+    # Already card-sized input still resolves to the same thumbnail.
+    assert images.thumbnail_image_url(centra.replace("_xxl-1", "_xl-1")) == (
+        "https://media.cos.com/assets/00/ab/cd/abcdef_xs-1.jpg"
+    )
+    # Unknown hosts and hosts without a size variant return None, never a guess.
+    assert images.thumbnail_image_url(
+        "https://media.example.test/assets/00/ab/cd/abcdef_xxl-1.jpg"
+    ) is None
+    assert images.thumbnail_image_url("https://images1.vinted.net/t/05_003dd/f800/x.webp") is None
+    assert images.thumbnail_image_url("") is None
+
+
+def test_hotlinked_backfill_blurs_the_cdn_thumbnail(monkeypatch, tmp_path):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "hotlinked.sqlite")
+    db._INITIALIZED_DATABASES.clear()
+    monkeypatch.setattr(images, "display_storage_enabled", lambda: False)
+    monkeypatch.setattr(images, "IMAGE_DIR", tmp_path / "img")
+    requested = []
+
+    def fake_download(url, **_kwargs):
+        requested.append(url)
+        return _image_bytes((100, 150))
+
+    monkeypatch.setattr(images, "download_image_candidate", fake_download)
+    record = _record("cos-item", "https://media.cos.com/assets/00/ab/cd/abcdef_xxl-1.jpg")
+    db.insert_items([record])
+
+    # Without --hotlinked a hotlinked row has nothing local to read, so it is skipped.
+    skipped = backfill(batch_size=10)
+    assert skipped == {"scanned": 1, "built": 0, "failed": 1, "updated": 0}
+    assert requested == []
+
+    result = backfill(batch_size=10, hotlinked=True)
+
+    assert requested == ["https://media.cos.com/assets/00/ab/cd/abcdef_xs-1.jpg"]
+    assert result == {"scanned": 1, "built": 1, "failed": 0, "updated": 1}
+    stored = db.get_item("cos-item")["image_preview"]
+    assert stored.startswith("data:image/jpeg;base64,")
+    assert len(stored) < 1500
+
+
+def test_hotlinked_backfill_leaves_hosts_without_a_thumbnail_alone(monkeypatch, tmp_path):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "no-thumbnail.sqlite")
+    db._INITIALIZED_DATABASES.clear()
+    monkeypatch.setattr(images, "display_storage_enabled", lambda: False)
+    monkeypatch.setattr(images, "IMAGE_DIR", tmp_path / "img")
+    monkeypatch.setattr(
+        images,
+        "download_image_candidate",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("must not fetch")),
+    )
+    db.insert_items([_record("v", "https://images1.vinted.net/t/05_003dd/f800/x.webp")])
+
+    result = backfill(batch_size=10, hotlinked=True)
+
+    assert result == {"scanned": 1, "built": 0, "failed": 1, "updated": 0}
+    assert db.get_item("v")["image_preview"] is None
+
+
+def test_public_item_sends_the_hotlinked_preview_but_never_for_vinted():
+    preview = "data:image/jpeg;base64,preview"
+    retail = phase2_api._public_item(
+        {
+            "id": "retail:cos",
+            "source": "retail",
+            "image_url": "https://media.cos.com/assets/00/ab/cd/abcdef_xxl-1.jpg",
+            "image_preview": preview,
+            "tags": {"slot": "top"},
+        }
+    )
+    assert retail["image_preview"] == preview
+    assert retail["image"].endswith("_xl-1.jpg")
+
+    vinted = phase2_api._public_item(
+        {
+            "id": "vinted:1",
+            "source": "vinted",
+            "image_url": "https://images1.vinted.net/t/hotlink.jpg",
+            "image_preview": preview,
+            "tags": {"slot": "top"},
+        }
+    )
+    assert vinted["image_preview"] is None

@@ -14,13 +14,29 @@ def _display_image(image_url: str) -> bytes:
     return images.image_path(image_url).read_bytes()
 
 
+def _placeholder_image(image_url: str) -> bytes:
+    """Bytes to blur for a hotlinked card: its CDN thumbnail if one exists."""
+    thumbnail = images.thumbnail_image_url(image_url)
+    if thumbnail is None:
+        raise ValueError("No known thumbnail for this image host")
+    return images.download_image_candidate(thumbnail)
+
+
 def backfill(
     *,
     dry_run: bool = False,
     batch_size: int = 500,
     limit: int | None = None,
     sleep_seconds: float = 0,
+    hotlinked: bool = False,
 ) -> dict[str, int]:
+    """Build blurred placeholders for items that have none.
+
+    By default this only reads copies the app has already stored (re-hosted
+    images). With `hotlinked=True` it also downloads each hotlinked card's
+    tiny CDN thumbnail (a few KB, where the retailer offers one), so cards
+    that are served straight from the retailer get an instant placeholder too.
+    """
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
     if limit is not None and limit < 1:
@@ -52,7 +68,13 @@ def backfill(
         for row in rows:
             scanned += 1
             try:
-                preview = images.preview_data_url(_display_image(row["image_url"]))
+                try:
+                    content = _display_image(row["image_url"])
+                except (OSError, RuntimeError, ValueError):
+                    if not hotlinked:
+                        raise
+                    content = _placeholder_image(row["image_url"])
+                preview = images.preview_data_url(content)
             except Exception:
                 failed += 1
                 continue
@@ -79,11 +101,16 @@ def backfill(
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--batch-size", type=int, default=500)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--sleep", type=float, default=0)
+    parser.add_argument(
+        "--hotlinked",
+        action="store_true",
+        help="Also fetch hotlinked cards' CDN thumbnails (a few KB each)",
+    )
     args = parser.parse_args(argv)
     if args.batch_size < 1:
         parser.error("--batch-size must be positive")
@@ -96,6 +123,7 @@ def main(argv: list[str] | None = None) -> None:
         batch_size=args.batch_size,
         limit=args.limit,
         sleep_seconds=args.sleep,
+        hotlinked=args.hotlinked,
     )
     print(
         f"Scanned {counts['scanned']}; built {counts['built']}; "
