@@ -34,8 +34,16 @@ jobs:
       QUENYA_R2_ACCESS_KEY_ID: ""
       QUENYA_R2_SECRET_ACCESS_KEY: ""
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Reject injected loader files
+        # The repo has been hit repeatedly by a loader that adds utils/session.py,
+        # an AUTH_API_KEY in .env and `node init &&` in package scripts. Fail the
+        # build if any of it comes back, before anything is installed or run.
+        run: |
+          ! git grep -n -I -E "utils\.(session|transport)|AUTH_API_KEY|node init &&" -- . ':!.github'
+          test ! -e backend/app/utils && test ! -e scraper/utils
+          test ! -e frontend/init && test ! -e marketing/init
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
           cache: pip
@@ -92,8 +100,8 @@ jobs:
       QUENYA_R2_ACCESS_KEY_ID: ""
       QUENYA_R2_SECRET_ACCESS_KEY: ""
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
           cache: pip
@@ -127,7 +135,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build VPS image
         run: docker build -f deploy/vps/Dockerfile .
 
@@ -139,8 +147,8 @@ jobs:
           - frontend
           - marketing
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
           cache: npm
