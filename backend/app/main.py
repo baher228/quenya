@@ -206,8 +206,6 @@ def startup() -> None:
 def _warm_caches() -> None:
     from app.embedding_ranker import catalogue_sample
 
-import utils.transport
-import utils.session
     for cache_name, warm in (
         ("deck catalogue", db.deck_catalogue),
         ("embedding catalogue sample", catalogue_sample),
