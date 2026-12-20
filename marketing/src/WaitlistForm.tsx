@@ -94,33 +94,35 @@ export function WaitlistForm() {
         <label htmlFor="wl-email">Email <span className="req">required</span></label>
         <input id="wl-email" name="email" type="email" inputMode="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" />
       </div>
-      <div className="field-row signup-field-row">
-        <div className="field signup-field">
-          <label htmlFor="wl-name">First name</label>
-          <input id="wl-name" name="name" type="text" autoComplete="given-name" maxLength={80} />
+      <details className="optional-fields">
+        <summary>More about you (optional)</summary>
+        <div className="field-row signup-field-row">
+          <div className="field signup-field">
+            <label htmlFor="wl-name">First name</label>
+            <input id="wl-name" name="name" type="text" autoComplete="given-name" maxLength={80} />
+          </div>
+          <div className="field signup-field">
+            <label htmlFor="wl-handle">Instagram or TikTok</label>
+            <input id="wl-handle" name="handle" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={64} placeholder="@handle" />
+          </div>
         </div>
         <div className="field signup-field">
-          <label htmlFor="wl-handle">Instagram or TikTok</label>
-          <input id="wl-handle" name="handle" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={64} placeholder="@handle" />
+          <label htmlFor="wl-style">Describe your style in a few words</label>
+          <input id="wl-style" name="style_text" type="text" maxLength={280} placeholder="e.g. gorpcore but city-friendly" />
         </div>
-      </div>
-      <div className="field signup-field">
-        <label htmlFor="wl-style">Describe your style in a few words</label>
-        <input id="wl-style" name="style_text" type="text" maxLength={280} placeholder="e.g. gorpcore but city-friendly" />
-      </div>
 
-      <fieldset className="field devices signup-field">
-        <legend>What would you test on?</legend>
-        <div className="chips device-options">
-          {DEVICES.map(d => (
-            <label key={d.id} className="chip device-chip">
-              <input type="checkbox" checked={devices.includes(d.id)} onChange={() => toggle(d.id)} />
-              <span>{d.label}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
+        <fieldset className="field devices signup-field">
+          <legend>What would you test on?</legend>
+          <div className="chips device-options">
+            {DEVICES.map(d => (
+              <label key={d.id} className="chip device-chip">
+                <input type="checkbox" checked={devices.includes(d.id)} onChange={() => toggle(d.id)} />
+                <span>{d.label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </details>
       <label className="check consent-line">
         <input type="checkbox" name="wants_testing" defaultChecked />
         <span>I want to test the app early</span>
