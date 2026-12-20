@@ -2,17 +2,15 @@ import {
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import pieceData from "./pieces.json";
-import { faq, styleOptions, tasteRows } from "./content";
+import { faq } from "./content";
 import { Page } from "./Shell";
 import { WaitlistForm } from "./WaitlistForm";
 
 type SetKey = "quiet" | "gorp" | "techno" | "graphic" | "people";
-type StyleKey = Exclude<SetKey, "people">;
 type Piece = {
   src: string;
   w: number;
@@ -28,14 +26,6 @@ type PieceSet = { brief: string; items: Piece[] };
 type SwipeDirection = "keep" | "pass";
 
 const pieceSets = pieceData as Record<SetKey, PieceSet>;
-const allPieces = Object.values(pieceSets).flatMap(set => set.items);
-const people = pieceSets.people.items;
-
-function srcSetFor(src: string) {
-  return `${src.replace(/\.webp$/, "-600.webp")} 600w, ${src} 1200w`;
-}
-const shopPieces = [...new Map(allPieces.map(item => [item.shop, item])).values()];
-
 function formatPrice(price: number) {
   return new Intl.NumberFormat("en-GB", {
     style: "currency",
@@ -53,17 +43,6 @@ function displayTitle(title: string) {
   return title.replace(/^(Men's|Women's)\s+/i, "");
 }
 
-function displayShopName(shop: string) {
-  return shop
-    .replace(/^https?:\/\/(?:www\.)?/i, "")
-    .replace(/\/.*$/, "")
-    .replace(/\.(co\.uk|com|co|uk|net|org)$/i, "")
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
-}
-
 function useReducedMotion() {
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -78,17 +57,8 @@ function useReducedMotion() {
   return reducedMotion;
 }
 
-function learningLabel(item: Piece, direction: SwipeDirection) {
-  const category = item.category.toLowerCase();
-  if (direction === "keep" && /(jacket|parka|shell|windbreaker)/.test(category)) return "technical shells";
-  if (direction === "pass" && /(graphic|printed|logo)/.test(category)) return "logo prints";
-  return category;
-}
-
-function Hero() {
+function Hero({ onKeep }: { onKeep: (index: number) => void }) {
   const reducedMotion = useReducedMotion();
-  const [activeSet, setActiveSet] = useState<StyleKey>("graphic");
-  const [visibleBrief, setVisibleBrief] = useState("90s skate, loud graphics");
   const [dealIn, setDealIn] = useState(true);
   const [cardIndex, setCardIndex] = useState(0);
   const [dragDistance, setDragDistance] = useState(0);
@@ -96,9 +66,6 @@ function Hero() {
   const [dragging, setDragging] = useState(false);
   const [springing, setSpringing] = useState(false);
   const [flying, setFlying] = useState<SwipeDirection | null>(null);
-  const [learned, setLearned] = useState<{ id: number; direction: SwipeDirection; label: string }[]>([]);
-  const [kept, setKept] = useState(0);
-  const [passed, setPassed] = useState(0);
   const pointer = useRef<{
     pointerId: number;
     startX: number;
@@ -110,31 +77,17 @@ function Hero() {
   const frameRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const flyingRef = useRef(false);
-  const learnedIdRef = useRef(0);
-  const brief = styleOptions.find(option => option.key === activeSet)?.brief ?? "90s skate, loud graphics";
-  const deckItems = pieceSets[activeSet].items;
+  const deckItems = looks.map(look => look.layers[0][0]);
   const current = deckItems[cardIndex % deckItems.length];
 
   useEffect(() => {
     if (reducedMotion) {
-      setVisibleBrief(brief);
       setDealIn(false);
       return;
     }
-
-    setVisibleBrief("");
-    let length = 0;
-    const timer = window.setInterval(() => {
-      length += 1;
-      setVisibleBrief(brief.slice(0, length));
-      if (length >= brief.length) window.clearInterval(timer);
-    }, 36);
     const dealTimer = window.setTimeout(() => setDealIn(false), 680);
-    return () => {
-      window.clearInterval(timer);
-      window.clearTimeout(dealTimer);
-    };
-  }, [brief, reducedMotion]);
+    return () => window.clearTimeout(dealTimer);
+  }, [reducedMotion]);
 
   useEffect(() => () => {
     if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
@@ -192,15 +145,13 @@ function Hero() {
     setDragging(false);
     setDragDistance(0);
     setDragSide(null);
-    setLearned(values => [
-      { id: learnedIdRef.current++, direction, label: learningLabel(current, direction) },
-      ...values,
-    ].slice(0, 5));
-    if (direction === "keep") setKept(value => value + 1);
-    else setPassed(value => value + 1);
+    function finishSwipe() {
+      if (direction === "keep") onKeep(cardIndex);
+      else setCardIndex(index => (index + 1) % deckItems.length);
+    }
 
     if (reducedMotion || !card) {
-      setCardIndex(value => value + 1);
+      finishSwipe();
       if (card) card.style.transform = "";
       return;
     }
@@ -219,7 +170,7 @@ function Hero() {
     timerRef.current = window.setTimeout(() => {
       card.style.transition = "";
       card.style.transform = "";
-      setCardIndex(value => value + 1);
+      finishSwipe();
       setFlying(null);
       flyingRef.current = false;
       timerRef.current = null;
@@ -292,31 +243,6 @@ function Hero() {
     }
   }
 
-  function chooseStyle(key: StyleKey) {
-    if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
-    frameRef.current = null;
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    frameRef.current = null;
-    timerRef.current = null;
-    flyingRef.current = false;
-    pointer.current = null;
-    setDealIn(false);
-    setActiveSet(key);
-    setCardIndex(0);
-    setDragging(false);
-    setSpringing(false);
-    setFlying(null);
-    setLearned([]);
-    setKept(0);
-    setPassed(0);
-    setDragDistance(0);
-    setDragSide(null);
-    if (cardRef.current) {
-      cardRef.current.style.transition = "";
-      cardRef.current.style.transform = "";
-    }
-  }
-
   const cardStack = [2, 1, 0].map(layer => ({
     layer,
     item: deckItems[(cardIndex + layer) % deckItems.length],
@@ -326,40 +252,17 @@ function Hero() {
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-inner page-width">
         <div className="hero-copy">
-          <h1 id="hero-title">Describe a look. Swipe until it&apos;s yours.</h1>
+          <span className="edition">Personal styling for iPhone</span>
+          <h1 id="hero-title" tabIndex={-1}>Describe a look.<em>Make it yours.</em></h1>
           <p className="hero-lede">
-            Real pieces from around 70 UK shops and live Vinted listings. Keep what feels right; Quenya learns the rest.
+            Quenya finds new and second-hand clothes across UK shops and Vinted.
+            Each swipe helps it learn your taste and build outfits around what you keep.
           </p>
-          <div className="brief-control">
-            <label className="brief-label" htmlFor="hero-brief">Try a style brief</label>
-            <input
-              id="hero-brief"
-              className="brief-input"
-              type="text"
-              value={visibleBrief}
-              placeholder={brief}
-              readOnly
-              aria-live="polite"
-            />
-          </div>
-          <div className="style-options" role="group" aria-label="Choose a style">
-            {styleOptions.map(option => (
-              <button
-                key={option.key}
-                className="style-chip"
-                type="button"
-                aria-pressed={activeSet === option.key}
-                onClick={() => chooseStyle(option.key)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
           <a className="button button-primary hero-cta" href="#waitlist">Join the waitlist</a>
         </div>
 
         <div className="hero-demo">
-          <div className={`deck-stage${dealIn ? " is-dealing" : ""}`} role="group" aria-label={`Pieces for ${brief}`}>
+          <div className={`deck-stage${dealIn ? " is-dealing" : ""}`} role="group" aria-label="Sample pieces. Use the left arrow to pass or the right arrow to see an outfit.">
             {cardStack.map(({ layer, item }) => {
               const isTop = layer === 0;
               const classes = [
@@ -373,7 +276,7 @@ function Hero() {
               ].filter(Boolean).join(" ");
               return (
                 <article
-                  key={`${activeSet}-${layer}-${item.src}`}
+                  key={layer}
                   ref={isTop ? cardRef : undefined}
                   className={classes}
                   role={isTop ? "group" : undefined}
@@ -409,43 +312,24 @@ function Hero() {
                   <img
                     className="deck-photo"
                     src={item.src}
-                    srcSet={srcSetFor(item.src)}
-                    sizes="(max-width: 720px) 80vw, 400px"
-                    alt={isTop ? `${displayBrand(item.brand)} ${displayTitle(item.title)}` : ""}
-                    width={item.w}
-                    height={item.h}
+                    alt=""
                     loading="eager"
                     decoding="async"
                     draggable={false}
                   />
-                  <div className="deck-caption">
+                  <div className="deck-caption" aria-live={isTop ? "polite" : undefined}>
                     <span className="deck-brand">{displayBrand(item.brand)}</span>
                     <strong>{displayTitle(item.title)}</strong>
-                    <span className="deck-price">{formatPrice(item.price)} <span>{displayShopName(item.shop)}</span></span>
+                    <span className="deck-price">{formatPrice(item.price)} <span>Sample piece</span></span>
                   </div>
                 </article>
               );
             })}
           </div>
 
-          <div className="deck-learning" aria-live="polite">
-            <div className="learning-topline">
-              <span>Learned so far</span>
-              <span className="learning-count">{kept} kept, {passed} passed</span>
-            </div>
-            <div className="learning-chips">
-              {learned.length === 0 ? (
-                <span className="learning-empty">Keep or pass a piece to shape this style.</span>
-              ) : learned.map(entry => (
-                <span className={`learning-chip ${entry.direction === "keep" ? "is-keep" : "is-pass"}`} key={entry.id}>
-                  <span aria-hidden="true">{entry.direction === "keep" ? "+" : "−"}</span> {entry.label}
-                </span>
-              ))}
-            </div>
-          </div>
           <div className="deck-actions" role="group" aria-label="Choose what to do with this piece">
             <button className="deck-action action-pass" type="button" onClick={() => resolveSwipe("pass")}>Pass</button>
-            <button className="deck-action action-keep" type="button" onClick={() => resolveSwipe("keep")}>Keep</button>
+            <button className="deck-action action-keep" type="button" onClick={() => resolveSwipe("keep")}>Keep &amp; see outfit ↘</button>
           </div>
         </div>
       </div>
@@ -453,76 +337,93 @@ function Hero() {
   );
 }
 
-function TasteColumn({ direction }: { direction: SwipeDirection }) {
-  const likes = direction === "keep";
-  const rows = tasteRows.filter(row => likes ? row.value > 0 : row.value < 0);
-  return (
-    <div className={`taste-column ${likes ? "taste-likes" : "taste-avoids"}`}>
-      <div className="taste-intro">
-        <span className="taste-mark" aria-hidden="true">{likes ? "+" : "−"}</span>
-        <div>
-          <h3>{likes ? "More like this" : "Less like this"}</h3>
-          <p>{likes ? "What you keep gives each style its shape." : "Passing helps leave the wrong pieces behind."}</p>
-        </div>
-      </div>
-      <div className="taste-chips" aria-label={likes ? "Things this style likes" : "Things this style avoids"}>
-        {rows.slice(0, 3).map(row => <span className="taste-chip" key={row.label}>{row.label}</span>)}
-      </div>
-      <div className="taste-signals">
-        {rows.map(row => (
-          <div className="taste-signal" key={row.label}>
-            <span>{row.label}</span>
-            <span className="taste-track" aria-hidden="true">
-              <span
-                className="taste-bar"
-                style={{ "--bar-width": `${Math.abs(row.value) * 100}%` } as CSSProperties}
-              />
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+type Garment = Pick<Piece, "src" | "title" | "price" | "brand">;
+
+function cutout(piece: Piece, title: string): Garment {
+  return { ...piece, title, src: piece.src.replace("/pieces/", "/looks/") };
 }
 
-function LearningSection() {
-  return (
-    <section className="learning-section section-space" id="method" aria-labelledby="learning-title">
-      <div className="section-heading page-width">
-        <div>
-          <h2 id="learning-title">It learns from both directions.</h2>
-          <p>Every style gets its own private taste profile, shaped by what you keep and what you pass.</p>
-        </div>
-      </div>
-      <div className="taste-panel page-width">
-        <TasteColumn direction="keep" />
-        <TasteColumn direction="pass" />
-      </div>
-    </section>
-  );
-}
+const sunspel = (id: string, title: string, price: number): Garment =>
+  ({ src: `/looks/${id}.webp`, brand: "Sunspel", title, price });
 
-function OutfitPanel() {
+// https://www.sunspel.com/products/mens-regular-fit-jean-denim-rinse-wash
+const denim = sunspel("p8", "Rinse wash jeans", 135);
+// https://www.sunspel.com/products/mens-cotton-drill-trouser-in-loden-green-mtrs3129-gnjj
+const olive = sunspel("p14", "Loden drill trousers", 285);
+// https://www.sunspel.com/products/mens-textured-wool-trouser-in-truffle-mtrs3116-brgd
+const wool = sunspel("p24", "Truffle wool trousers", 320);
+// https://www.sunspel.com/products/mens-cotton-twill-5-pocket-trouser-in-black
+const black = sunspel("p28", "Black five-pocket trousers", 195);
+// https://www.sunspel.com/products/mens-cotton-drill-trouser-in-dark-stone-mtrs3129-whdc
+const stone = sunspel("p20", "Stone drill trousers", 171);
+// https://www.sunspel.com/products/mens-regular-fit-stretch-chino-navy
+const navy = sunspel("navy", "Navy stretch chinos", 105);
+// https://www.sunspel.com/products/mens-sunspel-and-walsh-trainer-in-white
+const walsh = sunspel("shoe", "Walsh trainers", 159);
+
+// https://www.sunspel.com/products/paraboot-grained-leather-michael-in-black-mftw9472-bkaa
+const michael = { ...sunspel("f12", "Michael derby", 425), brand: "Paraboot" };
+// https://www.sunspel.com/products/mens-suede-loafer-in-brown-mftw9487-brab
+const loafer = sunspel("f1", "Suede loafers", 315);
+// https://www.sunspel.com/products/mens-suede-tennis-shoe-in-dark-moss-mftw9459-gnfc
+const moss = sunspel("f3", "Moss tennis shoes", 147);
+// https://www.sunspel.com/products/mens-moccasin-in-navy-mftw9492-buaa
+const moc = sunspel("f10", "Navy moccasins", 275);
+
+const { quiet, gorp, graphic, techno } = pieceSets;
+const shell = cutout(gorp.items[0], "Stormbird shell");
+const windbreaker = cutout(gorp.items[2], "Forecast windbreaker");
+const braze = cutout(gorp.items[3], "Braze jacket");
+const vest = cutout(gorp.items[1], "Nimbus gilet");
+const sage = cutout(gorp.items[5], "Firecrest gilet");
+const jacket = cutout(quiet.items[2], "Seersucker jacket");
+const blazer = cutout(quiet.items[3], "Truffle wool blazer");
+const shirt = cutout(quiet.items[4], "Fine cord shirt");
+const polo = cutout(quiet.items[6], "Basketweave polo");
+const tee = cutout(quiet.items[0], "Heavyweight jersey tee");
+const knit = cutout(quiet.items[5], "Cashmere half zip");
+const cedar = cutout(quiet.items[1], "Cedar sweatpants");
+const trail = cutout(techno.items[5], "Sorel Horizon GTX");
+const grey = cutout(techno.items[1], "Chromed zip hoodie");
+const rat = cutout(techno.items[2], "Rat hoodie");
+const jet = cutout(techno.items[4], "London hoodie");
+const sweat = cutout(techno.items[3], "Perfume sweat");
+const skate = cutout(graphic.items[0], "Smooth Sk8 tee");
+const peach = cutout(graphic.items[1], "Salmon logo tee");
+const camo = cutout(graphic.items[2], "Camo tee");
+const gold = cutout(graphic.items[3], "Stand Firm tee");
+
+// Each column cycles through compatible alternatives for one layer.
+const looks = [
+  { style: "Gorpcore", name: "Last train from Edale", layers: [[shell, windbreaker], [grey, sweat], [black, olive], [trail, moss]] },
+  { style: "Casual", name: "Sunday papers", layers: [[jacket, braze], [polo, tee], [denim, cedar], [walsh, moss]] },
+  { style: "Alt", name: "Basement set", layers: [[rat, jet], [camo, skate], [black, denim], [michael, trail]] },
+  { style: "Designer", name: "Private view", layers: [[blazer, jacket], [shirt, knit], [wool, navy], [loafer, michael]] },
+  { style: "Skate", name: "Southbank, 1998", layers: [[vest, grey], [gold, peach], [olive, denim], [moss, walsh]] },
+  { style: "Coastal prep", name: "The ferry to St Mawes", layers: [[sage, jacket], [tee, shirt], [stone, navy], [moc, walsh]] },
+];
+
+function OutfitPanel({ initial, kept }: { initial: number; kept: boolean }) {
   const reducedMotion = useReducedMotion();
-  const [look, setLook] = useState<"quiet" | "gorp">("gorp");
-  const [slots, setSlots] = useState<number[]>([0, 2, 4, 5]);
-  const [locked, setLocked] = useState<boolean[]>([false, false, false, false]);
-  const [swapping, setSwapping] = useState<{ slot: number; previous: Piece } | null>(null);
+  const [look, setLook] = useState(looks[initial]);
+  const [slots, setSlots] = useState<number[]>([0, 0, 0, 0]);
+  const [locked, setLocked] = useState<boolean[]>([kept, false, false, false]);
+  const [swapping, setSwapping] = useState<{ slot: number; previous: Garment } | null>(null);
   const [swapActive, setSwapActive] = useState(false);
   const swapTimerRef = useRef<number | null>(null);
-  const items = pieceSets[look].items;
-  const selected = slots.map(index => items[index]);
+  const selected = slots.map((index, slot) => look.layers[slot][index]);
   const total = selected.reduce((sum, item) => sum + item.price, 0);
 
   useEffect(() => () => {
     if (swapTimerRef.current !== null) window.clearTimeout(swapTimerRef.current);
   }, []);
 
-  function chooseLook(next: "quiet" | "gorp") {
+  function chooseLook(next: typeof looks[number]) {
+    if (look === next) return;
     if (swapTimerRef.current !== null) window.clearTimeout(swapTimerRef.current);
     swapTimerRef.current = null;
     setLook(next);
-    setSlots(next === "quiet" ? [3, 4, 1, 5] : [0, 2, 4, 5]);
+    setSlots([0, 0, 0, 0]);
     setLocked([false, false, false, false]);
     setSwapping(null);
     setSwapActive(false);
@@ -530,8 +431,7 @@ function OutfitPanel() {
 
   function swapSlot(slot: number) {
     if (locked[slot] || swapping !== null) return;
-    const unused = items.findIndex((_, index) => !slots.includes(index));
-    const next = unused >= 0 ? unused : (slots[slot] + 1) % items.length;
+    const next = (slots[slot] + 1) % look.layers[slot].length;
     const update = () => setSlots(current => current.map((currentIndex, index) => index === slot ? next : currentIndex));
     if (reducedMotion) {
       update();
@@ -554,13 +454,15 @@ function OutfitPanel() {
   }
 
   return (
-    <div className="outfit-panel">
+    <div className="outfit-panel" data-style={look.style}>
       <div className="outfit-toolbar">
         <div className="outfit-style" role="group" aria-label="Choose an outfit style">
-          <button type="button" aria-pressed={look === "quiet"} onClick={() => chooseLook("quiet")}>Quiet luxury</button>
-          <button type="button" aria-pressed={look === "gorp"} onClick={() => chooseLook("gorp")}>Gorpcore</button>
+          {looks.map(option => (
+            <button key={option.style} type="button" aria-pressed={look === option}
+              onClick={() => chooseLook(option)}>{option.style}</button>
+          ))}
         </div>
-        <span className="outfit-name">{look === "quiet" ? "A quieter day" : "City-ready outdoors"}</span>
+        <span className="outfit-name" aria-live="polite">{look.name}</span>
       </div>
       <div className="outfit-grid">
         {selected.map((item, slot) => (
@@ -571,7 +473,7 @@ function OutfitPanel() {
               swapping?.slot === slot ? "is-crossfading" : "",
               swapping?.slot === slot && swapActive ? "is-crossfading-active" : "",
             ].filter(Boolean).join(" ")}
-            key={`${look}-${slot}`}
+            key={`${look.style}-${slot}`}
           >
             <div className="outfit-photo">
               {swapping?.slot === slot && (
@@ -580,11 +482,7 @@ function OutfitPanel() {
               <img
                 className="outfit-image-current"
                 src={item.src}
-                srcSet={srcSetFor(item.src)}
-                sizes="(max-width: 720px) 45vw, 560px"
-                alt={`${displayBrand(item.brand)} ${displayTitle(item.title)}`}
-                width={item.w}
-                height={item.h}
+                alt={item.brand + " " + item.title}
                 loading="lazy"
                 decoding="async"
               />
@@ -620,8 +518,8 @@ function OutfitPanel() {
       </div>
       <div className="outfit-total">
         <div>
-          <span className="total-label">Outfit total</span>
-          <strong>{formatPrice(total)}</strong>
+          <span className="total-label">Sample total</span>
+          <strong aria-live="polite">{formatPrice(total)}</strong>
         </div>
         <a className="button button-secondary" href="#waitlist">Join the waitlist</a>
       </div>
@@ -629,95 +527,27 @@ function OutfitPanel() {
   );
 }
 
-function OutfitSection() {
+function OutfitSection({ selection }: { selection: { index: number; revision: number } }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const kept = selection.revision > 0;
+
+  useEffect(() => {
+    if (!kept) return;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
+  }, [selection, kept]);
+
   return (
     <section className="outfit-section section-space" id="outfits" aria-labelledby="outfit-title">
       <div className="section-heading page-width">
         <div>
-          <h2 id="outfit-title">A full look, already pulled together.</h2>
-          <p>Keep the pieces you love, swap the rest, and see the total before you shop.</p>
+          <span className="edition">The collections</span>
+          <h2 id="outfit-title" tabIndex={-1} ref={heading}>See it styled.</h2>
+          <p>Explore six sample looks. Lock a favourite, swap a piece and see how the price changes.</p>
         </div>
+        <a href="#hero-title">Try another piece ↑</a>
       </div>
-      <OutfitPanel />
-    </section>
-  );
-}
-
-function ShopChips({ items, decorative = false }: { items: Piece[]; decorative?: boolean }) {
-  return (
-    <div className="shop-chip-set" role={decorative ? undefined : "list"}>
-      {items.map((item, index) => (
-        <div className="shop-chip" role={decorative ? undefined : "listitem"} key={`${item.shop}-${index}`}>
-          <img
-            src={item.src}
-            srcSet={srcSetFor(item.src)}
-            sizes="(max-width: 720px) 45vw, 560px"
-            alt={decorative ? "" : displayTitle(item.title)}
-            width={item.w}
-            height={item.h}
-            loading="lazy"
-            decoding="async"
-          />
-          <span className="shop-chip-copy">
-            <strong>{displayShopName(item.shop)}</strong>
-            <span>{formatPrice(item.price)}</span>
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ShopsSection() {
-  return (
-    <section className="shops-section section-space" id="shops" aria-labelledby="shops-title">
-      <div className="section-heading page-width">
-        <div>
-          <h2 id="shops-title">Good pieces, good shops.</h2>
-          <p>New finds and second-hand listings, all in one place.</p>
-        </div>
-      </div>
-      <div className="shop-marquee" role="region" aria-label="A selection of shops and prices">
-        <div className="shop-track">
-          <ShopChips items={shopPieces} />
-          <ShopChips items={shopPieces} decorative />
-        </div>
-      </div>
-      <p className="shops-note page-width">Carhartt WIP is available through Goodhood and Oi Polloi. All prices are in GBP.</p>
-    </section>
-  );
-}
-
-function FoundSection() {
-  return (
-    <section className="found-section section-space" aria-labelledby="found-title">
-      <div className="section-heading page-width">
-        <div>
-          <h2 id="found-title">Found on Quenya.</h2>
-          <p>A few pieces that might make it into someone&apos;s next look.</p>
-        </div>
-      </div>
-      <div className="found-strip page-width">
-        {people.map((item, index) => (
-          <figure className="found-card" key={item.src} style={{ "--card-tilt": `${index % 2 === 0 ? -2.4 : 1.8}deg` } as CSSProperties}>
-            <img
-              src={item.src}
-              srcSet={srcSetFor(item.src)}
-              sizes="(max-width: 720px) 76vw, 270px"
-              alt={`${displayBrand(item.brand)} ${displayTitle(item.title)}`}
-              width={item.w}
-              height={item.h}
-              loading="lazy"
-              decoding="async"
-            />
-            <figcaption>
-              <span>{displayBrand(item.brand)}</span>
-              <strong>{displayTitle(item.title)}</strong>
-              <span className="found-price">{formatPrice(item.price)}</span>
-            </figcaption>
-          </figure>
-        ))}
-      </div>
+      <OutfitPanel key={selection.revision} initial={selection.index} kept={kept} />
     </section>
   );
 }
@@ -755,8 +585,8 @@ function WaitlistSection() {
     <section className="waitlist-section section-space" id="waitlist" aria-labelledby="waitlist-title">
       <div className="waitlist-panel page-width">
         <div className="waitlist-copy">
-          <h2 id="waitlist-title">Come find your next look.</h2>
-          <p>Quenya is in invite-only testing. Leave your email and we&apos;ll tell you when there&apos;s a place.</p>
+          <h2 id="waitlist-title">Try Quenya on iPhone.</h2>
+          <p>Describe your style, set an outfit budget and choose how much second-hand clothing to include. We’ll email you a TestFlight invite when a place opens up.</p>
         </div>
         <WaitlistForm />
       </div>
@@ -765,13 +595,11 @@ function WaitlistSection() {
 }
 
 export function Landing() {
+  const [selection, setSelection] = useState({ index: 0, revision: 0 });
   return (
     <Page home>
-      <Hero />
-      <LearningSection />
-      <OutfitSection />
-      <ShopsSection />
-      <FoundSection />
+      <Hero onKeep={index => setSelection(prev => ({ index, revision: prev.revision + 1 }))} />
+      <OutfitSection selection={selection} />
       <FAQSection />
       <WaitlistSection />
     </Page>

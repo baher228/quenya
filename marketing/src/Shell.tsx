@@ -1,4 +1,3 @@
-import { Silhouette } from "./Silhouette";
 import type { ReactNode } from "react";
 
 export const CONTACT_EMAIL = "hello@quenya.co.uk";
@@ -8,8 +7,7 @@ export function Header({ home = true }: { home?: boolean }) {
     <header className="site-header">
       <div className="header-row">
         <a className="wordmark-small" href="/" aria-label="Quenya home">
-          <Silhouette className="brand-mark" />
-          <span className="brand-name">quenya.</span>
+          <span className="brand-name">Quenya</span>
         </a>
         <nav className="top-nav" aria-label="Primary">
           <a href={home ? "#faq" : "/#faq"}>Questions</a>
@@ -29,7 +27,7 @@ export function Footer() {
         <span>© {new Date().getFullYear()} Quenya</span>
         <span>Made in London</span>
       </div>
-      <div className="footer-wordmark" aria-hidden="true">quenya.</div>
+      <div className="footer-wordmark" aria-hidden="true">Quenya</div>
     </footer>
   );
 }
