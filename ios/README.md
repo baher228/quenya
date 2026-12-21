@@ -79,3 +79,22 @@ xcrun simctl launch booted uk.co.quenya.app \
 
 The app's default URL is production. Always use the local override when
 launching against a local or test backend.
+
+## Local SwiftUI demo
+
+From the repository root run `python3 ios/scripts/ui_demo.py` and leave it
+running. In Xcode choose **Quenya Demo**, select an iPhone simulator and press
+Command-R. The Debug simulator build redeems `demo` against 127.0.0.1:8765.
+After signing out, enter `demo` on the invite screen. The regular Quenya
+scheme uses its usual API and credentials. Demo mode uses an in-memory token
+and a separate temporary style cache. It is excluded from device and Release builds.
+
+Under Edit Scheme → Run → Arguments, change `-QuenyaScreen brief` to select
+a starting screen. Options are `brief`, `new`, `picker`, `swipe`, `item`,
+`outfits`, `reject`, `find`, `photo` and `taste`. For checkout, scroll to
+**Buy the bundle** in Outfits. Search for `jacket` to see local results.
+
+The server uses the marketing catalogue. Recommendations, updates, photo
+analysis, shopping links and account actions are simulated. Images link to
+local files. Restart the server to reset its in-memory data. Sign out in the
+demo before restarting to clear cached cards and outfits.

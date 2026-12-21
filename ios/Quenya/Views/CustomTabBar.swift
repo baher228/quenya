@@ -17,37 +17,32 @@ struct CustomTabBar: View {
             ForEach(AppTab.allCases) { tab in
                 let active = tab == selection
                 Button { choose(tab) } label: {
-                    VStack(spacing: 7) {
-                        Text(tab.title.uppercased())
-                            .font(.system(size: 11, weight: active ? .semibold : .regular, design: .monospaced))
-                            .tracking(0.88)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .foregroundStyle(active ? QuenyaTheme.webText : QuenyaTheme.webMuted)
-                        ZStack {
-                            Color.clear.frame(height: 2)
-                            if active {
-                                Rectangle()
-                                    .fill(QuenyaTheme.coral)
-                                    .frame(width: 22, height: 2)
-                                    .matchedGeometryEffect(id: "mono-underline", in: namespace)
-                            }
+                    VStack(spacing: 4) {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 21, weight: .light))
+                        Text(tab.title).font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .contentShape(Rectangle())
+                    .background {
+                        if active {
+                            Capsule().fill(QuenyaTheme.webSegmentSelected)
+                                .matchedGeometryEffect(id: "tab", in: namespace)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.title)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 6)
-        .background(Color(hex: 0x0E0C0A).ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) {
-            Rectangle().fill(QuenyaTheme.webLine).frame(height: 1)
-        }
+        .foregroundStyle(QuenyaTheme.ink)
+        .padding(6)
+        .background(QuenyaTheme.webSurface, in: Capsule())
+        .shadow(color: .brown.opacity(0.15), radius: 9, y: 3)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(QuenyaTheme.webPhone.ignoresSafeArea(edges: .bottom))
     }
 
     private func choose(_ tab: AppTab) {

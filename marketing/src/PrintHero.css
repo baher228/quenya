@@ -1,0 +1,156 @@
+.print-hero {
+  background: #f3ecda;
+  color: #122b52;
+  padding: clamp(1rem, 3vw, 3rem) max(4vw, (100vw - 1380px) / 2);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr auto 1fr;
+  column-gap: 3vw;
+}
+
+.print-intro {
+  grid-row: 2;
+}
+
+.print-intro h1 {
+  font: 400 clamp(3rem, 6.95vw, 6.6rem)/0.96 Baskerville, "Times New Roman", serif;
+  letter-spacing: -.055em;
+  margin: 0;
+}
+
+.print-intro p {
+  max-width: 37ch;
+  margin: 1.6rem 0 2rem;
+  text-wrap: pretty;
+}
+
+.print-paper {
+  grid-area: 1 / 2 / 4;
+  align-self: center;
+  padding: 7px;
+  outline: 1px solid #173f7140;
+  transform: rotate(1deg);
+}
+
+.print-plate {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 390px;
+  height: clamp(410px, 47vw, 710px);
+  padding: 5%;
+  color: #fff8de;
+  background:
+    radial-gradient(ellipse at 12% 6%, #4aafdb77, transparent 49%),
+    radial-gradient(ellipse at 98% 85%, #357fa594, transparent 41%),
+    linear-gradient(143deg, #124797, #092c70 73%, #0a447e);
+}
+
+.print-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: .36;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 170 170' width='170' height='170' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='white' filter='url(%23n)' d='M0 0h170v170H0z'/%3E%3C/svg%3E");
+}
+
+.print-number, .print-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  align-items: baseline;
+  font: italic 1.12rem Baskerville, Georgia, serif;
+}
+
+.print-caption {
+  border-top: 1px solid #fff8de80;
+  padding-top: .6rem;
+  font-style: normal;
+}
+
+.print-art {
+  position: relative;
+  margin-block: 4%;
+}
+
+.print-art img {
+  position: absolute;
+  object-fit: contain;
+  width: 74%;
+  height: 92%;
+  left: 19%;
+  top: 4%;
+  transform: rotate(6deg);
+  filter: drop-shadow(0 8px 9px #02153766);
+  transition: all .55s var(--ease-ui);
+}
+
+.print-art .print-negative {
+  left: 4%;
+  transform: rotate(-13deg);
+  filter: grayscale(1) invert(1) contrast(1.6);
+  mix-blend-mode: screen;
+  opacity: .85;
+}
+
+.print-art.is-developed .print-negative { opacity: 0; }
+.print-art.is-developed .print-piece-0 { left: 0; top: 0; width: 49%; height: 60%; transform: rotate(-7deg); }
+.print-art .print-piece-1 { left: 50%; top: 0; width: 48%; height: 46%; }
+.print-art .print-piece-2 { left: 46%; top: 44%; width: 53%; height: 56%; transform: rotate(-3deg); }
+.print-art .print-piece-3 { left: 4%; top: 63%; width: 44%; height: 34%; }
+.print-piece:not(.print-piece-0) { animation: print-expose .65s ease-out; }
+
+@keyframes print-expose {
+  from { opacity: 0; filter: grayscale(1) invert(1); }
+}
+
+.print-actions {
+  grid-row: 3;
+  display: flex;
+  align-self: start;
+  gap: .6rem;
+}
+
+.print-actions button {
+  background: transparent;
+  border: 1px solid;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 1.3rem;
+  min-width: 48px;
+  min-height: 48px;
+}
+
+.print-actions .print-keep {
+  border-radius: 100px;
+  padding: .6rem 1.4rem;
+  font-size: 1rem;
+  color: #fff8de;
+  background: #122b52;
+}
+
+.print-actions button:hover { background: #194b9b; color: white; }
+.print-actions button:focus-visible { outline: 3px solid #194b9b; outline-offset: 3px; }
+
+@media (max-width: 760px) {
+  .print-hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    gap: 1.2rem;
+    padding: 1.65rem max(5vw, (100vw - 460px) / 2);
+  }
+  .print-intro, .print-paper, .print-actions { grid-area: auto; }
+  .print-intro h1 { font-size: clamp(2.65rem, 12vw, 4rem); }
+  .print-intro p { margin: 1rem 0 0; font-size: .96rem; }
+  .print-plate { height: min(96vw, 480px); min-height: 300px; }
+  .print-number, .print-caption { font-size: .95rem; }
+  .print-actions { justify-content: center; gap: .35rem; }
+  .print-actions .print-keep { padding-inline: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .print-art img { animation: none; transition: none; }
+}

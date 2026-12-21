@@ -3,27 +3,27 @@ import UIKit
 
 enum QuenyaTheme {
     // Web tokens, mapped onto the existing app-wide names.
-    static let cream = Color(hex: 0x171411)
-    static let surface = Color(hex: 0x221E1A)
-    static let line = Color(hex: 0x2A2520)
-    static let ink = Color(hex: 0xEDE6DA)
-    static let softInk = Color(hex: 0xC9C0B3)
-    static let muted = Color(hex: 0x8E8579)
-    static let rust = Color(hex: 0xB9C4A8)
-    static let rustSoft = Color(hex: 0xD9897A)
-    static let sage = Color(hex: 0xB9C4A8)
-    static let coral = Color(hex: 0xD9897A)
-    static let webPhone = Color(hex: 0x171411)
-    static let webSurface = Color(hex: 0x1F1B17)
-    static let webSurface2 = Color(hex: 0x221E1A)
-    static let webLine = Color(hex: 0x2A2520)
-    static let webLine2 = Color(hex: 0x2F2A24)
-    static let webText = Color(hex: 0xEDE6DA)
-    static let webSoft = Color(hex: 0xC9C0B3)
-    static let webMuted = Color(hex: 0x8E8579)
-    static let webDim = Color(hex: 0x7D7468)
-    static let webSegmentSelected = Color(hex: 0x3A332C)
-    static let webSegmentMuted = Color(hex: 0x9A9184)
+    static let cream = Color(hex: 0xFCF2E3)
+    static let surface = Color(hex: 0xF4E7D4)
+    static let line = Color(hex: 0xDBCDBA)
+    static let ink = Color(hex: 0x211A13)
+    static let softInk = Color(hex: 0x423329)
+    static let muted = Color(hex: 0x68594B)
+    static let rust = Color(hex: 0x57442D)
+    static let rustSoft = Color(hex: 0xA44427)
+    static let sage = Color(hex: 0x57442D)
+    static let coral = Color(hex: 0xA44427)
+    static let webPhone = Color(hex: 0xFCF2E3)
+    static let webSurface = Color(hex: 0xFBF0DF)
+    static let webSurface2 = Color(hex: 0xF4E7D4)
+    static let webLine = Color(hex: 0xDBCDBA)
+    static let webLine2 = Color(hex: 0xBBAA93)
+    static let webText = Color(hex: 0x211A13)
+    static let webSoft = Color(hex: 0x423329)
+    static let webMuted = Color(hex: 0x68594B)
+    static let webDim = Color(hex: 0x746251)
+    static let webSegmentSelected = Color(hex: 0xFBE2B9)
+    static let webSegmentMuted = Color(hex: 0x665645)
 }
 
 extension Color {
@@ -44,7 +44,7 @@ extension View {
     func quenyaSheet() -> some View {
         background(QuenyaTheme.webPhone.ignoresSafeArea())
             .presentationBackground(QuenyaTheme.webPhone)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(.light)
     }
 
     func skeletonPulse(enabled: Bool = true) -> some View {

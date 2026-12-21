@@ -7,20 +7,13 @@ struct OutfitsView: View {
     @State private var checkoutSelection: CheckoutSelection?
     @State private var tapCount = 0
 
-    private let minorSlots: Set<String> = ["shoes", "bag", "accessory"]
+
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(state.outfits.isEmpty ? "Outfits" : "\(state.outfits.count) outfits\(state.currentVersion.map { " · taste v\($0)" } ?? "")")
-                        .font(.system(size: 12))
-                        .foregroundStyle(QuenyaTheme.sage)
-                        .padding(.top, 12)
-                    Text("Put together for you.")
-                        .font(.system(size: 30, weight: .semibold))
-                        .tracking(-0.5)
-                        .foregroundStyle(QuenyaTheme.webText)
+                if state.outfits.isEmpty {
+                    Text("Outfits").font(.custom("Baskerville", size: 38))
                 }
                 if state.outfitLoading {
                     LoadingLabel(title: "Styling outfits from your pool", dark: true)
@@ -81,45 +74,32 @@ struct OutfitsView: View {
     @ViewBuilder
     private func outfitCard(_ outfit: Outfit) -> some View {
         let keep = state.locked[outfit.id] ?? []
-        let major = outfit.pieces.filter { !minorSlots.contains($0.tags?.slot ?? "") }
-        let minor = outfit.pieces.filter { minorSlots.contains($0.tags?.slot ?? "") }
-
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(outfit.title)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(QuenyaTheme.webText)
-                    Text(outfit.mood).font(.system(size: 13)).foregroundStyle(QuenyaTheme.webMuted)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(outfit.title).font(.custom("Baskerville", size: 35))
                 Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(gbp(outfit.totalGbp)).font(.system(size: 17, weight: .semibold)).foregroundStyle(QuenyaTheme.webText)
-                    Text("\(outfit.pieces.count) pieces").font(.system(size: 11)).foregroundStyle(QuenyaTheme.webMuted)
-                }
-            }
-            if !major.isEmpty {
-                if state.busy.isBusy(rebuildKey(outfit)) {
-                    piecesGrid(count: major.count) { _, wide in
-                        SkeletonBlock(cornerRadius: 16)
-                            .aspectRatio(wide ? 4.0 / 3.0 : 3.0 / 4.0, contentMode: .fit)
-                        }
-                    .padding(.horizontal, -12)
-                    .skeletonPulse()
-                    .accessibilityHidden(true)
-                    SlowHint()
-                } else {
-                    piecesGrid(count: major.count) { index, wide in
-                        pieceCard(
-                            major[index],
-                            outfit: outfit,
-                            isLocked: keep.contains(major[index].id),
-                            aspect: wide ? 4.0 / 3.0 : 3.0 / 4.0
-                        )
+                Menu {
+                    ForEach(state.boards) { board in
+                        Button(board.label) { Task { _ = await state.activateFromStrip(board) } }
                     }
-                    .padding(.horizontal, -12)
+                    Button("New style") { state.startNewStyle() }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
                 }
+                .accessibilityLabel("Change style board")
             }
+            OutfitLayout(items: outfit.pieces, locked: keep) { selectedItem = $0 }
+                .opacity(outfitActionBusy(outfit) ? 0.6 : 1)
+            Divider()
+            HStack {
+                Text("Total " + gbp(outfit.totalGbp))
+                    .font(.custom("TimesNewRomanPSMT", size: 29))
+                    .minimumScaleFactor(0.7).lineLimit(1)
+                Spacer()
+                pieceMenu("Lock", outfit: outfit, locked: keep)
+                pieceMenu("Swap", outfit: outfit, locked: keep)
+            }
+            if outfitActionBusy(outfit) { ProgressView() }
             if let message = state.busy.error(rebuildKey(outfit)) {
                 ErrorPanel(message: message) {
                     guard let styleId = state.activeBoard?.id else { return }
@@ -135,13 +115,6 @@ struct OutfitsView: View {
             if let message = state.busy.error("verdict.\(outfit.id)"),
                !rejectSheetIsPresented(for: outfit) {
                 ErrorPanel(message: message) { Task { await state.retryVerdict(outfit) } }
-            }
-            if !minor.isEmpty {
-                VStack(spacing: 8) {
-                    ForEach(minor) { item in
-                        minorRow(item, outfit: outfit, isLocked: keep.contains(item.id))
-                    }
-                }
             }
             VStack(alignment: .leading, spacing: 5) {
                 Text("WHY THIS").font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(QuenyaTheme.sage)
@@ -215,162 +188,30 @@ struct OutfitsView: View {
                     .foregroundStyle(QuenyaTheme.webMuted)
             }
         }
-        .padding(15)
-        .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(QuenyaTheme.webLine, lineWidth: 1))
+        .padding(.horizontal, 6)
+        .padding(.bottom, 24)
     }
 
-    private func pieceCard(_ item: Item, outfit: Outfit, isLocked: Bool, aspect: CGFloat) -> some View {
-        let swapping = state.busy.isBusy(swapKey(outfit, item))
-        return VStack(alignment: .leading, spacing: 6) {
-            GeometryReader { geometry in
-                Button { selectedItem = item } label: {
-                    RemoteImage(path: item.imagePath, preview: item.imagePreview)
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                }
-                .buttonStyle(.plain)
-                .overlay(alignment: .top) {
-                    HStack {
-                        pieceActionButton(isLocked ? "Locked" : "Lock", locked: isLocked) {
-                            toggleLock(outfit, item.id)
-                        }
-                        Spacer()
-                        pieceActionButton(
-                            "Swap",
-                            disabled: outfitActionBusy(outfit),
-                            busy: swapping
-                        ) {
-                            guard let styleId = state.activeBoard?.id else { return }
-                            Task { await state.swapOutfit(outfit, item: item, styleId: styleId) }
-                        }
+    private func pieceMenu(_ title: String, outfit: Outfit, locked: [String]) -> some View {
+        Menu {
+            ForEach(outfit.pieces) { item in
+                Button {
+                    if title == "Lock" {
+                        toggleLock(outfit, item.id)
+                    } else if let styleId = state.activeBoard?.id {
+                        Task { await state.swapOutfit(outfit, item: item, styleId: styleId) }
                     }
-                    .padding(7)
+                } label: {
+                    Label(item.title, systemImage: locked.contains(item.id) ? "lock.fill" : "circle")
                 }
+                .disabled(title == "Swap" && locked.contains(item.id))
             }
-            .aspectRatio(aspect, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(isLocked ? QuenyaTheme.sage : .clear, lineWidth: 2)
-                    .allowsHitTesting(false)
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(item.brand.map { "\($0) · \(item.title)" } ?? item.title)
-                    .font(.system(size: 12))
-                    .foregroundStyle(QuenyaTheme.webText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                Text(gbp(item.priceGbp))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(QuenyaTheme.webSoft)
-                    .fixedSize()
-                    .layoutPriority(1)
-            }
-            .padding(.horizontal, 6)
-        }
-        .opacity(swapping ? 0.45 : 1)
-        .skeletonPulse(enabled: swapping)
-    }
-
-    private func minorRow(_ item: Item, outfit: Outfit, isLocked: Bool) -> some View {
-        let swapping = state.busy.isBusy(swapKey(outfit, item))
-        return HStack(spacing: 9) {
-            Button { selectedItem = item } label: {
-                RemoteImage(path: item.imagePath, preview: item.imagePreview).frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-            Button { selectedItem = item } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(item.brand.map { "\($0) · " } ?? "")\(item.title)")
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(gbp(item.priceGbp))
-                        .font(.system(size: 11))
-                        .foregroundStyle(QuenyaTheme.webMuted)
-                        .fixedSize()
-                        .layoutPriority(1)
-                }
-                .foregroundStyle(QuenyaTheme.webText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            HStack(spacing: 6) {
-                pieceActionButton(isLocked ? "Locked" : "Lock", locked: isLocked, onPhotoTile: false) {
-                    toggleLock(outfit, item.id)
-                }
-                pieceActionButton(
-                    "Swap",
-                    disabled: outfitActionBusy(outfit),
-                    busy: swapping,
-                    onPhotoTile: false
-                ) {
-                    guard let styleId = state.activeBoard?.id else { return }
-                    Task { await state.swapOutfit(outfit, item: item, styleId: styleId) }
-                }
-            }
-        }
-        .padding(.horizontal, 3)
-        .padding(.vertical, 8)
-        .overlay(alignment: .top) {
-            Rectangle().fill(QuenyaTheme.webLine).frame(height: 1)
-        }
-        .overlay(alignment: .leading) {
-            if isLocked {
-                Rectangle().fill(QuenyaTheme.sage).frame(width: 2).padding(.vertical, 1)
-            }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(isLocked ? QuenyaTheme.sage.opacity(0.35) : .clear, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .opacity(swapping ? 0.45 : 1)
-        .skeletonPulse(enabled: swapping)
-    }
-
-    private func pieceActionButton(
-        _ title: String,
-        locked: Bool = false,
-        disabled: Bool = false,
-        busy: Bool = false,
-        onPhotoTile: Bool = true,
-        action: @escaping () -> Void
-    ) -> some View {
-        let background = locked
-            ? QuenyaTheme.sage
-            : (onPhotoTile ? QuenyaTheme.ink.opacity(0.82) : QuenyaTheme.webSurface2)
-        let foreground = locked
-            ? QuenyaTheme.webPhone
-            : (onPhotoTile ? QuenyaTheme.cream : QuenyaTheme.webText)
-        let border = locked ? QuenyaTheme.sage : (onPhotoTile ? Color.clear : QuenyaTheme.webLine)
-
-        return Button {
-            tapCount += 1
-            action()
         } label: {
-            ZStack {
-                Text(title.uppercased())
-                    .font(.system(size: 10, weight: .medium))
-                    .tracking(0.6)
-                    .foregroundStyle(foreground)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .opacity(busy ? 0 : 1)
-                if busy { ProgressView().controlSize(.mini).tint(foreground) }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(background, in: Capsule())
-            .overlay(Capsule().stroke(border, lineWidth: 1))
+            Text(title).font(.custom("Baskerville", size: 18))
+                .padding(.horizontal, 15).frame(minHeight: 42)
+                .overlay(Capsule().stroke(QuenyaTheme.webLine2))
         }
-        .buttonStyle(.plain)
-        .disabled(disabled || busy)
-        .opacity(disabled && !busy ? 0.5 : 1)
-        .accessibilityLabel(busy ? "Loading" : title)
-        .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
+        .disabled(outfitActionBusy(outfit))
     }
 
     private func compactButton(
@@ -660,7 +501,7 @@ private struct OutfitSkeletonCard: View {
                         .frame(width: 72, height: 6)
                 }
             }
-            .padding(.horizontal, -12)
+            .padding(.horizontal, -5)
         }
         .padding(15)
         .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 22))
@@ -681,14 +522,14 @@ private func piecesGrid<Content: View>(
     @ViewBuilder tile: @escaping (Int, Bool) -> Content
 ) -> some View {
     let columns = [
-        GridItem(.flexible(), spacing: 3),
-        GridItem(.flexible(), spacing: 3)
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
     ]
     if count > 0 && count.isMultiple(of: 2) == false {
         VStack(spacing: 8) {
             tile(0, true)
             if count > 1 {
-                LazyVGrid(columns: columns, spacing: 8) {
+                LazyVGrid(columns: columns, spacing: 18) {
                     ForEach(1..<count, id: \.self) { index in
                         tile(index, false)
                     }
@@ -696,7 +537,7 @@ private func piecesGrid<Content: View>(
             }
         }
     } else {
-        LazyVGrid(columns: columns, spacing: 8) {
+        LazyVGrid(columns: columns, spacing: 18) {
             ForEach(0..<count, id: \.self) { index in
                 tile(index, false)
             }
@@ -707,4 +548,92 @@ private func piecesGrid<Content: View>(
 private func uniqueOrdered(_ values: [String]) -> [String] {
     var seen = Set<String>()
     return values.filter { seen.insert($0).inserted }
+}
+
+private struct OutfitLayout: View {
+    let items: [Item]
+    let locked: [String]
+    let open: (Item) -> Void
+
+    private var arranged: [Item] {
+        let order = ["outerwear", "knitwear", "top", "shoes", "bottom", "bag", "accessory"]
+        return items.sorted {
+            (order.firstIndex(of: $0.tags?.slot ?? "") ?? order.count) <
+            (order.firstIndex(of: $1.tags?.slot ?? "") ?? order.count)
+        }
+    }
+
+    var body: some View {
+        let pieces = arranged
+        if pieces.count == 4 && !typeSize.isAccessibilitySize {
+            GeometryReader { geometry in
+                let w = geometry.size.width
+                let h = geometry.size.height
+                ZStack(alignment: .topLeading) {
+                    ForEach(0..<4, id: \.self) { index in
+                        let rect = Self.frames[index]
+                        let item = pieces[index]
+                        Button { open(item) } label: {
+                            GarmentImage(item: item)
+                                .frame(width: w * rect.width, height: h * rect.height)
+                                .rotationEffect(.degrees(index.isMultiple(of: 2) ? -5 : 5))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.title + ", " + gbp(item.priceGbp))
+                        .position(x: w * rect.midX, y: h * rect.midY)
+                    }
+                    ForEach(0..<4, id: \.self) { index in
+                        let point = Self.labels[index]
+                        let item = pieces[index]
+                        Button { open(item) } label: {
+                            caption(item)
+                                .frame(width: w * 0.235, alignment: .leading)
+                                .shadow(color: QuenyaTheme.cream, radius: 1)
+                        }
+                        .buttonStyle(.plain)
+                        .position(x: w * point.x, y: h * point.y)
+                        .accessibilityHidden(true)
+                    }
+                }
+            }
+            .aspectRatio(0.72, contentMode: .fit)
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145))], spacing: 18) {
+                ForEach(pieces) { item in
+                    Button { open(item) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            GarmentImage(item: item)
+                                .aspectRatio(0.88, contentMode: .fit)
+                            caption(item)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    // Normalized frames for outer layer, knit, shoes and trousers.
+    private static let frames = [
+        CGRect(x: 0.01, y: 0.095, width: 0.50, height: 0.49),
+        CGRect(x: 0.46, y: 0.15, width: 0.44, height: 0.33),
+        CGRect(x: 0.04, y: 0.73, width: 0.40, height: 0.22),
+        CGRect(x: 0.43, y: 0.48, width: 0.37, height: 0.51)
+    ]
+    private static let labels = [
+        CGPoint(x: 0.50, y: 0.077), CGPoint(x: 0.88, y: 0.115),
+        CGPoint(x: 0.19, y: 0.66), CGPoint(x: 0.88, y: 0.585)
+    ]
+
+    private func caption(_ item: Item) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if locked.contains(item.id) { Image(systemName: "lock.fill").font(.caption) }
+            Text(item.title).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            Text(gbp(item.priceGbp)).font(.custom("TimesNewRomanPSMT", size: 21))
+        }
+        .font(.custom("Baskerville", size: 17))
+        .multilineTextAlignment(.leading)
+    }
 }

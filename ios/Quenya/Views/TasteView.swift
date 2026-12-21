@@ -20,8 +20,38 @@ struct TasteView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                Eyebrow(text: "\(state.activeBoard?.label ?? "Your taste")\(state.currentVersion.map { " · v\($0)" } ?? "")")
-                H1(text: "What we've learned.")
+                HStack {
+                    Text("Taste").font(.custom("Baskerville", size: 42))
+                    Spacer()
+                    Button("Edit") { state.setTab(.brief) }
+                        .font(.custom("Baskerville", size: 19))
+                        .padding(.horizontal, 18).frame(minHeight: 40)
+                        .overlay(Capsule().stroke(QuenyaTheme.webLine2))
+                        .accessibilityHint("Edit your style brief")
+                }
+                ZStack {
+                    ForEach(0..<3) { i in
+                        Ellipse()
+                            .fill(LinearGradient(colors: [.orange, .red, Color(hex: 0x502755)],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(height: [56, 22, 6][i])
+                            .blur(radius: [24, 13, 5][i])
+                            .opacity([0.43, 0.7, 0.8][i])
+                            .rotationEffect(.degrees(-2))
+                    }
+                }
+                .padding(.horizontal, -24)
+                .frame(height: 82)
+                .accessibilityHidden(true)
+                Menu {
+                    ForEach(state.boards) { board in
+                        Button(board.label) { Task { _ = await state.activateFromStrip(board) } }
+                    }
+                    Button("New style") { state.startNewStyle() }
+                } label: {
+                    Text(state.activeBoard?.label ?? "Your style")
+                        .font(.custom("Baskerville", size: 38))
+                }
                 if state.updating {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
@@ -41,9 +71,29 @@ struct TasteView: View {
                 if state.taste == nil { LoadingLabel(title: "Loading your profile") }
                 if let profile {
                     Text(gbpText(profile.summary))
-                        .font(.system(size: 15))
+                        .font(.custom("Baskerville", size: 22))
                         .foregroundStyle(QuenyaTheme.softInk)
                         .lineSpacing(3)
+
+                    if !profile.palette.isEmpty {
+                        HStack(spacing: 0) {
+                            ForEach(Array(profile.palette.enumerated()), id: \.offset) { _, name in
+                                FabricSample(name: name)
+                            }
+                        }
+                        .frame(height: 122)
+                        .padding(.vertical, 8)
+                    }
+                    VStack(spacing: 0) {
+                        if let fit = shownBars.first(where: { $0.0.lowercased().contains("fit") && $0.1 > 0 }) {
+                            detail("Fit", pretty(fit.0))
+                        }
+                        detail("Shopping", profile.conditionPreference == "both" ? "New & secondhand" : pretty(profile.conditionPreference))
+                        if profile.priceCeilingGbp > 0 {
+                            detail("Budget", "Up to " + gbp(profile.priceCeilingGbp))
+                        }
+                    }
+                    .padding(.bottom, 18)
 
                     if let core = state.taste?.core,
                        !core.rules.isEmpty || !core.likes.isEmpty || !core.avoids.isEmpty || !core.palette.isEmpty {
@@ -80,18 +130,6 @@ struct TasteView: View {
                                 ChoicePill(title: colour, selected: false) {}
                             }
                         }
-                        HStack {
-                            Text("Budget ceiling")
-                            Spacer()
-                            Text(gbp(profile.priceCeilingGbp)).fontWeight(.semibold)
-                        }
-                        .font(.system(size: 13)).foregroundStyle(QuenyaTheme.softInk)
-                        HStack {
-                            Text("Condition")
-                            Spacer()
-                            Text(profile.conditionPreference).fontWeight(.semibold)
-                        }
-                        .font(.system(size: 13)).foregroundStyle(QuenyaTheme.softInk)
                     }
                 } else if state.taste != nil {
                     Text("No profile yet. Start with a brief.")
@@ -154,6 +192,19 @@ struct TasteView: View {
         }
     }
 
+    private func detail(_ name: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(name)
+            Spacer()
+            Text(value)
+                .font(.custom(value.contains("£") ? "TimesNewRomanPSMT" : "Baskerville", size: 21))
+                .multilineTextAlignment(.trailing)
+        }
+        .font(.custom("Baskerville", size: 21))
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
     private func panel<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             FieldLabel(text: title)
@@ -193,5 +244,33 @@ private struct TasteBar: View {
                 .frame(width: 36, alignment: .trailing)
         }
         .foregroundStyle(QuenyaTheme.softInk)
+    }
+}
+
+private struct FabricSample: View {
+    let name: String
+    private static let colours: [String: UInt32] = [
+        "cream": 0xEBD9BA, "navy": 0x252735, "olive": 0x6F653C, "black": 0x24201E,
+        "brown": 0x75472E, "tan": 0xBD926C, "white": 0xFFFDF7, "grey": 0x878582,
+        "red": 0xA23827, "blue": 0x45688B, "green": 0x405D42, "beige": 0xCCB898,
+        "pink": 0xDAA7A6, "charcoal": 0x373639, "khaki": 0x99865C, "oat": 0xE1C8A2
+    ]
+
+    var body: some View {
+        Canvas { context, size in
+            for i in stride(from: -size.height, to: size.width, by: 2) {
+                var thread = Path()
+                thread.move(to: CGPoint(x: i, y: 0))
+                thread.addLine(to: CGPoint(x: i + size.height, y: size.height))
+                context.stroke(thread, with: .color(.white.opacity(0.18)), lineWidth: 0.7)
+            }
+            for y in stride(from: 0, to: size.height, by: 3) {
+                context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 0.7)),
+                             with: .color(.black.opacity(0.12)))
+            }
+        }
+        .background(Color(hex: Self.colours[name.lowercased()] ?? 0xB8A995))
+        .clipped()
+        .accessibilityLabel(name)
     }
 }

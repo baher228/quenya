@@ -1,7 +1,7 @@
 export const faq: { q: string; a: string }[] = [
   {
     q: "Can I describe a style in my own words?",
-    a: "Yes. The demo uses six sample looks. In the iPhone app, you can be as specific as you like. Try ‘90s skate, oversized tees, no big logos’.",
+    a: "Yes. The demo uses six sample looks. In Quenya, you can be as specific as you like. Try ‘90s skate, oversized tees, no big logos’.",
   },
   {
     q: "What happens when I swipe?",
@@ -9,7 +9,7 @@ export const faq: { q: string; a: string }[] = [
   },
   {
     q: "How do I try the app?",
-    a: "Join the waitlist with your email. When a place opens up, we’ll send you an invitation to install Quenya on your iPhone through TestFlight.",
+    a: "Join the waitlist and tell us which device you use if you like. We’ll email you when testing opens up for you.",
   },
   {
     q: "Where do the clothes come from?",
