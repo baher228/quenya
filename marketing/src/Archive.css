@@ -1,0 +1,101 @@
+.archive {
+  --bg:#f6f0df;
+  --raised-2:#fffaf0;
+  --text:#28251e;
+  --soft:#544d42;
+  --red:#a62a17;
+  --rule:#b6aa91;
+  --radius-pill:3px;
+  color:var(--text);
+  background:var(--bg);
+  padding:0 max(4vw, (100vw - 1480px)/2);
+}
+.archive button, .archive select {
+  color:inherit;
+  font:inherit;
+  background:transparent;
+  border:0;
+  padding:0;
+  cursor:pointer;
+}
+.archive :focus-visible {outline:3px solid var(--red);outline-offset:2px;z-index:1}
+.arc-head, .arc-tools, .arc-tabs, .arc-order, .arc-meta {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:1rem;
+}
+.arc-head, .arc-tools, .arc-id, .arc-meta, .arc-set {
+  font: .82rem/1.4 "Courier New",monospace;
+}
+.arc-head {border-bottom:1px solid;padding:1rem 0}
+.arc-head a, .arc-head button, .arc-order button {color:var(--red);font-weight:bold}
+.arc-logo {font:800 2.2rem/1 "Schibsted Grotesk",sans-serif;letter-spacing:-.09em;text-decoration:none}
+.arc-title, .arc-sign {display:flex;align-items:center;justify-content:space-between;gap:2rem;padding:clamp(2rem,4vw,5rem) 0}
+.archive :is(h1,h2) {font:normal clamp(4rem,9.5vw,10rem)/.97 "Times New Roman",serif;letter-spacing:-.065em;margin:0}
+.archive em {color:var(--red)}
+.arc-title p,.arc-sign p {max-width:36ch;text-wrap:pretty}
+.arc-tools {align-items:end;flex-wrap:wrap;gap:.5rem}
+.arc-tabs {gap:0;flex-wrap:wrap;justify-content:start}
+.arc-tabs button {padding:.85rem 1rem;background:#e9e0c9;border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0}
+.arc-tabs button[aria-pressed=true], .archive .signup-submit, .arc-cta {background:var(--red);color:white}
+.arc-order > * {min-height:44px;display:flex;align-items:center}
+.arc-grid,.arc-set {display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--rule);border-right:0;border-bottom:0}
+.archive .arc-card,.arc-set figure {
+  margin:0;
+  min-width:0;
+  text-align:left;
+  padding:1rem;
+  border:1px solid var(--rule);
+  border-width:0 1px 1px 0;
+  background:linear-gradient(#80623312,transparent 9%,#ffffff20);
+  position:relative;
+}
+.arc-card img,.arc-set img {width:100%;height:clamp(140px,15vw,260px);object-fit:contain;padding:6%;filter:drop-shadow(1px 6px 4px #36281036);transition:transform .3s}
+.arc-card:nth-child(3n+1) img {rotate:-5deg}
+.arc-card:nth-child(3n) img {rotate:4deg}
+.arc-id {color:var(--red);display:block}
+.arc-id::after {content:'+';float:right;font-size:1.2rem}
+.arc-name {font:1.38rem/1.2 "Times New Roman",serif;display:block;margin:.6rem 0 .35rem}
+.arc-meta {gap:.25rem;flex-wrap:wrap}
+@media(hover:hover){
+  .archive .arc-card:hover {background:#fffaf0}
+  .arc-card:hover img {transform:scale(1.09) translateY(-3%)}
+  .arc-tabs button:hover {text-decoration:underline}
+}
+.arc-drawer {background:var(--bg);color:var(--text);width:min(94vw,920px);max-height:90dvh;padding:0 clamp(1rem,3vw,3rem) 1.5rem;border:0}
+.arc-drawer::backdrop {background:#1c160fa8}
+.arc-drawer h2 {font-size:clamp(2.4rem,5vw,4rem);margin:1.25rem 0}
+.arc-set {grid-template-columns:repeat(4,minmax(0,1fr))}
+.arc-set img {height:clamp(120px,20vh,230px)}
+.arc-set strong {color:var(--red)}
+.arc-cta {display:block;text-align:center;text-decoration:none;padding:.8rem;margin-top:1rem}
+.arc-sign {align-items:start;border-bottom:1px solid}
+.arc-sign h2 {font-size:clamp(3.8rem,7.5vw,8rem)}
+.arc-sign > :last-child {width:min(100%,550px)}
+.archive .signup-submit {min-height:52px;font-weight:bold}
+.archive footer {flex-wrap:wrap}
+@media(max-width:1050px){
+  .arc-grid {grid-template-columns:repeat(4,1fr)}
+  .arc-tools {flex-direction:column-reverse;align-items:stretch}
+  .arc-title h1 {font-size:8vw}
+}
+@media(max-width:760px){
+  .archive header span {display:none}
+  .arc-title,.arc-sign {flex-direction:column;align-items:start;gap:1rem}
+  .arc-title h1 {font-size:14vw}
+  .arc-title p {margin:0;max-width:46ch;font-size:1rem}
+  .arc-grid {grid-template-columns:repeat(3,1fr)}
+  .arc-tabs button {padding:.7rem .5rem}
+  .arc-set {grid-template-columns:repeat(2,1fr)}
+  .arc-set figure,.archive .arc-card {padding:.65rem}
+  .arc-meta,.arc-order,.arc-head,.arc-set {font-size:.75rem;gap:.25rem}
+  .arc-set {gap:0}
+  .arc-name {font-size:1.15rem}
+}
+@media(max-width:530px){
+  .arc-grid {grid-template-columns:repeat(2,1fr)}
+  .arc-tabs {display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-bottom:.4rem}
+  .arc-tabs button {border:0;border-radius:2px}
+}
+@media(prefers-reduced-motion:reduce){.arc-card img {transition:none}}

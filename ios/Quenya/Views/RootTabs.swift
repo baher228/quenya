@@ -50,7 +50,7 @@ struct RootTabs: View {
             }
         }
         .background(chromeBackground.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
         .sheet(item: Binding(
             get: { state.presentedSheet },
             set: { state.presentedSheet = $0 }
@@ -80,7 +80,7 @@ struct RootTabs: View {
                         .padding(.bottom, 8)
                 }
 
-                if state.selectedTab != .swipe {
+                if state.selectedTab == .brief || state.selectedTab == .find {
                     BoardStrip()
                 }
             }

@@ -1,0 +1,180 @@
+"""Loopback-only SwiftUI fixtures. Run with python3 scripts/ui_demo.py."""
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+marketing = Path(__file__).resolve().parents[2] / "marketing"
+catalog = json.loads((marketing / "src/pieces.json").read_text())
+images = {}
+items = []
+for group in catalog.values():
+    for piece in group["items"]:
+        path = piece["src"]
+        images[path] = marketing / "public" / path.lstrip("/")
+        url = "http://127.0.0.1:8765" + path
+        items.append(dict(id=path.split("/")[-1].split(".")[0], title=piece["title"],
+                          brand=piece["brand"], price_gbp=piece["price"], size="M",
+                          image=url, source=piece["shop"], source_url=url,
+                          condition=piece["condition"],
+                          tags=dict(category=piece["category"], one_line=piece["title"])))
+
+images["/demo-jacket.png"] = Path(__file__).with_name("demo-jacket.png")
+hero_url = "http://127.0.0.1:8765/demo-jacket.png"
+items.insert(0, dict(id="demo-jacket", title="Navy chore jacket", brand="Universal Works",
+                     price_gbp=68, size="M", condition="Very good", source="Secondhand",
+                     source_url=hero_url, image=hero_url))
+look = []
+for key, title, slot in [
+    ("quiet-16", "Navy jacket", "outerwear"),
+    ("quiet-20", "Khaki knit", "knitwear"),
+    ("techno-55", "Low trainers", "shoes"),
+    ("quiet-8", "Cedar trousers", "bottom"),
+]:
+    product = next(i for i in items if i["id"] == key)
+    look.append(dict(product, title=title, tags=dict(product["tags"], slot=slot)))
+
+user = dict(id="local-editorial", name="Demo", role="tester", max_styles=8, style_count=2)
+boards = []
+taste = dict(version=2, profile=dict(
+    summary="Relaxed tailoring, washed denim and soft layers for London.",
+    likes={"relaxed fit": 0.9, "cotton": 0.7}, avoids={"large logos": -0.8},
+    rules=["Keep the silhouette loose."], palette=["cream", "tan", "olive", "brown", "black"],
+    price_ceiling_gbp=350, condition_preference="both", changes=["More texture."]))
+route = dict(id="photo", routed="new", label="Weekend", context="Casual",
+             confidence=0.8, reason="Relaxed shapes and warm tones.")
+
+
+def add_board(label, brief):
+    board = dict(id=str(len(boards)+1), label=label, brief=brief, context="Everyday",
+                 version=2, counts=dict(swipes=12, outfits=0, uploads=1), active=False)
+    boards.append(board)
+    return board
+
+
+def activate(board):
+    for other in boards:
+        other["active"] = other is board
+    return board
+
+
+activate(add_board("London", dict(text=catalog["quiet"]["brief"])))
+add_board("Outdoors", dict(text=catalog["gorp"]["brief"]))
+outfits = {}
+jobs = {}
+
+
+def response(path, query, body):
+    board = next(b for b in boards if b["active"])
+    if path == "/api/me":
+        return user
+    if path == "/api/boards":
+        return boards
+    if path.startswith("/api/boards/"):
+        board = next(b for b in boards if b["id"] == path.split("/")[3])
+        if path.endswith("/activate"):
+            activate(board)
+        elif "label" in body:
+            board["label"] = body["label"]
+        if not path.endswith("/brief"):
+            return dict(board=board)
+    if path == "/api/profile" or path.endswith("/brief"):
+        if body.get("new_board"):
+            board = activate(add_board("Style " + str(len(boards)+1), body["brief"]))
+        board["brief"] = body["brief"]
+        return dict(board=board, brief=board["brief"], profile_id=board["id"], taste=taste, version=2)
+    if path == "/api/taste":
+        return dict(current=taste, history=[dict(taste, created_at="2026-01-01T12:00:00Z")],
+                    counts=board["counts"])
+    if path == "/api/taste/update":
+        return taste
+    if path == "/api/core":
+        return dict(rules=[], likes={}, avoids={}, palette=["navy"], sizes={"tops":"M"})
+    if path == "/api/model/stats":
+        return []
+    if path == "/api/deck":
+        return [i for i in items if i["id"] not in query.get("exclude_ids", [])][:20]
+    if path == "/api/swipe":
+        board["counts"]["swipes"] += 1
+        return dict(swipes_since_update=board["counts"]["swipes"] % 10, update_due=False)
+    if path == "/api/search":
+        term = query["q"][0].lower()
+        return [i for i in items if term in (i["title"]+" "+i["brand"]).lower()]
+    if path == "/api/search/live":
+        return items[:8]
+    if path == "/api/outfits/jobs":
+        job = str(len(jobs)+1)
+        results = []
+        for index, title in enumerate(["Sunday walk", "Soft layers", "Late lunch"][:body["count"]]):
+            pieces = look if index == 0 else items[index*4:index*4+4]
+            outfit = dict(id=job+"-"+str(index), title=title, mood="Relaxed",
+                          why="Soft textures balance clean lines.", pieces=pieces,
+                          total_gbp=sum(i["price_gbp"] for i in pieces))
+            outfits[outfit["id"]] = outfit
+            results.append(outfit)
+        jobs[job] = results
+        return dict(job_id=job)
+    if path.startswith("/api/outfits/jobs/"):
+        return dict(status="done", result=dict(outfits=jobs[path.split("/")[-1]]))
+    if path.startswith("/api/outfits/"):
+        outfit = outfits[path.split("/")[3]]
+        if path.endswith("/swap"):
+            replacement = next(i for i in items if i not in outfit["pieces"])
+            outfit["pieces"] = [replacement if i["id"] == body["item_id"] else i
+                                for i in outfit["pieces"]]
+            outfit["total_gbp"] = sum(i["price_gbp"] for i in outfit["pieces"])
+        else:
+            outfit["verdict"] = body["verdict"]
+        return dict(outfit=outfit)
+    if path == "/api/checkout":
+        outfit = outfits[body["outfit_id"]]
+        return dict(order_ref="DEMO", simulated=True, lines=outfit["pieces"], total_gbp=outfit["total_gbp"])
+    if path == "/api/uploads":
+        return dict(upload_id="demo", pending=True, route=route,
+                    read=dict(one_line="Soft layers", aesthetics=["casual"], palette=["cream"]))
+    if path.endswith(("/assign", "/correct")):
+        if body.get("label"):
+            board = add_board(body["label"], dict(text="Soft layers"))
+        elif body.get("board_id"):
+            board = next(b for b in boards if b["id"] == body["board_id"])
+        return dict(board=activate(board), route=route, taste=taste)
+    if path.endswith("/correct-tags"):
+        return dict(request_id="demo")
+    if path in ("/api/auth/logout", "/api/account/delete", "/api/reset"):
+        return dict(ok=True)
+    raise KeyError(path)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def handle_request(self):
+        url = urlsplit(self.path)
+        length = int(self.headers.get("Content-Length", 0))
+        data = self.rfile.read(length)
+        try:
+            body = json.loads(data) if self.headers.get_content_type() == "application/json" and data else {}
+            if url.path in images:
+                return self.reply(200, images[url.path].read_bytes(), "image/png" if url.path.endswith(".png") else "image/webp")
+            if url.path == "/api/auth/invite":
+                if body.get("token") != "demo":
+                    return self.reply(403, b'{"detail":"Use demo for local previews."}')
+                result = dict(token="local-demo", user=user)
+            elif self.headers.get("Authorization") != "Bearer local-demo":
+                return self.reply(401, b'{"detail":"Use the demo invite."}')
+            else:
+                result = response(url.path, parse_qs(url.query), body)
+            self.reply(200, json.dumps(result).encode())
+        except (KeyError, ValueError, StopIteration, FileNotFoundError):
+            self.reply(404, b'{"detail":"Missing demo fixture."}')
+
+    do_GET = do_POST = do_PUT = do_PATCH = handle_request
+
+    def reply(self, status, data, mime="application/json"):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+if __name__ == "__main__":
+    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

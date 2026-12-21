@@ -20,14 +20,18 @@ export function Header({ home = true }: { home?: boolean }) {
 
 export function Footer() {
   return (
-    <footer className="site-footer">
-      <div className="footer-links">
-        <a href="/privacy">Privacy</a>
-        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
-        <span>© {new Date().getFullYear()} Quenya</span>
-        <span>Made in London</span>
+    <footer className="colophon page-width">
+      <div className="colophon-line">
+        <a className="wordmark-small" href="/" aria-label="Quenya home">Quenya</a>
+        <a href="#top">Back to top ↑</a>
       </div>
-      <div className="footer-wordmark" aria-hidden="true">Quenya</div>
+      <div className="colophon-line">
+        <span>© Quenya {new Date().getFullYear()} · London</span>
+        <nav aria-label="Footer">
+          <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+          <a href="/privacy">Privacy</a>
+        </nav>
+      </div>
     </footer>
   );
 }
@@ -35,6 +39,7 @@ export function Footer() {
 export function Page({ children, home }: { children: ReactNode; home?: boolean }) {
   return (
     <>
+      <div id="top" />
       <a className="skip" href="#main">Skip to content</a>
       <Header home={home} />
       <main id="main">{children}</main>

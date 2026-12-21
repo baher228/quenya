@@ -140,7 +140,7 @@ img {
   margin-inline: auto;
 }
 
-.wordmark-small, .footer-wordmark {
+.wordmark-small {
   font-family: Baskerville, "Times New Roman", serif;
   font-weight: 400;
   letter-spacing: -0.065em;
@@ -188,39 +188,6 @@ img {
 .outfit-control:active {
   transform: scale(0.97);
   transition-duration: 160ms;
-}
-
-.site-footer {
-  display: flex;
-  width: min(100% - 3rem, 1280px);
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 2rem;
-  margin: var(--space-section) auto 0;
-  padding: 2.5rem 0 2rem;
-}
-
-.footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem 1.5rem;
-  color: var(--soft);
-  font-size: 0.9rem;
-}
-
-.footer-links a {
-  text-decoration: none;
-}
-
-.footer-links a:hover {
-  color: var(--text);
-}
-
-.footer-wordmark {
-  color: var(--soft);
-  font-size: clamp(2.2rem, 7vw, 5rem);
-  line-height: 0.8;
 }
 
 .hero {
@@ -1113,8 +1080,7 @@ img {
   }
 
   .page-width,
-  .header-row,
-  .site-footer {
+  .header-row {
     width: min(100% - 2rem, 1280px);
   }
 
@@ -1351,17 +1317,6 @@ img {
     gap: 1rem;
   }
 
-  .site-footer {
-    align-items: flex-start;
-    flex-direction: column-reverse;
-    gap: 1.3rem;
-  }
-
-  .footer-links {
-    gap: 0.65rem 1rem;
-    font-size: 0.83rem;
-  }
-
   .legal {
     width: min(100% - 2rem, 820px);
     margin-top: 3.2rem;
@@ -1517,4 +1472,87 @@ img {
 }
 @keyframes set-piece {
   from { opacity: 0; transform: translateY(12px) rotate(var(--angle, 0deg)); }
+}
+
+.saved-pieces {
+  margin-top: 0.85rem;
+  min-height: 5.5rem;
+  text-align: center;
+  color: var(--soft);
+  font-size: .86rem;
+}
+
+.saved-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-bottom: .5rem;
+}
+
+.saved-row button {
+  background: #f3e9d7;
+  border: none;
+  padding: 5px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.saved-row img {
+  width: 36px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.saved-row button:hover { outline: 2px solid var(--sage); }
+.deck-actions .deck-action { min-width: 7rem; }
+
+body:has(.print-hero) .site-header {
+  --soft: #544d43;
+  --bg: #f3ecda;
+  --text: #122b52;
+  color: var(--text);
+}
+
+body:has(.poster) .site-header {
+  --soft: #544d43;
+  --bg: #f1e9d6;
+  --text: #191612;
+  color: var(--text);
+}
+
+body:has(.poster) .brand-name {
+  font: 900 .85em/1 "Schibsted Grotesk", sans-serif;
+  text-transform: uppercase;
+  letter-spacing: -.075em;
+}
+body:has(.print-hero) .brand-name {
+  font: italic bold .9em Georgia, serif;
+  text-transform: lowercase;
+}
+
+.colophon {
+  margin-top: clamp(4rem, 8vw, 8rem);
+  padding: 2.5rem 0;
+  border-top: 1px solid var(--raised-2);
+  color: var(--soft);
+  font-size: .9rem;
+}
+
+.colophon-line, .colophon nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem 2rem;
+}
+
+.colophon-line + .colophon-line { margin-top: 2rem; }
+.colophon .wordmark-small { font-size: clamp(3rem, 6vw, 5rem); }
+.colophon a { text-decoration: none; }
+.colophon a:hover { color: var(--text); text-decoration: underline; }
+.colophon nav { margin-left: auto; }
+@media (max-width: 580px) {
+  .colophon nav { width: 100%; order: -1; }
+  .colophon-line + .colophon-line { margin-top: 1.25rem; }
 }

@@ -174,3 +174,107 @@ struct RemoteImage: View {
         }
     }
 }
+
+import Vision
+import CoreImage
+
+// Serialize segmentation so scrolling through a batch doesn't run several models at once.
+private actor GarmentCutouts {
+    static let shared = GarmentCutouts()
+    private let cache = NSCache<NSURL, UIImage>()
+    private let context = CIContext()
+
+    func extract(_ image: UIImage, url: URL) -> UIImage {
+        if let cached = cache.object(forKey: url as NSURL) { return cached }
+        guard let source = image.cgImage, !Task.isCancelled else { return image }
+        let result = studioCutout(source) ?? foreground(source) ?? image
+        cache.totalCostLimit = 32 * 1024 * 1024
+        cache.setObject(result, forKey: url as NSURL, cost: source.width * source.height * 4)
+        return result
+    }
+
+    private func foreground(_ image: CGImage) -> UIImage? {
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        do {
+            try handler.perform([request])
+            guard let mask = request.results?.first, !mask.allInstances.isEmpty else { return nil }
+            let buffer = try mask.generateMaskedImage(ofInstances: mask.allInstances,
+                                                      from: handler, croppedToInstancesExtent: true)
+            let output = CIImage(cvPixelBuffer: buffer)
+            return context.createCGImage(output, from: output.extent).map { UIImage(cgImage: $0) }
+        } catch {
+            return nil
+        }
+    }
+
+    // Remove only edge-connected studio backdrops. Interior details keep their original colours.
+    private func studioCutout(_ image: CGImage) -> UIImage? {
+        let w = image.width, h = image.height
+        guard w > 8, h > 8,
+              let bitmap = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                                     bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = bitmap.data else { return nil }
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        let background = (0..<3).map { Int(pixels[$0]) }
+        guard background.allSatisfy({ $0 > 155 }) else { return nil }
+        func matches(_ index: Int) -> Bool {
+            let offset = index * 4
+            return pixels[offset + 3] != 0 && (0..<3).allSatisfy {
+                abs(Int(pixels[offset + $0]) - background[$0]) < 22
+            }
+        }
+        guard [w-1, w*(h-1), w*h-1].allSatisfy(matches) else { return nil }
+        var queue = [Int]()
+        func remove(_ index: Int) {
+            guard matches(index) else { return }
+            pixels.advanced(by: index * 4).update(repeating: 0, count: 4)
+            queue.append(index)
+        }
+        for x in 0..<w { remove(x); remove(w*(h-1)+x) }
+        for y in 0..<h { remove(y*w); remove(y*w+w-1) }
+        while let i = queue.popLast() {
+            if i % w > 0 { remove(i-1) }
+            if i % w < w-1 { remove(i+1) }
+            if i >= w { remove(i-w) }
+            if i < w*(h-1) { remove(i+w) }
+        }
+        var left = w, right = 0, top = h, bottom = 0, count = 0
+        for i in 0..<(w*h) where pixels[i*4+3] > 0 {
+            count += 1
+            left = min(left, i%w)
+            right = max(right, i%w)
+            top = min(top, i/w)
+            bottom = max(bottom, i/w)
+        }
+        guard count > w*h/12, count < w*h*9/10 else { return nil }
+        let bounds = CGRect(x: left, y: top, width: right-left+1, height: bottom-top+1)
+        return bitmap.makeImage()?.cropping(to: bounds).map { UIImage(cgImage: $0) }
+    }
+}
+
+struct GarmentImage: View {
+    let item: Item
+    @Environment(AppState.self) private var state
+    @State private var result: UIImage?
+
+    var body: some View {
+        let url = state.api.resolve(item.imagePath)
+        Group {
+            if let result {
+                Image(uiImage: result).resizable().scaledToFit()
+                    .shadow(color: .black.opacity(0.18), radius: 4, y: 5)
+            } else {
+                RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
+            }
+        }
+        .task(id: url) {
+            result = nil
+            guard let url, let image = await ImageCache.shared.load(url), !Task.isCancelled else { return }
+            let cutout = await GarmentCutouts.shared.extract(image, url: url)
+            if !Task.isCancelled { result = cutout }
+        }
+    }
+}

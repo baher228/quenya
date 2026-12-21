@@ -64,3 +64,12 @@ schemes:
     test:
       targets:
         - QuenyaTests
+  Quenya Demo:
+    build:
+      targets:
+        Quenya: all
+    run:
+      config: Debug
+      commandLineArguments:
+        "-QuenyaDemo": true
+        "-QuenyaScreen brief": true

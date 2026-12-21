@@ -1,6 +1,12 @@
 import Foundation
 
 enum AppConfig {
+    #if DEBUG && targetEnvironment(simulator)
+    static let isDemo = ProcessInfo.processInfo.arguments.contains("-QuenyaDemo")
+    #else
+    static let isDemo = false
+    #endif
+
     static let userDefaultsKey = "QuenyaAPIBaseURL"
     static let productionURL = URL(string: "https://app.quenya.co.uk")!
 

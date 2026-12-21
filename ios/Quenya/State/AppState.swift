@@ -15,9 +15,9 @@ enum AppTab: String, CaseIterable, Codable, Identifiable {
     var title: String { rawValue.capitalized }
     var symbol: String {
         switch self {
-        case .brief: "text.alignleft"
-        case .swipe: "hand.draw"
-        case .outfits: "square.grid.2x2"
+        case .brief: "list.clipboard"
+        case .swipe: "rectangle.portrait.on.rectangle.portrait.angled"
+        case .outfits: "hanger"
         case .find: "magnifyingglass"
         case .taste: "slider.horizontal.3"
         }
@@ -159,7 +159,7 @@ final class AppState {
     var hasProfile: Bool { taste?.current != nil }
     var isDebug: Bool {
         #if DEBUG
-        true
+        !AppConfig.isDemo
         #else
         false
         #endif

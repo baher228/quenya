@@ -5,27 +5,29 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import pieceData from "./pieces.json";
+import { looks, type Garment } from "./looks";
+import { PrintHero } from "./PrintHero";
+import { PosterHero } from "./PosterHero";
 import { faq } from "./content";
 import { Page } from "./Shell";
 import { WaitlistForm } from "./WaitlistForm";
 
-type SetKey = "quiet" | "gorp" | "techno" | "graphic" | "people";
-type Piece = {
-  src: string;
-  w: number;
-  h: number;
-  brand: string;
-  title: string;
-  price: number;
-  shop: string;
-  category: string;
-  condition: string;
-};
-type PieceSet = { brief: string; items: Piece[] };
 type SwipeDirection = "keep" | "pass";
 
-const pieceSets = pieceData as Record<SetKey, PieceSet>;
+const SWIPES_BEFORE_PREVIEW = 5;
+// Mix silhouettes across two passes through the six collections.
+const deckItems = [
+  [1, 0], [4, 1], [3, 2], [2, 3], [0, 0], [5, 1],
+  [4, 2], [3, 3], [2, 0], [1, 1], [5, 2], [0, 3],
+].map(([lookIndex, slot]) => ({
+  ...looks[lookIndex].layers[slot][0],
+  style: looks[lookIndex].style,
+  lookIndex,
+  slot,
+}));
+
+type Selection = { index: number; revision: number; shoeIndex: number; anchor: number };
+
 function formatPrice(price: number) {
   return new Intl.NumberFormat("en-GB", {
     style: "currency",
@@ -57,7 +59,7 @@ function useReducedMotion() {
   return reducedMotion;
 }
 
-function Hero({ onKeep }: { onKeep: (index: number) => void }) {
+function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: number) => void }) {
   const reducedMotion = useReducedMotion();
   const [dealIn, setDealIn] = useState(true);
   const [cardIndex, setCardIndex] = useState(0);
@@ -77,7 +79,16 @@ function Hero({ onKeep }: { onKeep: (index: number) => void }) {
   const frameRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const flyingRef = useRef(false);
-  const deckItems = looks.map(look => look.layers[0][0]);
+  const [saved, setSaved] = useState<number[]>([]);
+  const [swipes, setSwipes] = useState(0);
+  const [previewed, setPreviewed] = useState(false);
+
+  function preview(index: number) {
+    setPreviewed(true);
+    const { lookIndex, slot } = deckItems[index];
+    onKeep(lookIndex, 0, slot);
+  }
+
   const current = deckItems[cardIndex % deckItems.length];
 
   useEffect(() => {
@@ -146,8 +157,16 @@ function Hero({ onKeep }: { onKeep: (index: number) => void }) {
     setDragDistance(0);
     setDragSide(null);
     function finishSwipe() {
-      if (direction === "keep") onKeep(cardIndex);
-      else setCardIndex(index => (index + 1) % deckItems.length);
+      const next = direction === "keep"
+        ? [cardIndex, ...saved.filter(index => index !== cardIndex)]
+        : saved;
+      setSaved(next);
+      setCardIndex(index => (index + 1) % deckItems.length);
+      setSwipes(count => count + 1);
+      // Only guide visitors once. Returning to the deck leaves them in control.
+      if (!previewed && swipes + 1 >= SWIPES_BEFORE_PREVIEW && next.length) {
+        preview(next[0]);
+      }
     }
 
     if (reducedMotion || !card) {
@@ -252,7 +271,7 @@ function Hero({ onKeep }: { onKeep: (index: number) => void }) {
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-inner page-width">
         <div className="hero-copy">
-          <span className="edition">Personal styling for iPhone</span>
+          <span className="edition">Personal styling · UK</span>
           <h1 id="hero-title" tabIndex={-1}>Describe a look.<em>Make it yours.</em></h1>
           <p className="hero-lede">
             Quenya finds new and second-hand clothes across UK shops and Vinted.
@@ -262,7 +281,7 @@ function Hero({ onKeep }: { onKeep: (index: number) => void }) {
         </div>
 
         <div className="hero-demo">
-          <div className={`deck-stage${dealIn ? " is-dealing" : ""}`} role="group" aria-label="Sample pieces. Use the left arrow to pass or the right arrow to see an outfit.">
+          <div className={`deck-stage${dealIn ? " is-dealing" : ""}`} role="group" aria-label="Sample pieces. Use the left arrow to pass or the right arrow to keep.">
             {cardStack.map(({ layer, item }) => {
               const isTop = layer === 0;
               const classes = [
@@ -320,7 +339,7 @@ function Hero({ onKeep }: { onKeep: (index: number) => void }) {
                   <div className="deck-caption" aria-live={isTop ? "polite" : undefined}>
                     <span className="deck-brand">{displayBrand(item.brand)}</span>
                     <strong>{displayTitle(item.title)}</strong>
-                    <span className="deck-price">{formatPrice(item.price)} <span>Sample piece</span></span>
+                    <span className="deck-price">{formatPrice(item.price)} <span>{item.style}</span></span>
                   </div>
                 </article>
               );
@@ -329,7 +348,25 @@ function Hero({ onKeep }: { onKeep: (index: number) => void }) {
 
           <div className="deck-actions" role="group" aria-label="Choose what to do with this piece">
             <button className="deck-action action-pass" type="button" onClick={() => resolveSwipe("pass")}>Pass</button>
-            <button className="deck-action action-keep" type="button" onClick={() => resolveSwipe("keep")}>Keep &amp; see outfit ↘</button>
+            <button className="deck-action action-keep" type="button" onClick={() => resolveSwipe("keep")}>Keep</button>
+          </div>
+          <div className="saved-pieces">
+            {saved.length > 0 && (
+              <div className="saved-row" role="group" aria-label="See a kept piece styled">
+                {saved.map(index => (
+                  <button key={index} type="button" disabled={!!flying}
+                    aria-label={`Style ${deckItems[index].title}`} onClick={() => preview(index)}>
+                    <img src={deckItems[index].src} alt="" />
+                  </button>
+                ))}
+              </div>
+            )}
+            <span role="status">
+              {!saved.length ? "Swipe right to keep a piece or left to pass."
+                : !previewed && swipes < SWIPES_BEFORE_PREVIEW
+                  ? `Outfit preview in ${SWIPES_BEFORE_PREVIEW - swipes} more ${swipes === SWIPES_BEFORE_PREVIEW - 1 ? "swipe" : "swipes"}. Tap a pick to see it now.`
+                  : "Choose a kept piece to see it styled."}
+            </span>
           </div>
         </div>
       </div>
@@ -337,77 +374,13 @@ function Hero({ onKeep }: { onKeep: (index: number) => void }) {
   );
 }
 
-type Garment = Pick<Piece, "src" | "title" | "price" | "brand">;
-
-function cutout(piece: Piece, title: string): Garment {
-  return { ...piece, title, src: piece.src.replace("/pieces/", "/looks/") };
-}
-
-const sunspel = (id: string, title: string, price: number): Garment =>
-  ({ src: `/looks/${id}.webp`, brand: "Sunspel", title, price });
-
-// https://www.sunspel.com/products/mens-regular-fit-jean-denim-rinse-wash
-const denim = sunspel("p8", "Rinse wash jeans", 135);
-// https://www.sunspel.com/products/mens-cotton-drill-trouser-in-loden-green-mtrs3129-gnjj
-const olive = sunspel("p14", "Loden drill trousers", 285);
-// https://www.sunspel.com/products/mens-textured-wool-trouser-in-truffle-mtrs3116-brgd
-const wool = sunspel("p24", "Truffle wool trousers", 320);
-// https://www.sunspel.com/products/mens-cotton-twill-5-pocket-trouser-in-black
-const black = sunspel("p28", "Black five-pocket trousers", 195);
-// https://www.sunspel.com/products/mens-cotton-drill-trouser-in-dark-stone-mtrs3129-whdc
-const stone = sunspel("p20", "Stone drill trousers", 171);
-// https://www.sunspel.com/products/mens-regular-fit-stretch-chino-navy
-const navy = sunspel("navy", "Navy stretch chinos", 105);
-// https://www.sunspel.com/products/mens-sunspel-and-walsh-trainer-in-white
-const walsh = sunspel("shoe", "Walsh trainers", 159);
-
-// https://www.sunspel.com/products/paraboot-grained-leather-michael-in-black-mftw9472-bkaa
-const michael = { ...sunspel("f12", "Michael derby", 425), brand: "Paraboot" };
-// https://www.sunspel.com/products/mens-suede-loafer-in-brown-mftw9487-brab
-const loafer = sunspel("f1", "Suede loafers", 315);
-// https://www.sunspel.com/products/mens-suede-tennis-shoe-in-dark-moss-mftw9459-gnfc
-const moss = sunspel("f3", "Moss tennis shoes", 147);
-// https://www.sunspel.com/products/mens-moccasin-in-navy-mftw9492-buaa
-const moc = sunspel("f10", "Navy moccasins", 275);
-
-const { quiet, gorp, graphic, techno } = pieceSets;
-const shell = cutout(gorp.items[0], "Stormbird shell");
-const windbreaker = cutout(gorp.items[2], "Forecast windbreaker");
-const braze = cutout(gorp.items[3], "Braze jacket");
-const vest = cutout(gorp.items[1], "Nimbus gilet");
-const sage = cutout(gorp.items[5], "Firecrest gilet");
-const jacket = cutout(quiet.items[2], "Seersucker jacket");
-const blazer = cutout(quiet.items[3], "Truffle wool blazer");
-const shirt = cutout(quiet.items[4], "Fine cord shirt");
-const polo = cutout(quiet.items[6], "Basketweave polo");
-const tee = cutout(quiet.items[0], "Heavyweight jersey tee");
-const knit = cutout(quiet.items[5], "Cashmere half zip");
-const cedar = cutout(quiet.items[1], "Cedar sweatpants");
-const trail = cutout(techno.items[5], "Sorel Horizon GTX");
-const grey = cutout(techno.items[1], "Chromed zip hoodie");
-const rat = cutout(techno.items[2], "Rat hoodie");
-const jet = cutout(techno.items[4], "London hoodie");
-const sweat = cutout(techno.items[3], "Perfume sweat");
-const skate = cutout(graphic.items[0], "Smooth Sk8 tee");
-const peach = cutout(graphic.items[1], "Salmon logo tee");
-const camo = cutout(graphic.items[2], "Camo tee");
-const gold = cutout(graphic.items[3], "Stand Firm tee");
-
-// Each column cycles through compatible alternatives for one layer.
-const looks = [
-  { style: "Gorpcore", name: "Last train from Edale", layers: [[shell, windbreaker], [grey, sweat], [black, olive], [trail, moss]] },
-  { style: "Casual", name: "Sunday papers", layers: [[jacket, braze], [polo, tee], [denim, cedar], [walsh, moss]] },
-  { style: "Alt", name: "Basement set", layers: [[rat, jet], [camo, skate], [black, denim], [michael, trail]] },
-  { style: "Designer", name: "Private view", layers: [[blazer, jacket], [shirt, knit], [wool, navy], [loafer, michael]] },
-  { style: "Skate", name: "Southbank, 1998", layers: [[vest, grey], [gold, peach], [olive, denim], [moss, walsh]] },
-  { style: "Coastal prep", name: "The ferry to St Mawes", layers: [[sage, jacket], [tee, shirt], [stone, navy], [moc, walsh]] },
-];
-
-function OutfitPanel({ initial, kept }: { initial: number; kept: boolean }) {
+function OutfitPanel({ index: initial, revision, shoeIndex, anchor }: Selection) {
   const reducedMotion = useReducedMotion();
   const [look, setLook] = useState(looks[initial]);
-  const [slots, setSlots] = useState<number[]>([0, 0, 0, 0]);
-  const [locked, setLocked] = useState<boolean[]>([kept, false, false, false]);
+  const [slots, setSlots] = useState<number[]>([0, 0, 0, shoeIndex]);
+  const [locked, setLocked] = useState(() =>
+    looks[initial].layers.map((_, slot) => revision > 0 && slot === anchor)
+  );
   const [swapping, setSwapping] = useState<{ slot: number; previous: Garment } | null>(null);
   const [swapActive, setSwapActive] = useState(false);
   const swapTimerRef = useRef<number | null>(null);
@@ -527,7 +500,7 @@ function OutfitPanel({ initial, kept }: { initial: number; kept: boolean }) {
   );
 }
 
-function OutfitSection({ selection }: { selection: { index: number; revision: number } }) {
+function OutfitSection({ selection }: { selection: Selection }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const kept = selection.revision > 0;
 
@@ -547,7 +520,7 @@ function OutfitSection({ selection }: { selection: { index: number; revision: nu
         </div>
         <a href="#hero-title">Try another piece ↑</a>
       </div>
-      <OutfitPanel key={selection.revision} initial={selection.index} kept={kept} />
+      <OutfitPanel key={selection.revision} {...selection} />
     </section>
   );
 }
@@ -585,8 +558,8 @@ function WaitlistSection() {
     <section className="waitlist-section section-space" id="waitlist" aria-labelledby="waitlist-title">
       <div className="waitlist-panel page-width">
         <div className="waitlist-copy">
-          <h2 id="waitlist-title">Try Quenya on iPhone.</h2>
-          <p>Describe your style, set an outfit budget and choose how much second-hand clothing to include. We’ll email you a TestFlight invite when a place opens up.</p>
+          <h2 id="waitlist-title">Get early access.</h2>
+          <p>Describe your style, set an outfit budget and choose how much second-hand clothing to include. Join the waitlist and we’ll email you when a place opens up.</p>
         </div>
         <WaitlistForm />
       </div>
@@ -595,10 +568,18 @@ function WaitlistSection() {
 }
 
 export function Landing() {
-  const [selection, setSelection] = useState({ index: 0, revision: 0 });
+  const [preview, setPreview] = useState("");
+  useEffect(() => {
+    setPreview(new URLSearchParams(window.location.search).get("preview") ?? "");
+  }, []);
+  const Opening = preview === "print" ? PrintHero : preview === "poster" ? PosterHero : Hero;
+  const [selection, setSelection] = useState({ index: deckItems[0].lookIndex, revision: 0, shoeIndex: 0, anchor: 0 });
+  function showOutfit(index: number, shoeIndex = 0, anchor = 0) {
+    setSelection(prev => ({ index, revision: prev.revision + 1, shoeIndex, anchor }));
+  }
   return (
     <Page home>
-      <Hero onKeep={index => setSelection(prev => ({ index, revision: prev.revision + 1 }))} />
+      <Opening onKeep={showOutfit} />
       <OutfitSection selection={selection} />
       <FAQSection />
       <WaitlistSection />
