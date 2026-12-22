@@ -459,33 +459,33 @@ function OutfitPanel({ index: initial, revision, shoeIndex, anchor }: Selection)
                 loading="lazy"
                 decoding="async"
               />
-              <div className="outfit-controls">
-                <button
-                  className="outfit-control"
-                  type="button"
-                  aria-pressed={locked[slot]}
-                  aria-label={`${locked[slot] ? "Unlock" : "Lock"} ${displayBrand(item.brand)} ${displayTitle(item.title)}`}
-                  onClick={() => toggleLock(slot)}
-                  disabled={swapping !== null}
-                >
-                  {locked[slot] ? "Locked" : "Lock"}
-                </button>
-                <button
-                  className="outfit-control"
-                  type="button"
-                  aria-label={`Swap ${displayBrand(item.brand)} ${displayTitle(item.title)}`}
-                  onClick={() => swapSlot(slot)}
-                  disabled={locked[slot] || swapping !== null}
-                >
-                  Swap
-                </button>
-              </div>
             </div>
             <figcaption className="outfit-caption">
               <span className="outfit-brand">{displayBrand(item.brand)}</span>
               <span className="outfit-title">{displayTitle(item.title)}</span>
               <span className="outfit-price">{formatPrice(item.price)}</span>
             </figcaption>
+            <div className="outfit-controls">
+              <button
+                className="outfit-control"
+                type="button"
+                aria-pressed={locked[slot]}
+                aria-label={`${locked[slot] ? "Unlock" : "Lock"} ${displayBrand(item.brand)} ${displayTitle(item.title)}`}
+                onClick={() => toggleLock(slot)}
+                disabled={swapping !== null}
+              >
+                {locked[slot] ? "Locked" : "Lock"}
+              </button>
+              <button
+                className="outfit-control"
+                type="button"
+                aria-label={`Swap ${displayBrand(item.brand)} ${displayTitle(item.title)}`}
+                onClick={() => swapSlot(slot)}
+                disabled={locked[slot] || swapping !== null}
+              >
+                Swap
+              </button>
+            </div>
           </figure>
         ))}
       </div>

@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./Paper.css";
 import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { Landing } from "./Landing";
