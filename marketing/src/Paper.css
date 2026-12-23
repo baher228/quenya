@@ -113,9 +113,17 @@
   .hero-copy { padding-bottom: 4rem; }
   .outfit-section { margin-top: clamp(2.5rem, 5vw, 5rem); }
   @media (min-width: 981px) {
-    /* The saved-piece tray already reserves space below the swipe controls. */
-    .hero-inner { min-height: 0; }
-    .deck-stage { height: clamp(460px, min(42vw, 100svh - 26rem), 570px); }
+    /* Centre the visible deck, allowing for the empty saved-piece tray. */
+    .hero { padding: 0; }
+    .hero-inner {
+      min-height: calc(100svh - 79px);
+      padding-top: clamp(2rem, 6svh, 4rem);
+    }
+    .hero-copy { padding-bottom: 6rem; }
+    .hero-copy h1 { font-size: clamp(3rem, 6.45vw, 6.25rem); }
+    .hero-lede { font-size: 1.125rem; }
+    .deck-stage { height: clamp(390px, min(44vw, 100svh - 18rem), 594px); }
+    .deck-card { width: min(78%, 368px); }
     .hero + .outfit-section { margin-top: 1.5rem; }
     .hero + .outfit-section .section-heading > div {
       display: flex;
@@ -125,10 +133,6 @@
     }
     .hero + .outfit-section .section-heading p { margin: 0; max-width: 36ch; }
     .hero + .outfit-section .section-heading { align-items: center; }
-    @media (max-height: 875px) {
-      .hero-inner { min-height: calc(100svh - 3vw - 5rem); }
-      .hero + .outfit-section { margin-top: 2rem; }
-    }
   }
   #hero-title, #outfit-title { scroll-margin-top: 0; }
   @media (max-width: 720px) {
