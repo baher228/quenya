@@ -56,7 +56,7 @@ def _tavily_rows(shop, session, page, gender):
             urljoin("https://www.ralphlauren.co.uk", path),
             gender,
             page,
-            {"availability": "InStock", "price_source": "rl_category_tavily_gbp"},
+            {"availability": "Unknown", "price_source": "rl_category_tavily_gbp"},
         )
         if row:
             rows.append(row)
@@ -104,7 +104,7 @@ def scrape(shop: dict, session: ShopSession, probe: bool = False):
                     gender,
                     request_url,
                     {
-                        "availability": record.get("availability") or "InStock",
+                        "availability": record.get("availability") or "Unknown",
                         "tile_record": record,
                     },
                 )

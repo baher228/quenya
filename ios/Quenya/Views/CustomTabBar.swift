@@ -4,6 +4,7 @@ struct CustomTabBar: View {
     let selection: AppTab
     let select: (AppTab) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var namespace
 
     var body: some View {
@@ -47,6 +48,6 @@ struct CustomTabBar: View {
 
     private func choose(_ tab: AppTab) {
         guard tab != selection else { return }
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { select(tab) }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.8)) { select(tab) }
     }
 }

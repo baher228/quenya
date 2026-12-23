@@ -101,6 +101,8 @@ struct BriefView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     FieldLabel(text: "How niche", detail: nicheWord)
                     Slider(value: $draft.niche, in: 0...1)
+                        .accessibilityLabel("How niche")
+                        .accessibilityValue(nicheWord)
                         .tint(QuenyaTheme.sage)
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -114,7 +116,11 @@ struct BriefView: View {
                         step: 1
                     )
                     .tint(QuenyaTheme.sage)
+                    .accessibilityLabel("Budget per outfit")
+                    .accessibilityValue(gbp(draft.budgetGbp))
                 }
+                BrandPicker(selection: $draft.preferredBrands)
+                    .id(state.briefMode == .edit ? state.activeBoard?.id : nil)
                 VStack(alignment: .leading, spacing: 8) {
                     FieldLabel(text: "Sizes")
                     HStack(spacing: 10) {
@@ -165,9 +171,7 @@ struct BriefView: View {
                     LoadingLabel(title: "Building your style")
                     SlowHint(text: "Still working, reading your brief and picking a first deck…")
                 } else if let error = state.briefError {
-                    ErrorPanel(message: error) {
-                        Task { await state.submitBrief(draft, photos: photoData) }
-                    }
+                    ErrorPanel(message: error)
                 }
                 PillButton(
                     title: state.briefMode == .edit ? "Update style" : "Create style",
@@ -245,7 +249,7 @@ private struct SegmentedChoice: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .foregroundStyle(selected == value ? QuenyaTheme.webText : QuenyaTheme.webSegmentMuted)
-                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .padding(.horizontal, 4)
                             .background(selected == value ? QuenyaTheme.webSegmentSelected : .clear, in: RoundedRectangle(cornerRadius: 9))
                     }
@@ -312,4 +316,83 @@ private func jpegData(_ data: Data) -> Data? {
         resized = image
     }
     return resized.jpegData(compressionQuality: 0.85)
+}
+
+private struct BrandPicker: View {
+    @Environment(AppState.self) private var state
+    @Binding var selection: [String]
+    @State private var query = ""
+    @State private var matches: [String] = []
+    @State private var message: String?
+    @State private var retry = 0
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            FieldLabel(text: "Favourite brands", detail: "optional")
+            Text("We’ll look for these labels first and still show you others.")
+                .font(.footnote).foregroundStyle(QuenyaTheme.muted)
+            ForEach(selection, id: \.self) { name in
+                Button {
+                    selection.removeAll { $0 == name }
+                } label: {
+                    HStack {
+                        Text(name).multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "minus.circle")
+                    }.frame(minHeight: 44)
+                }.accessibilityLabel("Remove \(name)")
+            }
+            if selection.count < 20 {
+                TextField("Search brands", text: $query)
+                    .autocorrectionDisabled()
+                    .onChange(of: query) { _, value in
+                        if value.count > 64 { query = String(value.prefix(64)) }
+                    }
+                    .padding(14)
+                    .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
+                    .task(id: "\(retry)-\(query)") {
+                        matches = []
+                        failed = false
+                        message = nil
+                        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !value.isEmpty else { return }
+                        do {
+                            try await Task.sleep(for: .milliseconds(250))
+                            let response = try await state.api.brands(query: value)
+                            try Task.checkCancellation()
+                            matches = response.filter { name in
+                                !selection.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+                            }
+                            if matches.isEmpty { message = "No more matching brands." }
+                        } catch {
+                            if !Task.isCancelled {
+                                failed = true
+                                message = "Couldn’t load brands."
+                            }
+                        }
+                    }
+                if let message {
+                    HStack {
+                        Text(message).font(.footnote)
+                        if failed { Button("Retry") { retry += 1 } }
+                    }
+                }
+                ForEach(matches, id: \.self) { name in
+                    Button {
+                        if !selection.contains(name) { selection.append(name) }
+                        query = ""
+                        matches = []
+                    } label: {
+                        HStack {
+                            Text(name)
+                            Spacer()
+                            Image(systemName: "plus")
+                        }.frame(minHeight: 44)
+                    }.accessibilityLabel("Add \(name)")
+                }
+            }
+        }
+        .foregroundStyle(QuenyaTheme.ink)
+    }
 }

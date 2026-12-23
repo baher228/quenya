@@ -16,14 +16,15 @@ type PieceSet = { brief: string; items: Piece[] };
 
 const pieceSets = pieceData as Record<SetKey, PieceSet>;
 
-export type Garment = Pick<Piece, "src" | "title" | "price" | "brand">;
+export type Garment = Pick<Piece, "src" | "title" | "price" | "brand" | "condition" | "shop">;
 
 function cutout(piece: Piece, title: string): Garment {
-  return { ...piece, title, src: piece.src.replace("/pieces/", "/looks/") };
+  const brand = piece.brand === "Stussy" ? "Stüssy" : piece.brand;
+  return { ...piece, brand, title, src: piece.src.replace("/pieces/", "/looks/") };
 }
 
 const sunspel = (id: string, title: string, price: number): Garment =>
-  ({ src: `/looks/${id}.webp`, brand: "Sunspel", title, price });
+  ({ src: `/looks/${id}.webp`, brand: "Sunspel", shop: "sunspel.com", condition: "new", title, price });
 
 // https://www.sunspel.com/products/mens-regular-fit-jean-denim-rinse-wash
 const denim = sunspel("p8", "Rinse wash jeans", 135);
@@ -57,7 +58,7 @@ const vest = cutout(gorp.items[1], "Nimbus gilet");
 const sage = cutout(gorp.items[5], "Firecrest gilet");
 const jacket = cutout(quiet.items[2], "Seersucker jacket");
 const blazer = cutout(quiet.items[3], "Truffle wool blazer");
-const shirt = cutout(quiet.items[4], "Fine cord shirt");
+const shirt = cutout(quiet.items[4], "Powder blue cord shirt");
 const polo = cutout(quiet.items[6], "Basketweave polo");
 const tee = cutout(quiet.items[0], "Heavyweight jersey tee");
 const knit = cutout(quiet.items[5], "Cashmere half zip");
@@ -68,16 +69,28 @@ const rat = cutout(techno.items[2], "Rat hoodie");
 const jet = cutout(techno.items[4], "London hoodie");
 const sweat = cutout(techno.items[3], "Perfume sweat");
 const skate = cutout(graphic.items[0], "Smooth Sk8 tee");
-const peach = cutout(graphic.items[1], "Salmon logo tee");
+const peach = cutout(graphic.items[1], "Vintage stock logo tee");
 const camo = cutout(graphic.items[2], "Camo tee");
 const gold = cutout(graphic.items[3], "Stand Firm tee");
 
-// Each column cycles through compatible alternatives for one layer.
+// Each pair is a default and a swap. Keep the layer order in sync with the
+// outfit board: outer layer, top, trousers, shoes.
 export const looks = [
-  { style: "Gorpcore", name: "Last train from Edale", layers: [[shell, windbreaker], [grey, sweat], [black, olive], [trail, moss]] },
-  { style: "Casual", name: "Sunday papers", layers: [[jacket, braze], [polo, tee], [denim, cedar], [walsh, moss]] },
-  { style: "Alt", name: "Basement set", layers: [[rat, jet], [camo, skate], [black, denim], [michael, trail]] },
-  { style: "Designer", name: "Private view", layers: [[blazer, jacket], [shirt, knit], [wool, navy], [loafer, michael]] },
-  { style: "Skate", name: "Southbank, 1998", layers: [[vest, grey], [gold, peach], [olive, denim], [moss, walsh]] },
+  { style: "Gorpcore", name: "Last train from Edale", layers: [[windbreaker, shell], [sweat, gold], [navy, black], [trail, walsh]] },
+  { style: "Casual", name: "Sunday papers", layers: [[braze, jacket], [shirt, tee], [denim, stone], [loafer, moss]] },
+  { style: "Alt", name: "Basement set", layers: [[jet, rat], [camo, skate], [black, cedar], [walsh, trail]] },
+  { style: "Designer", name: "Private view", layers: [[blazer, jacket], [polo, knit], [wool, navy], [michael, loafer]] },
+  { style: "Skate", name: "Southbank, 1998", layers: [[grey, vest], [peach, skate], [olive, denim], [moss, walsh]] },
   { style: "Coastal prep", name: "The ferry to St Mawes", layers: [[sage, jacket], [tee, shirt], [stone, navy], [moc, walsh]] },
 ];
+
+// Two passes through the six looks. A keep always pins the pictured piece.
+export const deckItems = [
+  [1, 0], [4, 1], [3, 3], [2, 0], [0, 1], [5, 2],
+  [4, 0], [2, 1], [1, 2], [0, 3], [3, 2], [5, 3],
+].map(([lookIndex, slot]) => ({
+  ...looks[lookIndex].layers[slot][0],
+  style: looks[lookIndex].style,
+  lookIndex,
+  slot,
+}));

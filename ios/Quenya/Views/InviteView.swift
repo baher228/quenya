@@ -10,10 +10,10 @@ struct InviteView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Spacer(minLength: 80)
-                Text("Quenya is invite-only for now.")
-                    .font(.system(size: 34, weight: .semibold, design: .serif))
+                Text("Welcome to Quenya")
+                    .font(.custom("Baskerville", size: 42))
                     .foregroundStyle(QuenyaTheme.ink)
-                Text("Paste your invite link.")
+                Text("Paste your private beta invite to get started.")
                     .font(.system(size: 16))
                     .foregroundStyle(QuenyaTheme.softInk)
                 TextField("Invite link or token", text: $input, axis: .vertical)
@@ -40,7 +40,7 @@ struct InviteView: View {
                     Task { await state.redeemInvite(input) }
                 }
                 if case .signedOut(let message) = state.authPhase, let message {
-                    ErrorPanel(message: message) { Task { await state.redeemInvite(input) } }
+                    ErrorPanel(message: message)
                 }
                 if state.isDebug {
                     Button("Debug") { showingDebug = true }

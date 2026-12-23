@@ -62,8 +62,6 @@ struct QuenyaApp: App {
     #if DEBUG && targetEnvironment(simulator)
     private func openDemoScreen(_ screen: String) async {
         guard appState.authPhase == .signedIn else { return }
-        // The invite can finish fetching taste before the active board is known.
-        if !appState.hasProfile { _ = await appState.refreshTaste() }
         switch screen {
         case "photo":
             appState.setTab(.find)

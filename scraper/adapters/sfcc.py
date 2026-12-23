@@ -105,7 +105,7 @@ def _product_rows(shop, body, page_url, gender):
         availability = (
             "OutOfStock"
             if re.search(r"sold out|out of stock|coming soon|register interest", text, re.I)
-            else "InStock"
+            else "Unknown"
         )
         prices = _price(text)
         anchors = tile.xpath(".//a[@href]")

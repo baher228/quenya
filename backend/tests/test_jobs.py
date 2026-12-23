@@ -685,7 +685,9 @@ def test_inline_runner_and_legacy_endpoint_return_generation_result(
         {},
         "taste-request",
     )
-    item = {"id": "item-1"}
+    item = {"id": "item-1", "source": "sample", "title": "Tee", "price_gbp": 30,
+            "source_url": "https://shop.test/1", "image_url": "https://shop.test/1.jpg"}
+    db.insert_items([item])
     contexts = []
 
     def fake_call_task(*_args):
@@ -728,7 +730,7 @@ def test_inline_runner_and_legacy_endpoint_return_generation_result(
                     "title": "Look",
                     "mood": "Calm",
                     "why": "Balanced.",
-                    "piece_ids": [],
+                    "piece_ids": ["item-1"],
                     "total_gbp": 30,
                 }
             ],
@@ -736,7 +738,8 @@ def test_inline_runner_and_legacy_endpoint_return_generation_result(
         ),
     )
     monkeypatch.setattr(phase2_api, "order_outfit_pieces", lambda pieces: pieces)
-    monkeypatch.setattr(phase2_api.db, "save_outfit", lambda *_args: "outfit-1")
+    save = db.save_outfit
+    monkeypatch.setattr(db, "save_outfit", lambda *args: save(*args, outfit_id="outfit-1"))
     monkeypatch.setattr(phase2_api, "_schedule_outfit_prefetch", lambda _active: None)
     monkeypatch.setenv("QUENYA_JOB_RUNNER", "inline")
     monkeypatch.setenv("QUENYA_OUTFIT_SYNC_WAIT_S", "3")

@@ -268,6 +268,17 @@ struct ErrorPanel: View {
     var retry: (() -> Void)? = nil
     var dismiss: (() -> Void)? = nil
 
+    init(message: String, requestIds: [String] = [], retry: (() -> Void)? = nil, dismiss: (() -> Void)? = nil) {
+        self.message = message
+        self.requestIds = requestIds
+        self.retry = retry
+        self.dismiss = dismiss
+    }
+
+    init(message: String, _ retry: @escaping () -> Void) {
+        self.init(message: message, retry: retry)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 10) {

@@ -136,7 +136,7 @@ def _tile_rows(body: str, shop: dict, page_url: str, gender: str):
             url,
             gender,
             page_url,
-            {"availability": "InStock", "price_source": "listing_tile_gbp"},
+            {"availability": "Unknown", "price_source": "listing_tile_gbp"},
         )
         if row:
             result.append(row)

@@ -297,7 +297,68 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(gbp(39.5), "£39.50")
     }
 
+    func testBrandQueryAndBudgetOnlyEditPreserveSelections() async throws {
+        StubURLProtocol.setResponse(json: #"{"brands":["A & B"]}"#)
+        let matches = try await client.brands(query: "A & B")
+        XCTAssertEqual(matches, ["A & B"])
+        let url = try XCTUnwrap(StubURLProtocol.lastRequest?.url)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "A & B")
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        var brief = try decoder.decode(Brief.self, from: Data(#"{"preferred_brands":["A & B"]}"#.utf8)).merged()
+        XCTAssertEqual(brief.budgetGbp, 300)
+        brief.budgetGbp = 240
+        XCTAssertEqual(try decoder.decode(Brief.self, from: JSONEncoder().encode(brief)).preferredBrands, matches)
+        brief.preferredBrands = []
+        XCTAssertEqual(brief.merged().preferredBrands, [])
+    }
+
+    func testCheckoutBlocksUnknownSizeAndReusesAttemptOnRetry() async throws {
+        let piece = Item(id: "x", title: "Coat", size: "M")
+        XCTAssertEqual(piece.sizeWarning, "Size M unconfirmed")
+        let outfit = Outfit(id: "o", title: "Walk", mood: "", why: "", pieces: [piece], totalGbp: 49.95)
+        StubURLProtocol.setResponse(json: """
+          {"order_ref":"DEMO-PREVIEW","simulated":true,"total_gbp":49.95,"lines":[
+          {"item_id":"x","title":"Coat","source":"Retail","source_url":"https://example.test",
+           "size":"M","size_confirmed":false,"price_gbp":49.95}]}
+          """)
+        var quote = try await client.checkout(outfitId: "o", boardId: "b")
+        XCTAssertNil(quote.approvedLines(for: outfit))
+        quote.lines[0].sizeConfirmed = true
+        let lines = try XCTUnwrap(quote.approvedLines(for: outfit))
+        XCTAssertEqual(lines.first?.pricePence, 4995)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let attempt = Checkout.attemptId(userId: "u", boardId: "b", outfitId: "o", lines: lines, defaults: defaults)
+        XCTAssertEqual(attempt, Checkout.attemptId(userId: "u", boardId: "b", outfitId: "o", lines: lines, defaults: defaults))
+        let orderJSON = """
+          {"id":"TEST-1","simulated":true,"created_at":"2026-12-01","version":3,"total_pence":4995,
+           "history":[{"at":"2026-12-01","message":"Replacement"}],"lines":[
+           {"item_id":"x","title":"Coat","source":"Retail","size":"M","status":"offered",
+            "price_pence":4995,"replacement":{"title":"Jacket","size":"M","price_pence":4800}}]}
+          """
+        StubURLProtocol.setResponse(json: orderJSON)
+        let result = try await client.confirmTestOrder(outfitId: "o", boardId: "b", confirmationId: attempt, lines: lines)
+        XCTAssertEqual(result.lines.first?.replacement?.pricePence, 4800)
+        XCTAssertEqual(result.totalIfAccepted(try XCTUnwrap(result.lines.first)), 4800)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(StubURLProtocol.lastBody)) as? [String: Any])
+        XCTAssertEqual(request["confirmation_id"] as? String, attempt)
+        _ = try await client.orderAction(order: result, lineId: "x", action: "accept")
+        XCTAssertEqual(StubURLProtocol.lastRequest?.url?.path, "/api/test-orders/TEST-1/actions")
+        let decision = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(StubURLProtocol.lastBody)) as? [String: Any])
+        XCTAssertEqual(decision["version"] as? Int, 3)
+        XCTAssertEqual(decision["line_id"] as? String, "x")
+        StubURLProtocol.setResponse(json: "{\"orders\":[\(orderJSON)]}")
+        let orders = try await client.orders()
+        XCTAssertEqual(orders.first?.id, result.id)
+        quote.lines[0].priceGbp = 80
+        XCTAssertNil(quote.approvedLines(for: outfit))
+    }
+
     func testInviteLinkParsing() {
+        XCTAssertNil(InviteLink.token(from: "https://app.quenya.co.uk/open"))
+        XCTAssertNil(InviteLink.token(from: "quenya://invite?token="))
         XCTAssertEqual(InviteLink.token(from: "https://app.quenya.co.uk/?invite=abc"), "abc")
         XCTAssertEqual(InviteLink.token(from: "quenya://invite?token=def"), "def")
         XCTAssertEqual(InviteLink.token(from: "  bare-token  "), "bare-token")

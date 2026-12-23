@@ -15,6 +15,7 @@ from app.config import (
 )
 from app.gender_rules import text_gender
 from app.images import ASOS_IMAGE_HOST, normalize_image_url
+from app.sources import is_unavailable
 
 DISLIKE_LOOKALIKE_COS = 0.90
 LIKE_LOOKALIKE_COS = 0.95
@@ -353,7 +354,7 @@ def score_item(item: dict[str, Any], profile: dict[str, Any]) -> float:
 
 
 def item_price_ceiling(brief: dict[str, Any], profile: dict[str, Any]) -> float:
-    return float(profile.get("price_ceiling_gbp") or brief.get("budget_gbp") or 0) * 0.6
+    return float(brief.get("budget_gbp") or profile.get("price_ceiling_gbp") or 0) * 0.6
 
 
 def eligible(
@@ -366,11 +367,11 @@ def eligible(
     if exclude_ids is not None and item["id"] in exclude_ids:
         return False
     availability = str(item.get("availability") or "").lower()
-    if any(
+    if is_unavailable(availability) or any(
         marker in availability
         for marker in (
             "outofstock", "out of stock", "out-of-stock", "soldout", "sold out",
-            "sold_out", "unavailable", "closed",
+            "sold_out", "unavailable", "closed", "reserved", "discontinued",
         )
     ):
         return False
@@ -511,8 +512,8 @@ def rank_items(
 
     If `taste_scores` is given, it is filled with each ranked item's taste score, so later
     stages can reuse it instead of rescoring. That is the plain `score_item(item, profile)`
-    value, plus `live_weight` times the item's mean tag lift when `live_lifts` (from
-    `app.live_taste.tag_lifts`) is given.
+    value, plus the preferred brand boost and `live_weight` times the item's mean tag lift
+    when `live_lifts` (from `app.live_taste.tag_lifts`) is given.
     """
     weights = _profile_weights(profile)
     core_weights = _profile_weights(core_profile) if core_profile else None
@@ -526,14 +527,12 @@ def rank_items(
         score = _score_item(item, profile, tags, item_tokens, weights)
         if live_lifts and live_weight:
             score += live_weight * mean_tag_lift(item_tokens[0], live_lifts)
+        boost = preferred_brand_boost(item, brief, swipe_count=swipe_count) if preferred_keys else 0
         if taste_scores is not None:
-            taste_scores[item["id"]] = score
+            taste_scores[item["id"]] = score + boost
         if core_profile and core_weights:
             score += 0.3 * _score_item(item, core_profile, tags, item_tokens, core_weights)
-        if preferred_keys:
-            score += preferred_brand_boost(
-                item, brief, swipe_count=swipe_count
-            )
+        score += boost
         ranked.append((score, item))
     ranked.sort(
         key=lambda entry: (

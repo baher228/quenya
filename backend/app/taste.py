@@ -178,7 +178,7 @@ def normalize_profile(profile: TasteProfile, brief: dict[str, Any]) -> dict[str,
         data[field] = dict(
             sorted(weights.items(), key=lambda entry: entry[1], reverse=True)[:15]
         )
-    if data["price_ceiling_gbp"] <= 0:
+    if brief.get("budget_gbp"):
         data["price_ceiling_gbp"] = float(brief["budget_gbp"])
     if brief["condition"] != "both":
         data["condition_preference"] = brief["condition"]

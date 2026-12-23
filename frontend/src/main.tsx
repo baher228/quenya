@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import AdminApp from "./Admin";
 import OpenInvitePage from "./OpenInvite";
 import "./styles.css";
+import "./admin.css";
 
 const path = window.location.pathname.replace(/\/+$/, "");
 const invite = new URLSearchParams(window.location.search).get("invite");

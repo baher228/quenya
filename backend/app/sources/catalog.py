@@ -323,7 +323,7 @@ def _record(
         "title": title,
         "brand": str(brand or _HOUSE_BRANDS.get(domain) or title.split()[0]),
         "price_gbp": price,
-        "size": None,
+        "size": str(item["size"]) if isinstance(item.get("size"), (str, int)) else None,
         "description": None,
         "image_url": image,
         "gender_hint": gender,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type AdminUser, type AdminWaitlistEntry, type User } from "./api";
+import TestOrders from "./AdminOrders";
 
 type Filter = "pending" | "approved" | "rejected" | "all";
 type Action = "approve" | "reject" | "rotate" | "revoke";
@@ -21,6 +22,12 @@ function emailInvite(email: string, inviteUrl: string) {
 }
 
 export default function AdminApp() {
+  const [showOrders, setShowOrders] = useState(() => window.location.hash === "#orders");
+  useEffect(() => {
+    const syncView = () => setShowOrders(window.location.hash === "#orders");
+    window.addEventListener("hashchange", syncView);
+    return () => window.removeEventListener("hashchange", syncView);
+  }, []);
   const [user, setUser] = useState<AdminIdentity | null>(null);
   const [authResolved, setAuthResolved] = useState(false);
   const [loginName, setLoginName] = useState("");
@@ -279,7 +286,7 @@ export default function AdminApp() {
         <section className="admin-sign-in-card">
           <p className="eyebrow">Quenya · Admin</p>
           <h1 className="h1">Admin sign in</h1>
-          <p className="admin-sign-in-copy">Sign in to manage tester access.</p>
+          <p className="admin-sign-in-copy">Manage tester access and simulated orders.</p>
           <form className="admin-form" onSubmit={event => void signIn(event)}>
             <label className="field">
               <span className="lbl">Name</span>
@@ -320,8 +327,7 @@ export default function AdminApp() {
         <main className="body admin-body">
           <header className="admin-header">
             <div>
-              <p className="eyebrow">Quenya · Admin</p>
-              <h1 className="h1">Tester access</h1>
+              <h1 className="h1">Quenya <span>Admin</span></h1>
             </div>
             <div className="admin-header-actions">
               <button
@@ -337,7 +343,7 @@ export default function AdminApp() {
               <button className="btn ghost sm" onClick={() => void signOut()} disabled={signOutPending}>
                 {signOutPending ? "Signing out…" : "Sign out"}
               </button>
-              <a className="btn ghost sm" href="/">Back to app</a>
+              <a className="btn ghost sm" href="/">View site</a>
             </div>
           </header>
 
@@ -386,6 +392,11 @@ export default function AdminApp() {
             </section>
           )}
 
+          <div className="admin-views" role="group" aria-label="Admin view">
+            <button aria-pressed={!showOrders} onClick={() => { window.location.hash = "access"; }}>Tester access</button>
+            <button aria-pressed={showOrders} onClick={() => { window.location.hash = "orders"; }}>Test orders</button>
+          </div>
+          {showOrders ? <TestOrders onUnauthorized={() => setUser(null)} /> : <>
           <section className="admin-section">
             <div className="admin-section-head">
               <div>
@@ -508,6 +519,7 @@ export default function AdminApp() {
               );
             })}
           </section>
+          </>}
         </main>
       </div>
     </div>

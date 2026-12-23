@@ -339,6 +339,12 @@ def _catalogue_filters(connection) -> None:
     )
 
 
+def _test_orders(connection) -> None:
+    for statement in db.ORDER_SCHEMA.split(";"):
+        if statement.strip():
+            connection.execute(statement)
+
+
 MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0001_baseline", _baseline),
     ("0002_jobs", _jobs),
@@ -347,6 +353,7 @@ MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0005_cost_indexes", _cost_indexes),
     ("0006_preferred_brands", _preferred_brands),
     ("0007_catalogue_filters", _catalogue_filters),
+    ("0008_test_orders", _test_orders),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 
