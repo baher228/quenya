@@ -53,11 +53,19 @@ def _list(rows, staff=False):
 @router.get("/api/featured-outfits")
 def featured(response: Response):
     response.headers["Cache-Control"] = "no-store"
-    with db.db_connection() as conn:
-        rows = conn.execute(
-            _QUERY + " AND f.caption IS NOT NULL ORDER BY f.published_at DESC, o.id LIMIT 24"
-        ).fetchall()
-    return {"looks": _list(rows)}
+    looks = []
+    offset = 0
+    while len(looks) < 24:
+        with db.db_connection() as conn:
+            rows = conn.execute(
+                _QUERY + " AND f.caption IS NOT NULL ORDER BY f.published_at DESC, o.id LIMIT 24 OFFSET ?",
+                (offset,),
+            ).fetchall()
+        looks.extend(_list(rows))
+        if len(rows) < 24:
+            break
+        offset += len(rows)
+    return {"looks": looks[:24]}
 
 
 @router.get("/api/admin/liked-outfits")
