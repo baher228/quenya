@@ -1276,7 +1276,7 @@ def catalogue_brands(*, query: str | None = None, limit: int = 40) -> list[str]:
         if os.getenv("QUENYA_DATABASE_URL")
         else "ORDER BY brand COLLATE NOCASE ASC"
     )
-    sql = f"SELECT DISTINCT brand FROM items WHERE {where} {order} LIMIT ?"
+    sql = f"SELECT brand FROM (SELECT DISTINCT brand FROM items WHERE {where}) brands {order} LIMIT ?"
     with db_connection() as connection:
         rows = connection.execute(sql, params).fetchall()
     brands: list[str] = []
