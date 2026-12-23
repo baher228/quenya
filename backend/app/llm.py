@@ -531,10 +531,15 @@ def _cursor_once(
                         stdout, stderr = "", ""
                     raise
             finally:
-                # Only signal a group we still own; the pid may be recycled
-                # once the child has been reaped.
                 if proc.returncode is None:
                     _kill_cursor_process_group(proc.pid)
+                else:
+                    # communicate() reaps the leader, but detached streams
+                    # let its workers outlive it. Skip a reused leader PID.
+                    try:
+                        os.getpgid(proc.pid)
+                    except ProcessLookupError:
+                        _kill_cursor_process_group(proc.pid)
             completed = subprocess.CompletedProcess(
                 argv, proc.returncode, stdout, stderr
             )
