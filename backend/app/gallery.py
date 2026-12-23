@@ -58,7 +58,8 @@ def featured(response: Response):
     while len(looks) < 24:
         with db.db_connection() as conn:
             rows = conn.execute(
-                _QUERY + " AND f.caption IS NOT NULL ORDER BY f.published_at DESC, o.id LIMIT 24 OFFSET ?",
+                _QUERY + " AND f.caption IS NOT NULL "
+                "ORDER BY f.published_at DESC, o.id LIMIT 24 OFFSET ?",
                 (offset,),
             ).fetchall()
         looks.extend(_list(rows))
