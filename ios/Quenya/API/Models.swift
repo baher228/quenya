@@ -551,9 +551,8 @@ extension Checkout {
     /// Reuse the same request ID even if a dropped response is followed by a relaunch.
     static func attemptId(userId: String, boardId: String, outfitId: String, lines: [ApprovedPiece],
                           defaults: UserDefaults = .standard) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let snapshot = (try? encoder.encode(lines.sorted { $0.itemId < $1.itemId })) ?? Data()
+        // A lost response may be followed by a different quote for the same selection.
+        let snapshot = (try? JSONEncoder().encode(lines.map(\.itemId).sorted())) ?? Data()
         let scope = [userId, boardId, outfitId, snapshot.base64EncodedString()].joined(separator: "\n")
         let key = "test-order." + Data(SHA256.hash(data: Data(scope.utf8))).base64EncodedString()
         if let existing = defaults.string(forKey: key) { return existing }
