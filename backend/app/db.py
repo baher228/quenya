@@ -287,9 +287,8 @@ class _PostgresConnection:
         rows = list(seq_of_params)
         if not rows:
             return None
-        return self._connection.executemany(
-            self._translate(sql, rows[0]), rows
-        )
+        with self._connection.cursor() as cursor:
+            cursor.executemany(self._translate(sql, rows[0]), rows)
 
     def commit(self):
         self._connection.commit()
