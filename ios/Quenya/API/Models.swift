@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct Brief: Codable, Equatable {
     var text: String
@@ -8,6 +9,7 @@ struct Brief: Codable, Equatable {
     var gender: String
     var condition: String
     var niche: Double
+    var preferredBrands: [String]
     var budgetGbp: Double
     var sizes: Sizes
 
@@ -24,7 +26,7 @@ struct Brief: Codable, Equatable {
     )
 
     enum CodingKeys: String, CodingKey {
-        case text, lookingFor, pieces, includeShoes, gender, condition, niche, budgetGbp, sizes
+        case text, lookingFor, pieces, includeShoes, gender, condition, niche, budgetGbp, sizes, preferredBrands
     }
 
     init(
@@ -35,6 +37,7 @@ struct Brief: Codable, Equatable {
         gender: String = "menswear",
         condition: String = "both",
         niche: Double = 0.7,
+        preferredBrands: [String] = [],
         budgetGbp: Double = 300,
         sizes: Sizes = Brief.defaultSizes
     ) {
@@ -45,6 +48,7 @@ struct Brief: Codable, Equatable {
         self.gender = gender
         self.condition = condition
         self.niche = niche
+        self.preferredBrands = preferredBrands
         self.budgetGbp = budgetGbp
         self.sizes = sizes
     }
@@ -61,6 +65,7 @@ struct Brief: Codable, Equatable {
         gender = try container.decodeIfPresent(String.self, forKey: .gender) ?? Brief.default.gender
         condition = try container.decodeIfPresent(String.self, forKey: .condition) ?? Brief.default.condition
         niche = try container.decodeIfPresent(Double.self, forKey: .niche) ?? Brief.default.niche
+        preferredBrands = try container.decodeIfPresent([String].self, forKey: .preferredBrands) ?? []
         budgetGbp = try container.decodeIfPresent(Double.self, forKey: .budgetGbp) ?? Brief.default.budgetGbp
         sizes = try container.decodeIfPresent(Sizes.self, forKey: .sizes) ?? Brief.default.sizes
     }
@@ -74,6 +79,7 @@ struct Brief: Codable, Equatable {
         result.gender = gender
         result.condition = condition
         result.niche = niche
+        result.preferredBrands = preferredBrands
         result.budgetGbp = budgetGbp
         result.sizes = sizes.merged(over: base.sizes)
         return result
@@ -171,6 +177,12 @@ struct Item: Codable, Identifiable, Equatable {
     var brand: String?
     var priceGbp: Double
     var size: String?
+    var sizeConfirmed: Bool?
+    var sizeWarning: String? {
+        guard sizeConfirmed != true else { return nil }
+        if let size, !size.isEmpty { return "Size \(size) unconfirmed" }
+        return "Size unconfirmed"
+    }
     var source: String
     var sourceUrl: String
     var condition: String?
@@ -182,7 +194,7 @@ struct Item: Codable, Identifiable, Equatable {
     var origin: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, brand, priceGbp, size, source, sourceUrl
+        case id, title, brand, priceGbp, size, sizeConfirmed, source, sourceUrl
         case condition, image, imageUrl, imagePreview, tags, fetchedAt, origin
     }
 
@@ -218,6 +230,7 @@ struct Item: Codable, Identifiable, Equatable {
         brand = try c.decodeIfPresent(String.self, forKey: .brand)
         priceGbp = try c.decodeIfPresent(Double.self, forKey: .priceGbp) ?? 0
         size = try c.decodeIfPresent(String.self, forKey: .size)
+        sizeConfirmed = try c.decodeIfPresent(Bool.self, forKey: .sizeConfirmed)
         source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
         sourceUrl = try c.decodeIfPresent(String.self, forKey: .sourceUrl) ?? ""
         condition = try c.decodeIfPresent(String.self, forKey: .condition)
@@ -446,11 +459,18 @@ struct Checkout: Codable {
 }
 
 struct CheckoutLine: Codable, Identifiable {
+    var itemId: String?
+    var size: String?
+    var sizeConfirmed: Bool?
+    var confirmation: ApprovedPiece? {
+        guard let itemId, sizeConfirmed == true, let size, !size.isEmpty else { return nil }
+        return ApprovedPiece(itemId: itemId, pricePence: Int((priceGbp * 100).rounded()), size: size)
+    }
     var title: String
     var source: String
     var sourceUrl: String
     var priceGbp: Double
-    var id: String { sourceUrl }
+    var id: String { itemId ?? sourceUrl }
 }
 
 struct TaskStats: Codable, Identifiable {
@@ -475,4 +495,69 @@ struct TasteReply: Codable {
     var profile: TasteProfile
     var changes: [String]?
     var requestId: String?
+}
+
+struct ApprovedPiece: Codable, Equatable {
+    let itemId: String
+    let pricePence: Int
+    let size: String
+}
+
+struct TestOrder: Decodable, Identifiable {
+    struct Line: Decodable, Identifiable {
+        struct Replacement: Decodable {
+            let title: String
+            let size: String
+            let pricePence: Int
+        }
+        var id: String { itemId }
+        let itemId: String
+        let title: String
+        let size: String
+        let source: String
+        let status: String
+        let pricePence: Int
+        let parcel: String?
+        let replacement: Replacement?
+    }
+    struct Event: Decodable {
+        let at: String
+        let message: String
+    }
+    let id: String
+    let version: Int
+    let createdAt: String
+    let simulated: Bool
+    let totalPence: Int
+    let lines: [Line]
+    let history: [Event]
+
+    func totalIfAccepted(_ line: Line) -> Int? {
+        guard line.status == "offered", let offer = line.replacement else { return nil }
+        return totalPence - line.pricePence + offer.pricePence
+    }
+}
+
+extension Checkout {
+    func approvedLines(for outfit: Outfit) -> [ApprovedPiece]? {
+        let approved = lines.compactMap(\.confirmation)
+        guard simulated, !approved.isEmpty,
+              approved.count == lines.count, approved.count == outfit.pieces.count,
+              Set(approved.map(\.itemId)) == Set(outfit.pieces.map(\.id)),
+              approved.reduce(0, { $0 + $1.pricePence }) == Int((totalGbp * 100).rounded()) else { return nil }
+        return approved
+    }
+
+    /// Reuse the same request ID even if a dropped response is followed by a relaunch.
+    static func attemptId(userId: String, boardId: String, outfitId: String, lines: [ApprovedPiece],
+                          defaults: UserDefaults = .standard) -> String {
+        // A lost response may be followed by a different quote for the same selection.
+        let snapshot = (try? JSONEncoder().encode(lines.map(\.itemId).sorted())) ?? Data()
+        let scope = [userId, boardId, outfitId, snapshot.base64EncodedString()].joined(separator: "\n")
+        let key = "test-order." + Data(SHA256.hash(data: Data(scope.utf8))).base64EncodedString()
+        if let existing = defaults.string(forKey: key) { return existing }
+        let id = UUID().uuidString
+        defaults.set(id, forKey: key)
+        return id
+    }
 }

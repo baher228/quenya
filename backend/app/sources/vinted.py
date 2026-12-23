@@ -114,6 +114,13 @@ def _throttle_vinted_request() -> None:
 
 
 def normalize_item(item: Any, query: str, gender: str) -> dict[str, Any] | None:
+    from app.sources import SOLD, stock_key
+
+    if stock_key(_get(item, "status")) in SOLD or any(
+        _get(item, flag) is True
+        for flag in ("is_reserved", "is_sold", "is_closed", "is_unavailable")
+    ):
+        return None
     url = _canonical_url(item)
     title = _get(item, "title")
     image_url = _first_photo(item)

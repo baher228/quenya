@@ -45,7 +45,7 @@ struct FindView: View {
                         Task { await search(live: false) }
                     }
                 }
-                Text("Ranked by your taste. Search Vinted live to fetch fresh listings, which get tagged as they arrive.")
+                Text("Search by brand, cut or fabric. We’ll put pieces that suit this style first.")
                     .font(.system(size: 13)).foregroundStyle(QuenyaTheme.muted)
                 if items == nil && mode == nil {
                     FlowLayout(spacing: 7) {
@@ -58,7 +58,7 @@ struct FindView: View {
                     }
                 }
                 if let mode {
-                    LoadingLabel(title: mode == "live" ? "Fetching and tagging live listings" : "Searching")
+                    LoadingLabel(title: mode == "live" ? "Checking Vinted" : "Searching")
                     VStack(spacing: 10) {
                         ForEach(0..<4, id: \.self) { _ in FindSkeletonRow() }
                     }
@@ -67,7 +67,7 @@ struct FindView: View {
                 }
                 if let error { ErrorPanel(message: error) { Task { await search(live: lastSearchLive) } } }
                 if let items, items.isEmpty {
-                    Text("Nothing in the pool matches. Try searching Vinted live.")
+                    Text("No matches yet. Try another search or check Vinted.")
                         .font(.system(size: 14)).foregroundStyle(QuenyaTheme.muted)
                 }
                 if let items, !items.isEmpty {
@@ -79,6 +79,7 @@ struct FindView: View {
                                         .frame(height: 145)
                                         .clipShape(RoundedRectangle(cornerRadius: 13))
                                     Text(gbp(item.priceGbp)).font(.system(size: 12, weight: .semibold))
+                                    if let warning = item.sizeWarning { Text(warning).font(.caption).foregroundStyle(QuenyaTheme.rust) }
                                     Text(item.title).font(.system(size: 12)).lineLimit(2).foregroundStyle(QuenyaTheme.ink)
                                     Text(item.source == "vinted" ? "Vinted" : item.source == "retail" ? "Retail" : item.source)
                                         .font(.system(size: 10)).foregroundStyle(QuenyaTheme.muted)
@@ -102,7 +103,7 @@ struct FindView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     FieldLabel(text: "Inspiration photo")
-                    Text("Upload a look you like. The photo reader picks out garments, palette and era, then your taste updates.")
+                    Text("Add a look you like to help shape this style.")
                         .font(.system(size: 13)).foregroundStyle(QuenyaTheme.muted)
                     if let uploadError {
                         ErrorPanel(message: uploadError) {

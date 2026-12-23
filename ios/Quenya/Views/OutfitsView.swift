@@ -6,24 +6,29 @@ struct OutfitsView: View {
     @State private var safari: SafariTarget?
     @State private var checkoutSelection: CheckoutSelection?
     @State private var tapCount = 0
-
-
+    @State private var showingOrders = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if state.outfits.isEmpty {
+                HStack {
                     Text("Outfits").font(.custom("Baskerville", size: 38))
+                    Spacer()
+                    Button("Test orders") { showingOrders = true }
+                        .font(.custom("Baskerville", size: 18))
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                 }
                 if state.outfitLoading {
-                    LoadingLabel(title: "Styling outfits from your pool", dark: true)
+                    LoadingLabel(title: "Putting your looks together", dark: true)
                     SlowHint()
                     if state.outfits.isEmpty {
                         OutfitSkeletonCard()
                         OutfitSkeletonCard()
                     }
                     PillButton(
-                        title: state.outfits.isEmpty ? "Build outfits" : "New set from taste v\(state.currentVersion.map(String.init) ?? "–")",
+                        title: state.outfits.isEmpty ? "Build outfits" : "Build another set",
                         primary: state.outfits.isEmpty,
                         dark: true,
                         busy: state.busy.isBusy("outfits.build"),
@@ -51,7 +56,7 @@ struct OutfitsView: View {
                 }
 
                 if !state.outfits.isEmpty && !state.outfitLoading {
-                    PillButton(title: "New set from taste v\(state.currentVersion.map(String.init) ?? "–")", dark: true, busy: state.busy.isBusy("outfits.build")) {
+                    PillButton(title: "Build another set", dark: true, busy: state.busy.isBusy("outfits.build")) {
                         Task { await state.buildOutfits() }
                     }
                     .frame(maxWidth: .infinity)
@@ -64,6 +69,12 @@ struct OutfitsView: View {
             .padding(.bottom, 24)
         }
         .background(QuenyaTheme.webPhone)
+        .task(id: state.activeBoard?.id) { await state.refreshSavedOutfits() }
+        .refreshable { await state.refreshSavedOutfits() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, state.selectedTab == .outfits { Task { await state.refreshSavedOutfits() } }
+        }
+        .sheet(isPresented: $showingOrders) { OrderHistoryView() }
         .sheet(item: $selectedItem) { ItemDetailSheet(item: $0) }
         .sheet(item: $checkoutSelection) { selection in
             CheckoutSheetView(outfit: selection.outfit, boardId: selection.boardId)
@@ -82,7 +93,7 @@ struct OutfitsView: View {
                     ForEach(state.boards) { board in
                         Button(board.label) { Task { _ = await state.activateFromStrip(board) } }
                     }
-                    Button("New style") { state.startNewStyle() }
+                    if state.canCreateStyle { Button("New style") { state.startNewStyle() } }
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 44, height: 44)
                 }
@@ -98,6 +109,19 @@ struct OutfitsView: View {
                 Spacer()
                 pieceMenu("Lock", outfit: outfit, locked: keep)
                 pieceMenu("Swap", outfit: outfit, locked: keep)
+            }
+            if let warning = state.stockWarnings[outfit.id] {
+                ErrorPanel(message: warning, retry: { Task { await state.refreshSavedOutfits() } })
+                ForEach(outfit.pieces.filter { keep.contains($0.id) }) { item in
+                    Button("Unlock and replace \(item.title)") {
+                        guard let boardId = state.activeBoard?.id else { return }
+                        Task {
+                            if await state.swapOutfit(outfit, item: item, styleId: boardId) {
+                                await state.refreshSavedOutfits()
+                            }
+                        }
+                    }.frame(minHeight: 44)
+                }
             }
             if outfitActionBusy(outfit) { ProgressView() }
             if let message = state.busy.error(rebuildKey(outfit)) {
@@ -167,19 +191,20 @@ struct OutfitsView: View {
                 guard let boardId = state.activeBoard?.id else { return }
                 checkoutSelection = CheckoutSelection(outfit: outfit, boardId: boardId)
             } label: {
-                Text("Buy the bundle · \(gbp(outfit.totalGbp))")
+                Text("Review test order · \(gbp(outfit.totalGbp))")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(QuenyaTheme.webText)
-                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .frame(maxWidth: .infinity, minHeight: 48)
                     .background(QuenyaTheme.webSurface2, in: Capsule())
                     .overlay(Capsule().stroke(QuenyaTheme.webLine, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .disabled(outfitActionBusy(outfit) || state.stockWarnings[outfit.id] != nil)
             ShareLink(item: shareText(outfit)) {
                 Label("Share outfit", systemImage: "square.and.arrow.up")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(QuenyaTheme.webText)
-                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .overlay(Capsule().stroke(QuenyaTheme.webLine, lineWidth: 1))
             }
             if outfit.verdict == "reject", let reason = outfit.reason {
@@ -208,7 +233,7 @@ struct OutfitsView: View {
             }
         } label: {
             Text(title).font(.custom("Baskerville", size: 18))
-                .padding(.horizontal, 15).frame(minHeight: 42)
+                .padding(.horizontal, 15).frame(minHeight: 44)
                 .overlay(Capsule().stroke(QuenyaTheme.webLine2))
         }
         .disabled(outfitActionBusy(outfit))
@@ -237,7 +262,7 @@ struct OutfitsView: View {
                         .tint(primary ? QuenyaTheme.webPhone : QuenyaTheme.webText)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 34)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.horizontal, 6)
             .background(primary ? QuenyaTheme.webText : QuenyaTheme.webSurface2, in: Capsule())
             .overlay(Capsule().stroke(primary ? Color.clear : QuenyaTheme.webLine, lineWidth: 1))
@@ -255,7 +280,7 @@ struct OutfitsView: View {
             .foregroundStyle(color)
             .lineLimit(1)
             .minimumScaleFactor(0.65)
-            .frame(maxWidth: .infinity, minHeight: 34)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.horizontal, 6)
             .overlay(Capsule().stroke(outlined ? QuenyaTheme.webText : QuenyaTheme.webLine, lineWidth: 1))
     }
@@ -294,179 +319,232 @@ struct OutfitsView: View {
     }
 }
 
+
+private struct CheckoutSelection: Identifiable {
+    let outfit: Outfit
+    let boardId: String
+    var id: String { outfit.id }
+}
+
 private struct CheckoutSheetView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     let outfit: Outfit
     let boardId: String
-    @State private var result: Checkout?
-    @State private var error: String?
-    @State private var loading = false
-    @State private var safari: SafariTarget?
+    @State private var preview: Checkout?
+    @State private var order: TestOrder?
+    @State private var issue: String?
+    @State private var busy = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(outfit.title)
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(QuenyaTheme.webText)
-                    if let result {
-                        Text("Demo checkout · no payment taken · \(result.orderRef)")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(QuenyaTheme.sage)
-                        Text("For real orders we'd buy each piece from its shop and ship the bundle to you. For now, here's every listing.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(QuenyaTheme.webMuted)
-                        ForEach(result.lines) { line in
-                            CheckoutLineRow(
-                                line: line,
-                                imagePath: outfit.pieces.first { $0.sourceUrl == line.sourceUrl }?.imagePath,
-                                imagePreview: outfit.pieces.first { $0.sourceUrl == line.sourceUrl }?.imagePreview,
-                                open: {
-                                    if let url = URL(string: line.sourceUrl) {
-                                        safari = SafariTarget(url: url)
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(order == nil ? outfit.title : "Test order confirmed")
+                        .font(.custom("Baskerville", size: 34))
+                    Text("Simulation only. No payment, purchases or deliveries.")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(QuenyaTheme.rust)
+                    if let order {
+                        OrderCard(order: order) { self.order = $0 }
+                    } else {
+                        if let preview {
+                            ForEach(preview.lines) { line in
+                                HStack(spacing: 12) {
+                                    if let piece = outfit.pieces.first(where: { $0.id == line.itemId }) {
+                                        RemoteImage(path: piece.imagePath, preview: piece.imagePreview)
+                                            .frame(width: 60, height: 78).clipShape(RoundedRectangle(cornerRadius: 8))
                                     }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(line.title).font(.custom("Baskerville", size: 20))
+                                        Text(line.source).font(.caption).foregroundStyle(QuenyaTheme.muted)
+                                        if let approved = line.confirmation {
+                                            Text("Size \(approved.size)").font(.footnote)
+                                        } else {
+                                            Text("Size \(line.size ?? "") unconfirmed").font(.footnote).foregroundStyle(QuenyaTheme.rust)
+                                        }
+                                    }
+                                    Spacer()
+                                    Text(gbp(line.priceGbp)).monospacedDigit()
                                 }
-                            )
-                            if line.id != result.lines.last?.id {
-                                Rectangle().fill(QuenyaTheme.webLine).frame(height: 1)
+                                Divider()
+                            }
+                            Text("Sample delivery · London, UK").font(.headline)
+                            Text("Each shop sends its pieces directly. They may arrive in separate parcels.")
+                                .font(.footnote).foregroundStyle(QuenyaTheme.muted)
+                            LabeledContent("Delivery", value: "£0")
+                            LabeledContent("Service fee", value: "£0")
+                            LabeledContent("Total", value: gbp(preview.totalGbp)).font(.title3)
+                            if let lines = preview.approvedLines(for: outfit) {
+                                if preview.totalGbp != outfit.totalGbp {
+                                    Text("The price has changed since you saved this look. Check the new total before confirming.")
+                                }
+                                PillButton(title: "Confirm test order", primary: true, busy: busy) {
+                                    Task { await confirm(lines) }
+                                }
+                            } else {
+                                Text("Every piece needs a confirmed size and price. Recheck the look or swap the affected piece.")
+                                Button("Check again") { Task { await load() } }.disabled(busy)
+                            }
+                        } else if issue == nil {
+                            LoadingLabel(title: "Checking sizes and prices")
+                        }
+                        if let issue { ErrorPanel(message: issue, retry: { Task { await load() } }) }
+                    }
+                }
+                .padding(20).quenyaPage()
+            }
+            .background(QuenyaTheme.cream)
+            .navigationTitle("Test checkout").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() }.disabled(busy) }
+            .interactiveDismissDisabled(busy)
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        guard !busy, order == nil else { return }
+        preview = nil
+        issue = nil
+        busy = true
+        defer { busy = false }
+        do {
+            preview = try await state.api.checkout(outfitId: outfit.id, boardId: boardId)
+        } catch { if !Task.isCancelled { issue = error.localizedDescription } }
+    }
+
+    private func confirm(_ lines: [ApprovedPiece]) async {
+        guard !busy, let user = state.user, order == nil else { return }
+        busy = true
+        issue = nil
+        defer { busy = false }
+        let attempt = Checkout.attemptId(userId: user.id, boardId: boardId, outfitId: outfit.id, lines: lines)
+        do {
+            order = try await state.api.confirmTestOrder(outfitId: outfit.id, boardId: boardId,
+                                                        confirmationId: attempt, lines: lines)
+        } catch {
+            if (error as? APIError)?.status == 409 { preview = nil }
+            issue = error.localizedDescription
+        }
+    }
+}
+
+private struct OrderHistoryView: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var orders: [TestOrder] = []
+    @State private var issue: String?
+    @State private var loading = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    Text("Simulated orders only. No money or goods change hands.").font(.footnote)
+                    if let issue { ErrorPanel(message: issue, retry: { Task { await load() } }) }
+                    if loading { LoadingLabel(title: "Checking your orders") }
+                    else if issue == nil && orders.isEmpty {
+                        Text("No test orders yet").font(.custom("Baskerville", size: 28))
+                        Text("Open an outfit to review and confirm a test order.")
+                    }
+                    ForEach(orders) { order in
+                        OrderCard(order: order) { updated in
+                            if let index = orders.firstIndex(where: { $0.id == updated.id }) {
+                                orders[index] = updated
                             }
                         }
-                        HStack {
-                            Text("Total")
-                            Spacer()
-                            Text(gbp(result.totalGbp)).fontWeight(.semibold)
-                        }
-                        .font(.system(size: 14))
-                        .foregroundStyle(QuenyaTheme.webText)
-                    } else if let error {
-                        ErrorPanel(message: error) { Task { await loadCheckout() } }
-                    } else {
-                        LoadingLabel(title: "Preparing your bundle", dark: true)
-                        SlowHint()
-                        ForEach(outfit.pieces) { _ in CheckoutSkeletonRow() }
-                        Rectangle().fill(QuenyaTheme.webLine).frame(height: 1)
-                        HStack {
-                            SkeletonBlock(cornerRadius: 6).frame(width: 42, height: 13)
-                            Spacer()
-                            SkeletonBlock(cornerRadius: 6).frame(width: 72, height: 15)
-                        }
-                        .skeletonPulse()
-                        .accessibilityHidden(true)
+                        Divider()
                     }
-                }
-                .quenyaPage()
-                .padding(20)
+                }.padding(20).quenyaPage()
             }
-            .background(QuenyaTheme.webPhone)
+            .background(QuenyaTheme.cream)
+            .navigationTitle("Test orders").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .foregroundStyle(QuenyaTheme.webText)
+                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(loading)
                 }
             }
-            .toolbarBackground(QuenyaTheme.webPhone, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-        }
-        .quenyaSheet()
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .fullScreenCover(item: $safari) { target in SafariView(url: target.url) }
-        .task {
-            if result == nil { await loadCheckout() }
+            .task { await load() }
+            .refreshable { await load() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await load() } } }
         }
     }
 
-    private func loadCheckout() async {
+    private func load() async {
         guard !loading else { return }
         loading = true
-        error = nil
         defer { loading = false }
         do {
-            let response = try await state.api.checkout(outfitId: outfit.id, boardId: boardId)
-            guard !Task.isCancelled else { return }
-            result = response
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            self.error = error.localizedDescription
-        }
+            let latest = try await state.api.orders()
+            orders = latest.map { incoming in
+                orders.first { $0.id == incoming.id && $0.version > incoming.version } ?? incoming
+            }
+            issue = nil
+        } catch { if !Task.isCancelled { issue = error.localizedDescription } }
     }
 }
 
-private struct CheckoutSelection: Identifiable {
-    let outfit: Outfit
-    let boardId: String
+private struct OrderCard: View {
+    @Environment(AppState.self) private var state
+    let order: TestOrder
+    let update: (TestOrder) -> Void
+    @State private var busy = false
+    @State private var issue: String?
 
-    var id: String { outfit.id }
-}
-
-private struct CheckoutSkeletonRow: View {
     var body: some View {
-        HStack(spacing: 12) {
-            SkeletonBlock(cornerRadius: 8)
-                .frame(width: 48, height: 48)
-            GeometryReader { geometry in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        SkeletonBlock(cornerRadius: 5)
-                            .frame(width: geometry.size.width * 0.62, height: 12)
-                        SkeletonBlock(cornerRadius: 5)
-                            .frame(width: geometry.size.width * 0.27, height: 10)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Order \(order.id)").font(.headline).textSelection(.enabled)
+            Text(String(order.createdAt.prefix(10))).font(.caption).foregroundStyle(QuenyaTheme.muted)
+            ForEach(order.lines) { line in
+                Divider()
+                LabeledContent(line.title, value: gbp(Double(line.pricePence) / 100))
+                    .font(.custom("Baskerville", size: 19))
+                Text("\(line.source) · Size \(line.size) · \(pretty(line.status))").font(.subheadline)
+                if let parcel = line.parcel { Text("Parcel \(parcel)").font(.footnote) }
+                if line.status == "offered", let alternative = line.replacement {
+                    Text("Replacement offered").font(.headline)
+                    Text("\(alternative.title) · Size \(alternative.size) · \(gbp(Double(alternative.pricePence) / 100))")
+                    if let revised = order.totalIfAccepted(line) {
+                        LabeledContent("Total if accepted", value: gbp(Double(revised) / 100))
+                        decision("Accept replacement", "accept", line)
                     }
-                    Spacer(minLength: 0)
-                    SkeletonBlock(cornerRadius: 14)
-                        .frame(width: 70, height: 27)
+                }
+                if ["offered", "unavailable"].contains(line.status) {
+                    decision("Refund this piece", "refund", line)
+                } else if line.status == "delivered" {
+                    decision("Request a return", "return", line)
                 }
             }
-            .frame(height: 48)
+            if busy { ProgressView() }
+            if let issue { Text(issue).foregroundStyle(QuenyaTheme.rust) }
+            LabeledContent("Order total", value: gbp(Double(order.totalPence) / 100)).font(.headline)
+            DisclosureGroup("Order history") {
+                ForEach(Array(order.history.enumerated()), id: \.offset) { _, event in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(event.message)
+                        Text(String(event.at.prefix(16)).replacingOccurrences(of: "T", with: " "))
+                            .foregroundStyle(QuenyaTheme.muted)
+                    }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                }
+            }
         }
-        .skeletonPulse()
-        .accessibilityHidden(true)
     }
-}
 
-private struct CheckoutLineRow: View {
-    let line: CheckoutLine
-    let imagePath: String?
-    let imagePreview: String?
-    let open: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Group {
-                if let imagePath {
-                    RemoteImage(path: imagePath, preview: imagePreview)
-                } else {
-                    RoundedRectangle(cornerRadius: 8).fill(QuenyaTheme.webLine)
-                }
-            }
-            .frame(width: 48, height: 48)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(line.title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(QuenyaTheme.webText)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button(action: open) {
-                        Text("Shop · \(line.source) ↗")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(QuenyaTheme.webSoft)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(QuenyaTheme.webSurface2, in: Capsule())
+    private func decision(_ title: String, _ action: String, _ line: TestOrder.Line) -> some View {
+        PillButton(title: title, disabled: busy || !order.simulated) {
+            Task {
+                guard !busy else { return }
+                busy = true
+                issue = nil
+                defer { busy = false }
+                do {
+                    update(try await state.api.orderAction(order: order, lineId: line.id, action: action))
+                } catch {
+                    issue = error.localizedDescription
+                    if let latest = try? await state.api.orders().first(where: { $0.id == order.id }) {
+                        update(latest)
                     }
-                    .buttonStyle(.plain)
-                    Spacer(minLength: 0)
-                    Text(gbp(line.priceGbp))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(QuenyaTheme.webSoft)
-                        .fixedSize()
                 }
             }
         }
@@ -565,7 +643,11 @@ private struct OutfitLayout: View {
 
     var body: some View {
         let pieces = arranged
-        if pieces.count == 4 && !typeSize.isAccessibilitySize {
+        if pieces.count == 4, typeSize <= .xLarge,
+           pieces[0].tags?.slot == "outerwear",
+           ["knitwear", "top"].contains(pieces[1].tags?.slot ?? ""),
+           pieces[2].tags?.slot == "shoes", pieces[3].tags?.slot == "bottom",
+           pieces.allSatisfy({ $0.sizeWarning == nil }) {
             GeometryReader { geometry in
                 let w = geometry.size.width
                 let h = geometry.size.height
@@ -605,7 +687,7 @@ private struct OutfitLayout: View {
                             GarmentImage(item: item)
                                 .aspectRatio(0.88, contentMode: .fit)
                             caption(item)
-                        }
+                        }.accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)
                 }
@@ -632,6 +714,9 @@ private struct OutfitLayout: View {
             if locked.contains(item.id) { Image(systemName: "lock.fill").font(.caption) }
             Text(item.title).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             Text(gbp(item.priceGbp)).font(.custom("TimesNewRomanPSMT", size: 21))
+            if let warning = item.sizeWarning {
+                Text(warning).font(.caption).foregroundStyle(QuenyaTheme.rust)
+            }
         }
         .font(.custom("Baskerville", size: 17))
         .multilineTextAlignment(.leading)

@@ -29,6 +29,7 @@ struct ItemDetailSheet: View {
                     H3(text: item.title)
                     Text("\(gbp(item.priceGbp))\(item.size.map { " · size \($0)" } ?? "")")
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(QuenyaTheme.ink)
+                    if let warning = item.sizeWarning { Text(warning).font(.caption).foregroundStyle(QuenyaTheme.rust) }
                     Text(provenance).font(.system(size: 12)).foregroundStyle(QuenyaTheme.muted)
 
                     if let tags {

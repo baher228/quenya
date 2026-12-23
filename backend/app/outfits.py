@@ -354,6 +354,7 @@ def stylist_user_content(
     style_notes: list[str] | None = None,
     liked_ids: set[str] | None = None,
     sizes: dict[str, Any] | None = None,
+    preferred_ids: set[str] | None = None,
 ) -> str:
     liked_ids = liked_ids or set()
 
@@ -369,6 +370,7 @@ def stylist_user_content(
         f"{', '.join(tags_for(item).get('aesthetics', []))} | "
         f"niche {float(tags_for(item).get('niche', 0)):.1f} | "
         f"{tags_for(item).get('fit')} | {item['source']}"
+        + (" | preferred brand" if item["id"] in (preferred_ids or ()) else "")
         + size_part(item)
         + (" | liked" if item["id"] in liked_ids else "")
         for item in pool
@@ -378,6 +380,8 @@ def stylist_user_content(
         if not include_shoes
         else f"Request: build {count} outfits. Locked piece ids: {json.dumps(locked_ids)}."
     )
+    if preferred_ids:
+        request += " Prefer pieces marked preferred brand when compatible with fit and budget."
     profile_for_stylist = {
         key: value for key, value in profile.items() if key != "changes"
     }

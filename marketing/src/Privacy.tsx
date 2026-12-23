@@ -7,7 +7,7 @@ export function Privacy() {
         <p className="kicker">Privacy notice</p>
         <h1 className="display small">Your data with Quenya.</h1>
         <p className="lede">
-          This notice covers the tester waitlist and Quenya accounts (web and iPhone app). Last updated November 2026.
+          This notice covers the tester waitlist and Quenya accounts. Last updated December 2026.
         </p>
 
         <h2>Who we are</h2>
@@ -29,6 +29,8 @@ export function Privacy() {
         <ul>
           <li>Your invite name, role (tester or admin), and sign-in sessions.</li>
           <li>Style briefs, swipe history, taste profiles, outfits, uploads, and routing corrections.</li>
+          <li>Staff can review outfits testers like and feature the product combinations on our website. Your name, brief and feedback stay off the public page.</li>
+          <li>Test orders, sample delivery details and their status history, visible to staff during the private beta.</li>
           <li>Technical logs needed to run the service (for example request timing and AI task stats).</li>
         </ul>
         <p>
@@ -51,7 +53,7 @@ export function Privacy() {
         <h2>Who handles it</h2>
         <p>Your details are processed on our behalf by:</p>
         <ul>
-          <li>Vercel — hosting for the API and web apps</li>
+          <li>Vercel — hosting for the API, website and staff dashboard</li>
           <li>Supabase — database and image storage</li>
           <li>Cursor — AI model tasks that power briefs, taste, outfits and tagging</li>
           <li>Tavily — live retail page extraction and search</li>
@@ -71,7 +73,7 @@ export function Privacy() {
 
         <h2>Deleting your details, and your other rights</h2>
         <p>
-          In the Quenya app or web fitting room, open Taste and choose “Delete account” to erase your account data and
+          In the Quenya app, open Taste and choose “Delete account” to erase your account data and
           sign out. You can also reset boards without deleting the account.
         </p>
         <p>

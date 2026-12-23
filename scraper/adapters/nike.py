@@ -83,7 +83,7 @@ def scrape(shop: dict, session: ShopSession, probe: bool = False):
                 product_url,
                 gender,
                 final_url,
-                {"availability": "InStock", "price_source": "nike_listing_tile_gbp"},
+                {"availability": "Unknown", "price_source": "nike_listing_tile_gbp"},
             )
             if row:
                 page_rows.append(row)
@@ -125,7 +125,7 @@ def scrape(shop: dict, session: ShopSession, probe: bool = False):
                     gender,
                     final_url,
                     {
-                        "availability": availability.rsplit("/", 1)[-1] or "InStock",
+                        "availability": availability.rsplit("/", 1)[-1] or "Unknown",
                         "price_source": "nike_next_data_gbp",
                     },
                 )

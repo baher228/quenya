@@ -92,7 +92,8 @@ and a separate temporary style cache. It is excluded from device and Release bui
 Under Edit Scheme → Run → Arguments, change `-QuenyaScreen brief` to select
 a starting screen. Options are `brief`, `new`, `picker`, `swipe`, `item`,
 `outfits`, `reject`, `find`, `photo` and `taste`. For checkout, scroll to
-**Buy the bundle** in Outfits. Search for `jacket` to see local results.
+**Review test order** in Outfits. Check sizes and totals, then choose **Confirm test order**.
+Open **Test orders** for the saved order. See the [cross-client rehearsal](../docs/private-beta.md) for the staff workflow. Search for `jacket` to see local results.
 
 The server uses the marketing catalogue. Recommendations, updates, photo
 analysis, shopping links and account actions are simulated. Images link to

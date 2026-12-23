@@ -674,7 +674,7 @@ def test_checkout_is_explicitly_simulated(monkeypatch):
         } if profile_id == "profile-1" and kind == "user" else None,
     )
     monkeypatch.setattr(phase2_api.db, "get_outfit", lambda _outfit_id: outfit)
-    monkeypatch.setattr(phase2_api.db, "get_item", lambda item_id: items[item_id])
+    monkeypatch.setattr(phase2_api.db, "get_items_with_tags", lambda _ids: items)
     monkeypatch.setattr(phase2_api, "_owner_id", lambda: "owner-1")
 
     result = phase2_api.checkout(
