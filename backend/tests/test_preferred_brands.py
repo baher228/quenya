@@ -77,9 +77,15 @@ def test_rank_items_boosts_preferred_brands_without_filtering():
         "price_ceiling_gbp": 300,
         "condition_preference": "both",
     }
+    scores = {}
+    sold = dict(preferred, id="sold", availability="Sold")
+    expensive = dict(preferred, id="expensive", price_gbp=125)
+    brief["budget_gbp"] = 150  # The saved taste profile still allows £300.
     ranked = rank_items(
-        [other, preferred], brief, profile, swipe_count=0
+        [other, preferred, sold, expensive], brief, profile, swipe_count=0, taste_scores=scores
     )
+    assert set(scores) == {"pref", "other"}
+    assert scores["pref"] > scores["other"]
     assert [item["id"] for item in ranked] == ["pref", "other"]
 
 

@@ -4,6 +4,7 @@ import base64
 import getpass
 import hashlib
 import hmac
+import os
 import secrets
 import uuid
 from contextvars import ContextVar
@@ -369,12 +370,16 @@ def logout(
     return {"ok": True}
 
 
+def tester_style_limit():
+    return 2 if os.getenv("QUENYA_BETA_TWO_STYLES") == "1" else 1
+
+
 @router.get("/api/me")
 def me(user: CurrentUser) -> dict[str, Any]:
     count = db.profile_count("user", user["id"])
     return {
         **_public(user),
-        "max_styles": 1 if user["role"] == "tester" else None,
+        "max_styles": tester_style_limit() if user["role"] == "tester" else None,
         "style_count": count,
     }
 

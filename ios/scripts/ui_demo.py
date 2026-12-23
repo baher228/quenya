@@ -1,5 +1,6 @@
 """Loopback-only SwiftUI fixtures. Run with python3 scripts/ui_demo.py."""
 import json
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -14,7 +15,7 @@ for group in catalog.values():
         images[path] = marketing / "public" / path.lstrip("/")
         url = "http://127.0.0.1:8765" + path
         items.append(dict(id=path.split("/")[-1].split(".")[0], title=piece["title"],
-                          brand=piece["brand"], price_gbp=piece["price"], size="M",
+                          brand=piece["brand"], price_gbp=piece["price"], size="M", size_confirmed=True,
                           image=url, source=piece["shop"], source_url=url,
                           condition=piece["condition"],
                           tags=dict(category=piece["category"], one_line=piece["title"])))
@@ -22,17 +23,17 @@ for group in catalog.values():
 images["/demo-jacket.png"] = Path(__file__).with_name("demo-jacket.png")
 hero_url = "http://127.0.0.1:8765/demo-jacket.png"
 items.insert(0, dict(id="demo-jacket", title="Navy chore jacket", brand="Universal Works",
-                     price_gbp=68, size="M", condition="Very good", source="Secondhand",
+                     price_gbp=68, size="M", size_confirmed=True, condition="Very good", source="Secondhand",
                      source_url=hero_url, image=hero_url))
 look = []
 for key, title, slot in [
-    ("quiet-16", "Navy jacket", "outerwear"),
+    ("demo-jacket", "Navy chore jacket", "outerwear"),
     ("quiet-20", "Khaki knit", "knitwear"),
     ("techno-55", "Low trainers", "shoes"),
     ("quiet-8", "Cedar trousers", "bottom"),
 ]:
     product = next(i for i in items if i["id"] == key)
-    look.append(dict(product, title=title, tags=dict(product["tags"], slot=slot)))
+    look.append(dict(product, title=title, size={"bottom":"32", "shoes":"9"}.get(slot, "M"), tags=dict(product.get("tags", {}), slot=slot)))
 
 user = dict(id="local-editorial", name="Demo", role="tester", max_styles=8, style_count=2)
 boards = []
@@ -40,7 +41,7 @@ taste = dict(version=2, profile=dict(
     summary="Relaxed tailoring, washed denim and soft layers for London.",
     likes={"relaxed fit": 0.9, "cotton": 0.7}, avoids={"large logos": -0.8},
     rules=["Keep the silhouette loose."], palette=["cream", "tan", "olive", "brown", "black"],
-    price_ceiling_gbp=350, condition_preference="both", changes=["More texture."]))
+    price_ceiling_gbp=750, condition_preference="both", changes=["More texture."]))
 route = dict(id="photo", routed="new", label="Weekend", context="Casual",
              confidence=0.8, reason="Relaxed shapes and warm tones.")
 
@@ -58,14 +59,38 @@ def activate(board):
     return board
 
 
-activate(add_board("London", dict(text=catalog["quiet"]["brief"])))
+activate(add_board("London", dict(text=catalog["quiet"]["brief"], budget_gbp=750, preferred_brands=["Universal Works"])))
 add_board("Outdoors", dict(text=catalog["gorp"]["brief"]))
 outfits = {}
 jobs = {}
+orders = {}
+items[3]["size_confirmed"] = False
+
+
+def test_order(body):
+    key = body["confirmation_id"]
+    if key not in orders:
+        outfit = outfits[body["outfit_id"]]
+        now = datetime.now(timezone.utc).isoformat()
+        lines = [dict(item_id=item["id"], title=item["title"], size=item["size"],
+                      source=item["source"], status="pending",
+                      price_pence=round(item["price_gbp"] * 100))
+                 for item in outfit["pieces"]]
+        orders[key] = dict(id="DEMO-" + str(len(orders)+1), version=1, simulated=True,
+                           created_at=now, lines=lines, total_pence=sum(i["price_pence"] for i in lines),
+                           history=[dict(at=now, message="Test order confirmed.")])
+    return orders[key]
 
 
 def response(path, query, body):
     board = next(b for b in boards if b["active"])
+    if path == "/api/brands":
+        term = query.get("q", [""])[0].casefold()
+        return dict(brands=sorted({i["brand"] for i in items if term in i["brand"].casefold()})[:8])
+    if path == "/api/test-orders":
+        if body:
+            return test_order(body)
+        return dict(orders=list(reversed(orders.values())))
     if path == "/api/me":
         return user
     if path == "/api/boards":
@@ -84,6 +109,7 @@ def response(path, query, body):
         board["brief"] = body["brief"]
         return dict(board=board, brief=board["brief"], profile_id=board["id"], taste=taste, version=2)
     if path == "/api/taste":
+        taste["profile"]["price_ceiling_gbp"] = board["brief"].get("budget_gbp", 300)
         return dict(current=taste, history=[dict(taste, created_at="2026-01-01T12:00:00Z")],
                     counts=board["counts"])
     if path == "/api/taste/update":
@@ -93,7 +119,10 @@ def response(path, query, body):
     if path == "/api/model/stats":
         return []
     if path == "/api/deck":
-        return [i for i in items if i["id"] not in query.get("exclude_ids", [])][:20]
+        brands = board["brief"].get("preferred_brands", [])
+        budget = board["brief"].get("budget_gbp", 300)
+        eligible = [i for i in items if i["id"] not in query.get("exclude_ids", []) and i["price_gbp"] <= budget]
+        return sorted(eligible, key=lambda i: i["brand"] not in brands)[:20]
     if path == "/api/swipe":
         board["counts"]["swipes"] += 1
         return dict(swipes_since_update=board["counts"]["swipes"] % 10, update_due=False)
@@ -106,7 +135,11 @@ def response(path, query, body):
         job = str(len(jobs)+1)
         results = []
         for index, title in enumerate(["Sunday walk", "Soft layers", "Late lunch"][:body["count"]]):
-            pieces = look if index == 0 else items[index*4:index*4+4]
+            pieces = look.copy()
+            if index:
+                pieces[1] = dict(next(i for i in items if i["id"] == ["", "graphic-141", "techno-48"][index]), tags={"slot": "top"})
+            if sum(i["price_gbp"] for i in pieces) > board["brief"].get("budget_gbp", 300):
+                continue
             outfit = dict(id=job+"-"+str(index), title=title, mood="Relaxed",
                           why="Soft textures balance clean lines.", pieces=pieces,
                           total_gbp=sum(i["price_gbp"] for i in pieces))
@@ -118,8 +151,16 @@ def response(path, query, body):
         return dict(status="done", result=dict(outfits=jobs[path.split("/")[-1]]))
     if path.startswith("/api/outfits/"):
         outfit = outfits[path.split("/")[3]]
+        if path == "/api/outfits/" + outfit["id"]:
+            return outfit
         if path.endswith("/swap"):
-            replacement = next(i for i in items if i not in outfit["pieces"])
+            old = next(i for i in outfit["pieces"] if i["id"] == body["item_id"])
+            slot = old["tags"]["slot"]
+            candidates = {"outerwear": ["gorp-105", "quiet-16"], "knitwear": ["techno-61"],
+                          "top": ["graphic-141", "techno-48"], "bottom": [], "shoes": []}
+            remaining = board["brief"].get("budget_gbp", 300) - outfit["total_gbp"] + old["price_gbp"]
+            replacement = dict(next(i for i in items if i["id"] in candidates[slot] and i["id"] != old["id"]
+                                    and i["price_gbp"] <= remaining), tags={"slot": slot})
             outfit["pieces"] = [replacement if i["id"] == body["item_id"] else i
                                 for i in outfit["pieces"]]
             outfit["total_gbp"] = sum(i["price_gbp"] for i in outfit["pieces"])
@@ -128,7 +169,7 @@ def response(path, query, body):
         return dict(outfit=outfit)
     if path == "/api/checkout":
         outfit = outfits[body["outfit_id"]]
-        return dict(order_ref="DEMO", simulated=True, lines=outfit["pieces"], total_gbp=outfit["total_gbp"])
+        return dict(order_ref="DEMO", simulated=True, lines=[dict(i, item_id=i["id"]) for i in outfit["pieces"]], total_gbp=outfit["total_gbp"])
     if path == "/api/uploads":
         return dict(upload_id="demo", pending=True, route=route,
                     read=dict(one_line="Soft layers", aesthetics=["casual"], palette=["cream"]))

@@ -13,15 +13,15 @@ export const faq: { q: string; a: string }[] = [
   },
   {
     q: "Where do the clothes come from?",
-    a: "Quenya brings together new pieces from UK shops and second-hand listings from Vinted. Prices are shown in pounds.",
+    a: "Quenya brings together new pieces from UK shops and second-hand listings from Vinted. The samples here illustrate how the app works. Shop prices and availability can change.",
   },
   {
     q: "How do I get more second-hand?",
     a: "Turn up the niche slider. The more niche you set a style, the more second-hand Vinted listings it mixes in.",
   },
   {
-    q: "Does Quenya sell the clothes?",
-    a: "No. Every piece links straight to the shop that sells it, and you buy there.",
+    q: "Can I buy an outfit in the beta?",
+    a: "Checkout in the private beta is a simulation. You can try placing an outfit order and follow its progress. No payment is taken and no clothes are sent.",
   },
   {
     q: "Who can see my styles?",

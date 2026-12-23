@@ -460,7 +460,7 @@ def scrape_vinted(
                 ):
                     add_skip(state, "vinted", "missing_image")
                     continue
-                record["availability"] = "https://schema.org/InStock"
+                record["availability"] = record.get("availability") or "Unknown"
                 record["raw_json"] = raw
                 row = _row(record)
                 if not append_record(

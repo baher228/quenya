@@ -3,6 +3,7 @@ import type {
   Brief, Checkout, FetchJob, Item, Outfit, OutfitsResponse, TaskStats, TasteState, TasteVersion,
 } from "./types";
 import { APP_ONLY_DETAIL } from "./constants";
+import type { StaffRequest, TestOrder } from "./testOrders";
 
 export class ApiError extends Error {
   status: number;
@@ -202,6 +203,9 @@ export const api = {
   reset: () => post<unknown>("/api/reset"),
   deleteAccount: () => post<{ ok: boolean }>("/api/account/delete"),
   stats: () => req<TaskStats[]>("/api/model/stats"),
+  adminTestOrders: () => req<{ orders: TestOrder[] }>("/api/admin/test-orders", { cache: "no-store" }),
+  updateTestOrder: (id: string, request: StaffRequest) =>
+    post<TestOrder>(`/api/admin/test-orders/${encodeURIComponent(id)}/actions`, request),
   adminWaitlist: (status: string) =>
     req<AdminWaitlistEntry[]>(`/api/admin/waitlist?status=${encodeURIComponent(status)}`),
   approveWaitlist: (id: string) =>

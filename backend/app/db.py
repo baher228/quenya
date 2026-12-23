@@ -23,7 +23,16 @@ from app.rank import (
     tokens,
 )
 
-SCHEMA = """
+ORDER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS test_orders (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, confirmation_id TEXT NOT NULL,
+    request_json TEXT NOT NULL, created_at TEXT NOT NULL, version INTEGER NOT NULL,
+    data TEXT NOT NULL, UNIQUE(owner_id, confirmation_id)
+);
+CREATE INDEX IF NOT EXISTS idx_test_orders_owner ON test_orders(owner_id, created_at);
+"""
+
+SCHEMA = ORDER_SCHEMA + """
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
     source TEXT NOT NULL,
@@ -638,6 +647,7 @@ def insert_items(items: list[dict[str, Any]]) -> int:
     init_db()
     inserted = 0
     inserted_items = []
+    refreshed = False
     sql = """
     INSERT OR IGNORE INTO items (
         id, source, source_url, title, brand, price_gbp, size, description,
@@ -682,6 +692,20 @@ def insert_items(items: list[dict[str, Any]]) -> int:
             inserted += cursor.rowcount
             if cursor.rowcount:
                 inserted_items.append(row)
+            elif row["availability"] is not None:
+                # Refresh the same listing without replacing tags or changing
+                # the id used by swipes, locks, and saved outfits.
+                update = connection.execute(
+                    """UPDATE items SET availability=?, fetched_at=?, price_gbp=?,
+                              size=?, raw_json=?
+                       WHERE source_url=? AND source=? AND fetched_at < ?""",
+                    (row["availability"], row["fetched_at"], row.get("price_gbp"),
+                     row["size"], row["raw_json"], row["source_url"], row["source"],
+                     row["fetched_at"]),
+                )
+                refreshed |= bool(update.rowcount)
+    if refreshed:
+        invalidate_live_catalogue()
     if inserted_items and (
         os.getenv("QUENYA_CLIP_TEXT_PATH") or os.getenv("QUENYA_CLIP_TEXT_URL")
     ):

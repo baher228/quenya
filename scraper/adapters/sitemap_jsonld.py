@@ -169,7 +169,7 @@ def _availability_is_out(value):
 
 
 def _availability_name(value):
-    return str(value or "InStock").rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+    return str(value or "Unknown").rsplit("/", 1)[-1].rsplit("#", 1)[-1]
 
 
 def _jsonld_prices(product):

@@ -61,6 +61,7 @@ enum PresentedSheet: Identifiable {
 final class AppState {
     private(set) var api: APIClient
     private let tokenStore: TokenStore
+    @ObservationIgnored private var pendingSwipes: [String: [UUID: Task<Void, Never>]] = [:]
     private var launchID = UUID()
     private var boardsRefreshID = UUID()
     private var tasteRefreshID = UUID()
@@ -155,7 +156,7 @@ final class AppState {
 
     var activeBoard: Board? { boards.first(where: \.active) }
     var currentVersion: Int? { taste?.current?.version }
-    var canCreateStyle: Bool { user?.maxStyles != 1 || boards.isEmpty }
+    var canCreateStyle: Bool { user?.maxStyles.map { boards.count < $0 } ?? true }
     var hasProfile: Bool { taste?.current != nil }
     var isDebug: Bool {
         #if DEBUG
@@ -247,6 +248,7 @@ final class AppState {
     }
 
     func redeemInvite(_ input: String) async {
+        guard authPhase != .signedIn, tokenStore.token() == nil else { return }
         guard let token = InviteLink.token(from: input) else {
             authPhase = .signedOut("Paste a valid invite link or token.")
             return
@@ -263,10 +265,8 @@ final class AppState {
             self.user = redeemedUser
             self.cache.activate(userId: redeemedUser.id)
             self.authPhase = .signedIn
-            async let boardsTask = self.refreshBoards()
-            async let tasteTask = self.refreshTaste()
-            let boardsRefreshed = await boardsTask
-            let tasteRefreshed = await tasteTask
+            let boardsRefreshed = await self.refreshBoards()
+            let tasteRefreshed = await self.refreshTaste()
             self.syncBriefWithActiveBoard()
             if let styleId = self.activeBoard?.id {
                 let snapshot = self.cache.snapshot(for: styleId)
@@ -277,6 +277,11 @@ final class AppState {
             if boardsRefreshed && tasteRefreshed { self.saveSessionSnapshot() }
         }
         if !completed {
+            // An invite can be single-use. Keep a redeemed session on a transient /me failure.
+            if tokenStore.token() != nil {
+                authPhase = .failed(busy.error("auth.invite") ?? "Try connecting again.")
+                return
+            }
             tokenStore.clear()
             await cache.flush()
             cache.clear()
@@ -389,7 +394,7 @@ final class AppState {
     func activate(_ board: Board) async -> Bool {
         let changed = activeBoard?.id != board.id
         let key = "style.activate.\(board.id)"
-        guard !busy.isBusy(key) else { return false }
+        guard !creatingBrief, !busy.active.contains(where: { $0.hasPrefix("style.activate.") }) else { return false }
         let activated = await busy.run(key) {
             if !board.active { _ = try await self.api.activate(board.id) }
         }
@@ -420,7 +425,8 @@ final class AppState {
     }
 
     func submitBrief(_ brief: Brief, photos: [Data]) async {
-        guard !busy.isBusy("brief.submit") else { return }
+        guard !busy.isBusy("brief.submit"), !busy.active.contains(where: { $0.hasPrefix("style.activate.") }) else { return }
+        let requestUser = cache.userId
         creatingBrief = true
         briefError = nil
         currentBrief = brief
@@ -437,18 +443,29 @@ final class AppState {
             } else {
                 result = try await self.api.createProfile(brief, newBoard: true)
             }
-            async let tasteTask = self.refreshTaste()
-            async let boardsTask = self.refreshBoards()
-            let tasteRefreshed = await tasteTask
-            let boardsRefreshed = await boardsTask
+            guard self.cache.userId == requestUser else { return }
+            // Start with the authoritative response even if one of the follow-up reads fails.
+            self.boardsRefreshID = UUID()
+            self.boards = self.boards.filter { $0.id != result.board.id }.map {
+                var board = $0
+                board.active = false
+                return board
+            } + [result.board]
+            self.taste = TasteState(current: result.taste, history: [], counts: [:], core: nil)
+            self.syncBriefWithActiveBoard()
+            self.saveSessionSnapshot()
+            _ = await self.refreshBoards()
+            guard self.activeBoard?.id == result.profileId else { return }
+            _ = await self.refreshTaste(styleId: result.profileId)
+            guard self.activeBoard?.id == result.profileId else { return }
             for photo in photos {
-                do { try await self.upload(photo, boardId: self.activeBoard?.id) }
+                do { try await self.upload(photo, boardId: result.profileId) }
                 catch { self.showToast("Couldn't read a photo", lines: [error.localizedDescription]) }
             }
             if let jobId = result.fetchJobId {
                 Task { await self.pollFetch(jobId) }
             }
-            if tasteRefreshed && boardsRefreshed { self.saveSessionSnapshot() }
+            self.saveSessionSnapshot()
             if let styleId = self.activeBoard?.id { self.startDeckFetch(for: styleId) }
             self.deckKey += 1
             self.picking = false
@@ -569,7 +586,11 @@ final class AppState {
               cache.snapshot(for: styleId).deck.contains(where: { $0.id == item.id }) else { return }
         recordSwipe(item, styleId: styleId)
         startDeckFetch(for: styleId)
-        Task { await self.saveSwipe(item, liked: liked, styleId: styleId, userId: userId) }
+        let id = UUID()
+        pendingSwipes[styleId, default: [:]][id] = Task {
+            await self.saveSwipe(item, liked: liked, styleId: styleId, userId: userId)
+            self.pendingSwipes[styleId]?[id] = nil
+        }
     }
 
     func swipe(_ item: Item, liked: Bool) async {
@@ -625,6 +646,8 @@ final class AppState {
 
     func deckDone() async {
         guard let styleId = activeBoard?.id else { return }
+        await finishSwipes(styleId)
+        guard activeBoard?.id == styleId else { return }
         async let tasteUpdate: Void = runUpdate(styleId: styleId)
         await buildOutfits()
         await tasteUpdate
@@ -679,9 +702,38 @@ final class AppState {
         }
     }
 
+    private func finishSwipes(_ styleId: String) async {
+        while let task = pendingSwipes[styleId]?.values.first {
+            await task.value
+        }
+    }
+
+    func refreshSavedOutfits() async {
+        guard let boardId = activeBoard?.id, !outfitLoading else { return }
+        let previous = outfits
+        for outfit in previous {
+            guard !Task.isCancelled, activeBoard?.id == boardId else { return }
+            do {
+                let fresh = try await api.outfit(id: outfit.id, boardId: boardId)
+                guard !Task.isCancelled, activeBoard?.id == boardId,
+                      outfits.contains(outfit) else { continue }
+                replace(outfit, with: fresh, styleId: boardId)
+            } catch is CancellationError { return }
+            catch {
+                guard activeBoard?.id == boardId, outfits.contains(outfit) else { continue }
+                stockWarnings[outfit.id] = error.localizedDescription
+                continue
+            }
+            stockWarnings[outfit.id] = nil
+        }
+    }
+
+    var stockWarnings: [String: String] = [:]
+
     func buildOutfits() async {
         guard let styleId = activeBoard?.id else { return }
-        guard !busy.isBusy("outfits.build") else { return }
+        await finishSwipes(styleId)
+        guard activeBoard?.id == styleId, !busy.isBusy("outfits.build") else { return }
         let requestID = UUID()
         outfitBuildID = requestID
         selectedTab = .outfits
@@ -915,6 +967,11 @@ final class AppState {
     }
 
     private func resetPerUserState() {
+        for tasks in pendingSwipes.values { for task in tasks.values { task.cancel() } }
+        pendingSwipes.removeAll()
+        stockWarnings.removeAll()
+        boardsRefreshID = UUID()
+        tasteRefreshID = UUID()
         cancelDeckFetch()
         user = nil
         boards = []

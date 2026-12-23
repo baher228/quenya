@@ -25,7 +25,7 @@ struct TasteView: View {
                     Spacer()
                     Button("Edit") { state.setTab(.brief) }
                         .font(.custom("Baskerville", size: 19))
-                        .padding(.horizontal, 18).frame(minHeight: 40)
+                        .padding(.horizontal, 18).frame(minHeight: 44)
                         .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                         .accessibilityHint("Edit your style brief")
                 }
@@ -47,7 +47,7 @@ struct TasteView: View {
                     ForEach(state.boards) { board in
                         Button(board.label) { Task { _ = await state.activateFromStrip(board) } }
                     }
-                    Button("New style") { state.startNewStyle() }
+                    if state.canCreateStyle { Button("New style") { state.startNewStyle() } }
                 } label: {
                     Text(state.activeBoard?.label ?? "Your style")
                         .font(.custom("Baskerville", size: 38))
@@ -68,7 +68,11 @@ struct TasteView: View {
                     )
                 }
                 if loading { LoadingLabel(title: "Loading your profile") }
-                if state.taste == nil { LoadingLabel(title: "Loading your profile") }
+                else if profile == nil, state.activeBoard != nil {
+                    ErrorPanel(message: "Couldn’t load this style.") { Task { _ = await state.refreshTaste() } }
+                } else if profile == nil {
+                    PillButton(title: "Write your first brief", primary: true) { state.setTab(.brief) }
+                }
                 if let profile {
                     Text(gbpText(profile.summary))
                         .font(.custom("Baskerville", size: 22))
@@ -89,8 +93,11 @@ struct TasteView: View {
                             detail("Fit", pretty(fit.0))
                         }
                         detail("Shopping", profile.conditionPreference == "both" ? "New & secondhand" : pretty(profile.conditionPreference))
-                        if profile.priceCeilingGbp > 0 {
-                            detail("Budget", "Up to " + gbp(profile.priceCeilingGbp))
+                        if let brief = state.activeBoard?.brief {
+                            if !brief.preferredBrands.isEmpty {
+                                detail("Brands", brief.preferredBrands.joined(separator: ", "))
+                            }
+                            detail("Budget", "Up to " + gbp(brief.budgetGbp))
                         }
                     }
                     .padding(.bottom, 18)

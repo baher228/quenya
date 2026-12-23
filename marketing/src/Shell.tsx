@@ -20,18 +20,26 @@ export function Header({ home = true }: { home?: boolean }) {
 
 export function Footer() {
   return (
-    <footer className="colophon page-width">
-      <div className="colophon-line">
-        <a className="wordmark-small" href="/" aria-label="Quenya home">Quenya</a>
-        <a href="#top">Back to top ↑</a>
-      </div>
-      <div className="colophon-line">
-        <span>© Quenya {new Date().getFullYear()} · London</span>
-        <nav aria-label="Footer">
+    <footer className="colophon">
+      <nav aria-label="Footer">
+        <div>
+          <a className="wordmark-small" href="/" aria-label="Quenya home">Quenya</a>
+          <small>© {new Date().getFullYear()} Quenya, London</small>
+        </div>
+        <div>
+          <a href="/#outfits">Explore outfits</a>
+          <a href="/#faq">Questions</a>
+          <a href="/#waitlist">Join the waitlist</a>
+        </div>
+        <div>
           <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
-          <a href="/privacy">Privacy</a>
-        </nav>
-      </div>
+          <a href="/privacy/">Privacy</a>
+        </div>
+        <a className="back-top" href="#top" aria-label="Back to top">↑</a>
+      </nav>
+      <img src="/fold-1100.webp" srcSet="/fold-1100.webp 1100w, /fold-2400.webp 2400w"
+        sizes="(max-width: 750px) 170vw, 100vw" width="2400" height="480"
+        loading="lazy" decoding="async" alt="" />
     </footer>
   );
 }

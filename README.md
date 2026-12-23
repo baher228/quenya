@@ -4,16 +4,17 @@ Quenya is a fashion discovery app for UK shoppers. Describe what you want ("road
 
 AI tasks help interpret briefs and photos, update each board's taste profile, build outfits and tag catalogue items. Product tagging uses the local CLIP kNN tagger by default.
 
-- App: https://app.quenya.co.uk (installable on iPhone: Share → Add to Home Screen)
+- [Private beta setup and rehearsal](docs/private-beta.md)
+- [Native iOS client](ios/README.md) · [Staff dashboard](https://app.quenya.co.uk/admin)
 - API: https://quenya-api.vercel.app
 
 ## How it works
 
-1. **Brief.** Each style (board) starts from a brief: what you want, budget, sizes, gender, niche level and whether to include shoes. Every style is independent and learns only from its own brief and swipes.
+1. **Brief.** Each style (board) starts from a brief: what you want, budget per outfit, favourite brands, sizes, gender, niche level and whether to include shoes. Every style is independent and learns only from its own brief and swipes.
 2. **Style decoder.** The style decoder maps slang and references to known styles ("dress like Central Cee" → trackie / roadman, "Carti fits" → opium) using a 56-entry glossary (`backend/app/data/style_glossary.json`). Only the matching styles' short notes go into later prompts, at most 3.
 3. **Swipe deck.** Listings are ranked against the style's taste profile. A few exploration cards keep the deck from narrowing too early.
 4. **Taste learning.** After every 8 swipes, the taste task updates the profile (likes, avoids, palette, rules). A like or avoid only sticks when your keep rate for that tag is clearly above or below your usual rate on that style, and old entries fade when your swipes contradict them.
-5. **Outfits.** The AI stylist builds outfits from a ranked pool. You can lock pieces, swap one piece or reject an outfit with a reason. "Buy the look" is a simulated bundle checkout that links to the real listings.
+5. **Outfits.** The AI stylist builds outfits from a ranked pool. You can lock pieces, swap one piece or reject an outfit with a reason. Review a test order in the app. Confirmation creates a simulated order that staff can process in the dashboard. No money or goods change hands.
 6. **Find & uploads.** Search the catalogue or run a live search, and upload inspiration photos. The AI reads each photo and files it under the right style.
 
 Sold or out-of-stock products are hidden from decks, outfits and Find. They're kept in the database, so swipe history stays intact.
@@ -51,7 +52,10 @@ backend/            FastAPI app (Python 3.12)
   app/db.py         SQLite locally, Postgres (Supabase) in production
   api/index.py      Vercel function entry
   tests/            pytest suite
-frontend/           React 18 + Vite PWA (Brief, Swipe, Outfits, Find, Taste)
+frontend/           Staff dashboard and invite handoff (/admin and /open)
+marketing/          Public styling demo, waitlist and privacy notice
+ios/                SwiftUI app for invited testers
+scripts/            Local cross-client rehearsal
 scraper/            UK laptop worker for category pages → Supabase (see scraper/README.md)
 supabase/           SQL for the scraper's listings table
 ```

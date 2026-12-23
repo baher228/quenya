@@ -1,16 +1,15 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
-type Device = "iphone" | "android" | "web";
+type Device = "iphone" | "android";
 type Status =
   | { kind: "idle" }
   | { kind: "sending" }
   | { kind: "done"; email: string }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; field?: string };
 
 const DEVICES: { id: Device; label: string }[] = [
   { id: "iphone", label: "iPhone" },
   { id: "android", label: "Android" },
-  { id: "web", label: "Web" },
 ];
 
 function sourceTag(): string {
@@ -34,11 +33,29 @@ export function WaitlistForm() {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [devices, setDevices] = useState<Device[]>([]);
 
+  const result = useRef<HTMLDivElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const consentInput = useRef<HTMLInputElement>(null);
+  const repeat = useRef(false);
+
+  useEffect(() => {
+    if (status.kind === "done") result.current?.focus();
+    if (status.kind === "error") {
+      if (status.field === "email") emailInput.current?.focus();
+      if (status.field === "consent") consentInput.current?.focus();
+    }
+    if (status.kind === "idle" && repeat.current) {
+      emailInput.current?.focus();
+      repeat.current = false;
+    }
+  }, [status]);
+
   const toggle = (id: Device) =>
     setDevices(d => (d.includes(id) ? d.filter(x => x !== id) : [...d, id]));
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (status.kind === "sending") return;
     const form = e.currentTarget;
     const data = new FormData(form);
     const text = (k: string) => String(data.get(k) ?? "").trim() || null;
@@ -47,6 +64,7 @@ export function WaitlistForm() {
     try {
       const res = await fetch("/api/waitlist", {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
@@ -60,9 +78,10 @@ export function WaitlistForm() {
           website: text("website"),
         }),
       });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        setStatus({ kind: "error", message: errorMessage(res.status, body?.detail) });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || body?.ok !== true) {
+        const field = res.status === 422 && Array.isArray(body?.detail) ? body.detail[0]?.loc?.at(-1) : undefined;
+        setStatus({ kind: "error", message: errorMessage(res.status, body?.detail), field });
         return;
       }
       setStatus({ kind: "done", email });
@@ -73,14 +92,18 @@ export function WaitlistForm() {
 
   if (status.kind === "done") {
     return (
-      <div className="form-done signup-done" role="status" aria-live="polite">
+      <div className="form-done signup-done" role="status" tabIndex={-1} ref={result}>
         <p className="kicker">You're on the list</p>
         <p className="done-title">Thank you. We'll be in touch.</p>
         <p className="done-body">
           We've saved <strong>{status.email}</strong>. When a testing place opens up, the invite comes to that address.
           Signed up before? We've just updated your details.
         </p>
-        <button type="button" className="link-btn signup-link" onClick={() => setStatus({ kind: "idle" })}>
+        <button type="button" className="link-btn signup-link" onClick={() => {
+          repeat.current = true;
+          setDevices([]);
+          setStatus({ kind: "idle" });
+        }}>
           Sign up another email
         </button>
       </div>
@@ -88,11 +111,15 @@ export function WaitlistForm() {
   }
 
   const sending = status.kind === "sending";
+  const invalid = status.kind === "error" ? status.field : undefined;
   return (
-    <form className="form signup-form" onSubmit={submit} noValidate={false}>
+    <form className="form signup-form" onSubmit={submit} aria-busy={sending}
+      onChange={() => { if (invalid) setStatus({ kind: "idle" }); }}>
       <div className="field signup-field">
         <label htmlFor="wl-email">Email <span className="req">required</span></label>
-        <input id="wl-email" name="email" type="email" inputMode="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" />
+        <input ref={emailInput} aria-invalid={invalid === "email"}
+          aria-describedby={invalid === "email" ? "wl-error" : undefined}
+          id="wl-email" name="email" type="email" inputMode="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" />
       </div>
       <details className="optional-fields">
         <summary>More about you (optional)</summary>
@@ -112,7 +139,7 @@ export function WaitlistForm() {
         </div>
 
         <fieldset className="field devices signup-field">
-          <legend>What would you test on?</legend>
+          <legend>Which phone do you use?</legend>
           <div className="chips device-options">
             {DEVICES.map(d => (
               <label key={d.id} className="chip device-chip">
@@ -128,7 +155,8 @@ export function WaitlistForm() {
         <span>I want to test the app early</span>
       </label>
       <label className="check consent-line">
-        <input type="checkbox" name="consent" required />
+        <input ref={consentInput} type="checkbox" name="consent" required
+          aria-invalid={invalid === "consent"} aria-describedby={invalid === "consent" ? "wl-error" : undefined} />
         <span>
           I agree to Quenya storing these details to contact me about the waitlist and testing, as described in the{" "}
           <a href="/privacy">privacy notice</a>. <span className="req">required</span>
@@ -141,12 +169,12 @@ export function WaitlistForm() {
       </div>
 
       {status.kind === "error" && (
-        <p className="form-error" role="alert">{status.message}</p>
+        <p id="wl-error" className="form-error" role="alert">{status.message}</p>
       )}
       <button className="btn signup-submit" type="submit" disabled={sending}>
         {sending ? "Saving…" : "Join the waitlist"}
       </button>
-      <p className="form-note">No spam, never shared. Ask us to delete your details any time.</p>
+      <p className="form-note">Only waitlist and testing emails. You can ask us to delete your details at any time.</p>
     </form>
   );
 }

@@ -66,7 +66,7 @@ struct DeckView: View {
                                 Text("Enough to go on.")
                                     .font(.system(size: 20, weight: .semibold))
                                     .foregroundStyle(QuenyaTheme.webText)
-                                Text("Your swipes are in. Build outfits from them, or keep calibrating.")
+                                Text("Build a look from your picks, or keep swiping.")
                                     .font(.system(size: 14))
                                     .foregroundStyle(QuenyaTheme.webMuted)
                                     .multilineTextAlignment(.center)
@@ -75,10 +75,10 @@ struct DeckView: View {
                                 }
                                 PillButton(title: "More cards", dark: true) { Task { await state.reloadDeck() } }
                             } else {
-                                Text("Still fetching pieces.")
+                                Text("No matches yet.")
                                     .font(.system(size: 20, weight: .semibold))
                                     .foregroundStyle(QuenyaTheme.webText)
-                                Text("Nothing matched yet. Broaden the brief, or try again in a moment while we pull listings.")
+                                Text("Try again in a moment or broaden your brief.")
                                     .font(.system(size: 14))
                                     .foregroundStyle(QuenyaTheme.webMuted)
                                     .multilineTextAlignment(.center)
@@ -155,6 +155,9 @@ private struct SwipeCard: View {
                         Text(item.title).font(.custom("Baskerville", size: 24)).lineLimit(2)
                         Text(item.brand ?? "Unbranded").lineLimit(1)
                         Text(gbp(item.priceGbp)).font(.custom("TimesNewRomanPSMT", size: 27))
+                        if let warning = item.sizeWarning {
+                            Text(warning).font(.footnote).foregroundStyle(QuenyaTheme.rust)
+                        }
                         Text(provenance).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .font(.custom("Baskerville", size: 18))
@@ -237,7 +240,7 @@ private struct SwipeCard: View {
 
     private var provenance: String {
         let source = item.source == "vinted" ? "Vinted" : item.source == "retail" ? "Retail" : item.source
-        return [item.size, item.tags?.condition.isEmpty == false ? item.tags?.condition : item.condition, source]
+        return [item.sizeWarning == nil ? item.size : nil, item.tags?.condition.isEmpty == false ? item.tags?.condition : item.condition, source]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")

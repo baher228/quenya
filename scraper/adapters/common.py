@@ -284,7 +284,7 @@ def make_row(
     category_set = shop.get("_category_set", "apparel")
     clean_url = canonical_url(url, page, domain, keep_variant=category_set == "tees")
     image = urljoin(page, str(image or ""))
-    availability = str((extra or {}).get("availability") or "InStock")
+    availability = str(extra.get("availability") or "Unknown")
     product_type = str(extra.get("product_type") or "")
     shopify_product = extra.get("shopify_product") or {}
     tags = shopify_product.get("tags") or extra.get("tags") or ()
@@ -312,7 +312,7 @@ def make_row(
             tags=tags,
         )
         and not re.search(
-            r"OutOfStock|SoldOut|Discontinued|Unavailable",
+            r"Out[\s_-]*Of[\s_-]*Stock|Sold|Reserved|Closed|Discontinued|Unavailable",
             availability,
             re.IGNORECASE,
         )
@@ -338,7 +338,7 @@ def make_row(
         "image_url": image,
         "gender_hint": row_gender if row_gender in {"m", "w"} else None,
         "condition_hint": "new",
-        "availability": extra.pop("availability", "InStock"),
+        "availability": extra.pop("availability", None) or "Unknown",
         "query": f"listing:{domain}",
         "raw_json": {
             "provenance": "live",

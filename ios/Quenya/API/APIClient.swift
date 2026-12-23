@@ -240,6 +240,48 @@ final class APIClient {
         return try decoder.decode([Item].self, from: data)
     }
 
+    func outfit(id: String, boardId: String) async throws -> Outfit {
+        try await get("/api/outfits/\(escaped(id))?board_id=\(escaped(boardId))")
+    }
+
+    func brands(query: String) async throws -> [String] {
+        struct Matches: Decodable { let brands: [String] }
+        var url = URLComponents()
+        url.path = "/api/brands"
+        url.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: "8")]
+        let result: Matches = try await get(url.string ?? url.path)
+        return result.brands
+    }
+
+    func orders() async throws -> [TestOrder] {
+        struct Orders: Decodable { let orders: [TestOrder] }
+        let result: Orders = try await get("/api/test-orders")
+        return result.orders.filter(\.simulated)
+    }
+
+    func confirmTestOrder(outfitId: String, boardId: String, confirmationId: String,
+                          lines: [ApprovedPiece]) async throws -> TestOrder {
+        struct Confirmation: Encodable {
+            let outfitId: String
+            let boardId: String
+            let confirmationId: String
+            let lines: [ApprovedPiece]
+        }
+        return try await post("/api/test-orders", body: Confirmation(
+            outfitId: outfitId, boardId: boardId, confirmationId: confirmationId, lines: lines
+        ))
+    }
+
+    func orderAction(order: TestOrder, lineId: String, action: String) async throws -> TestOrder {
+        struct Decision: Encodable {
+            let version: Int
+            let lineId: String
+            let action: String
+        }
+        return try await post("/api/test-orders/\(escaped(order.id))/actions",
+                              body: Decision(version: order.version, lineId: lineId, action: action))
+    }
+
     func checkout(outfitId: String, boardId: String? = nil) async throws -> Checkout {
         try await post("/api/checkout", body: CheckoutBody(outfitId: outfitId, boardId: boardId))
     }
