@@ -1,7 +1,7 @@
 export const faq: { q: string; a: string }[] = [
   {
     q: "Can I describe a style in my own words?",
-    a: "Yes. The demo uses six sample looks. In Quenya, you can be as specific as you like. Try ‘90s skate, oversized tees, no big logos’.",
+    a: "Yes. In Quenya, you can be as specific as you like. Try ‘90s skate, oversized tees, no big logos’.",
   },
   {
     q: "What happens when I swipe?",
@@ -25,6 +25,6 @@ export const faq: { q: string; a: string }[] = [
   },
   {
     q: "Who can see my styles?",
-    a: "Your styles and swipe history are private to you.",
+    a: "Your briefs and swipe history stay private. Our team can feature the clothes in an outfit you love, without your name or notes.",
   },
 ];

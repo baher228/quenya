@@ -36,6 +36,7 @@ struct BetaJourney {
         let swapped = try await api.swap(outfitId: original.id, itemId: last.id, boardId: board)
         try require(!swapped.pieces.contains { $0.id == last.id }, "Swap")
         let outfit = try await api.outfit(id: original.id, boardId: board)
+        _ = try await api.verdict(outfitId: outfit.id, verdict: "like", boardId: board)
         let quote = try await api.checkout(outfitId: outfit.id, boardId: board)
         try require(try await api.orders().isEmpty, "Preview created an order")
         guard let lines = quote.approvedLines(for: outfit) else { throw Failure(reason: "Quote") }

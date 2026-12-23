@@ -5,108 +5,29 @@ const assert = require("node:assert/strict");
 const site = 'http://127.0.0.1:' + (process.env.PORT || 4174);
 
 async function verifyDeck(page) {
-  for (let mask = 0; mask < 32; ++mask) {
-    await page.goto(site);
-    await page.waitForSelector(".deck-card--top");
-    await page.waitForFunction(() => !document.querySelector(".is-dealing"));
-    const result = await page.evaluate(async bits => {
-      const latest = () => document.querySelector(".deck-card--top img").src;
-      const anchor = () => document.querySelector(".is-locked .outfit-image-current")?.src;
-      let kept;
-      const previews = [];
-      for (let n = 0; n < 5; n++) {
-        const keep = bits & (1 << n);
-        if (keep) kept = latest();
-        document.querySelector(keep ? ".action-keep" : ".action-pass").click();
-        await Promise.resolve();
-        previews.push(anchor());
-      }
-      return { kept, previews };
-    }, mask);
-    assert.deepEqual(result.previews, [undefined, undefined, undefined, undefined, result.kept]);
-    if (!mask) {
-      await page.click(".action-keep");
-      await page.waitForSelector(".is-locked");
-    }
-  }
-  console.log("All 32 opening swipe histories passed.");
-}
-
-async function verifyOutfits(page) {
+  await page.route("**/api/featured-outfits", route => route.fulfill({ json: { looks: [] } }));
   await page.goto(site);
-  await page.waitForSelector(".deck-card--top");
-  await page.locator(".deck-card--top").press("ArrowRight");
-  await page.click(".saved-row button");
-  await page.waitForSelector("#outfit-title:focus");
-  assert.equal(await page.locator(".saved-row img").getAttribute("src"),
-    await page.locator(".is-locked img").getAttribute("src"));
-  await page.click('a[href="#hero-title"]');
-  for (let i = 0; i < 5; i++) await page.locator(".deck-card--top").press("ArrowLeft");
-  assert.equal(await page.locator("#outfit-title:focus").count(), 0);
-  const styles = await page.locator(".outfit-style button").all();
-  assert.equal(styles.length, 6);
-  for (const style of styles.reverse()) {
-    await style.click();
-    for (const piece of await page.locator(".outfit-item").all()) {
-      const [lock, swap] = await piece.locator("button").all();
-      if (await swap.isEnabled()) await lock.press("Enter");
-      assert(await swap.isDisabled());
-      await lock.press("Enter");
-      const before = await piece.locator("img").getAttribute("src");
-      await swap.press("Enter");
-      assert.notEqual(await piece.locator("img").getAttribute("src"), before);
-      await piece.locator("img").evaluate(img => { img.loading = 'eager'; return img.decode(); });
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    }
-  }
-  console.log("Saved preview, keyboard and 24 slot interactions passed.");
-}
-
-async function verifyCombinations(page) {
-  // Visit the 16 choices in Gray code order so each step swaps just one piece.
-  const count = await page.evaluate(async () => {
-    const outfits = new Set();
-    const images = () => [...document.querySelectorAll(".outfit-image-current")].map(img => img.src);
-    let visited = 0;
-    for (const style of document.querySelectorAll(".outfit-style button")) {
-      style.click();
+  await page.waitForFunction(() => !document.querySelector(".is-dealing"));
+  const report = await page.evaluate(async () => {
+    const top = () => document.querySelector(".deck-card--top img").src;
+    const first = top();
+    const seen = new Set();
+    for (let i = 0; i < 36; i++) {
+      seen.add(top());
+      document.querySelector(i % 3 ? ".action-keep" : ".action-pass").click();
       await Promise.resolve();
-      for (let choice = 0; choice < 16; choice++) {
-        const pieces = images();
-        if (new Set(pieces).size !== 4) throw Error("Missing or duplicate garment");
-        outfits.add(pieces.join("|"));
-        const controls = [...document.querySelectorAll(".outfit-controls")];
-        for (let mask = 0; mask < 16; mask++) {
-          controls.forEach(({ children: [lock, swap] }, slot) => {
-            if (Boolean(mask & (1 << slot)) !== swap.disabled) lock.click();
-          });
-          await Promise.resolve();
-          controls.forEach(({ children: [lock, swap] }, slot) => {
-            const wanted = Boolean(mask & (1 << slot));
-            if (swap.disabled !== wanted || lock.getAttribute("aria-pressed") !== String(wanted))
-              throw Error("Inconsistent lock at slot " + slot);
-            if (wanted) swap.click();
-          });
-          await Promise.resolve();
-          if (images().some((src, i) => src !== pieces[i])) throw Error("Locked piece changed");
-          visited++;
-        }
-        for (const pair of controls) pair.children[0].click();
-        await Promise.resolve();
-        if (choice < 15) {
-          const next = choice + 1;
-          const slot = Math.log2(next & -next);
-          controls[slot].children[1].click();
-          await Promise.resolve();
-          if (images().some((src, i) => (src !== pieces[i]) !== (i === slot)))
-            throw Error("Swap changed the wrong garment");
-        }
-      }
     }
-    return [outfits.size, visited];
+    return [first === top(), seen.size, document.querySelectorAll(".saved-row button").length, scrollY];
   });
-  assert.deepEqual(count, [96, 1536]);
-  console.log("96 distinct outfits and 1,536 garment and lock combinations passed.");
+  assert.deepEqual(report, [true, 12, 8, 0]);
+  await page.locator(".saved-row button").first().press("Enter");
+  assert.equal(await page.locator(".saved-row button").count(), 7);
+  assert.equal(await page.locator(".lookbook article").count(), 6);
+  assert.equal(await page.locator(".lookbook img").count(), 24);
+  await page.locator(".lookbook summary").first().press("Enter");
+  assert(await page.locator(".lookbook details[open] p").first().isVisible());
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  console.log("Three deck cycles, no scrolling, removal and six fixed looks passed.");
 }
 
 async function verifyTouch(browser) {
@@ -114,6 +35,7 @@ async function verifyTouch(browser) {
   await page.route("https://**", route => route.abort());
   await page.goto(site);
   const card = page.locator(".deck-card--top");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".deck-card--top")).animationName.includes("swipe-hint"));
   await page.waitForFunction(() => !document.querySelector(".is-dealing"));
   const box = await card.boundingBox();
   const x = box.x + box.width / 2;
@@ -198,8 +120,7 @@ async function verifyRecovery(browser, src) {
     await page.goto(site);
     await verifyRecovery(browser, await page.locator(".deck-card--top img").evaluate(i => i.src));
     await verifyDeck(page);
-    await verifyOutfits(page);
-    await verifyCombinations(page);
+
     await verifySignup(page);
   } finally {
     await browser.close();

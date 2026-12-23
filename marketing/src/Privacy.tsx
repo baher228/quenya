@@ -29,6 +29,7 @@ export function Privacy() {
         <ul>
           <li>Your invite name, role (tester or admin), and sign-in sessions.</li>
           <li>Style briefs, swipe history, taste profiles, outfits, uploads, and routing corrections.</li>
+          <li>Staff can review outfits testers like and feature the product combinations on our website. Your name, brief and feedback stay off the public page.</li>
           <li>Test orders, sample delivery details and their status history, visible to staff during the private beta.</li>
           <li>Technical logs needed to run the service (for example request timing and AI task stats).</li>
         </ul>

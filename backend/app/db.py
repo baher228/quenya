@@ -32,7 +32,14 @@ CREATE TABLE IF NOT EXISTS test_orders (
 CREATE INDEX IF NOT EXISTS idx_test_orders_owner ON test_orders(owner_id, created_at);
 """
 
-SCHEMA = ORDER_SCHEMA + """
+GALLERY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS featured_outfits (
+    outfit_id TEXT PRIMARY KEY REFERENCES outfits(id) ON DELETE CASCADE,
+    selection TEXT NOT NULL, caption TEXT NOT NULL, published_at TEXT NOT NULL
+);
+"""
+
+SCHEMA = ORDER_SCHEMA + GALLERY_SCHEMA + """
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
     source TEXT NOT NULL,

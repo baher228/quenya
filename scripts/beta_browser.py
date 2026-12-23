@@ -135,6 +135,23 @@ def main() -> None:
             )
             enrol(page, Path(os.environ["BETA_INVITE_PATH"]))
             fulfil(page)
+            page.get_by_role("button", name="Liked outfits").press("Enter")
+            expect(page.locator(".review-grid form")).to_have_count(1)
+            page.get_by_label("Public outfit title").fill("A Sunday by the sea")
+            page.get_by_role("button", name="Feature on website").press("Enter")
+            remove = page.get_by_role("button", name="Remove from website")
+            expect(remove).to_be_visible()
+            visitor = browser.new_page()
+            visitor.route("https://**", lambda route: route.abort())
+            visitor.goto(MARKETING)
+            expect(visitor.locator(".lookbook summary").first).to_contain_text("A Sunday by the sea")
+            remove.press("Enter")
+            expect(page.get_by_role("button", name="Feature on website")).to_be_visible()
+            with visitor.expect_response("**/api/featured-outfits") as response:
+                visitor.reload()
+            assert response.value.json()["looks"] == []
+            expect(visitor.locator(".lookbook summary")).to_have_count(6)
+            print("Tester like, staff approval, public gallery and withdrawal passed.", flush=True)
         finally:
             browser.close()
 
