@@ -89,8 +89,10 @@ def test_postgres_executemany_translates_and_starts_the_transaction():
         def execute(self, sql, params=None):
             calls.append(("execute", sql, params))
 
-        def executemany(self, sql, rows):
-            calls.append(("executemany", sql, rows))
+        def cursor(self):
+            from contextlib import nullcontext
+
+            return nullcontext(FakeCursor())
 
         def commit(self):
             pass
@@ -100,6 +102,10 @@ def test_postgres_executemany_translates_and_starts_the_transaction():
 
         class info:
             transaction_status = 0
+
+    class FakeCursor:
+        def executemany(self, sql, rows):
+            calls.append(("executemany", sql, rows))
 
     connection = db._PostgresConnection(FakeConnection())
     connection.executemany(
