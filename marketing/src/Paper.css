@@ -112,6 +112,24 @@
   .hero { padding-block: clamp(1.5rem, 3vw, 4rem) 0; }
   .hero-copy { padding-bottom: 4rem; }
   .outfit-section { margin-top: clamp(2.5rem, 5vw, 5rem); }
+  @media (min-width: 981px) {
+    /* The saved-piece tray already reserves space below the swipe controls. */
+    .hero-inner { min-height: 0; }
+    .deck-stage { height: clamp(460px, min(42vw, 100svh - 26rem), 570px); }
+    .hero + .outfit-section { margin-top: 1.5rem; }
+    .hero + .outfit-section .section-heading > div {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1rem 3vw;
+    }
+    .hero + .outfit-section .section-heading p { margin: 0; max-width: 36ch; }
+    .hero + .outfit-section .section-heading { align-items: center; }
+    @media (max-height: 875px) {
+      .hero-inner { min-height: calc(100svh - 3vw - 5rem); }
+      .hero + .outfit-section { margin-top: 2rem; }
+    }
+  }
   #hero-title, #outfit-title { scroll-margin-top: 0; }
   @media (max-width: 720px) {
     .hero-copy { padding-bottom: 0; }
