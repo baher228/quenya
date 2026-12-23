@@ -20,7 +20,7 @@ from PIL import Image, ImageOps
 
 from app import db, images, jobs, live_taste
 from app.accessories import is_accessory_slot
-from app.accounts import context_user, current_user, in_request
+from app.accounts import context_user, current_user, in_request, tester_style_limit
 from app.config import CONTEXT_SOURCES, SHARED_CORE_ENABLED, SHOP_TIERS, SPORT_CONTEXTS
 from app.core import as_profile, shared_core
 from app.embedding_ranker import (
@@ -31,7 +31,9 @@ from app.embedding_ranker import (
     history_query,
     rank_candidates,
 )
+from app.inventory import pence, verify_items
 from app.llm import TaskError, call_task
+from app.orders import router as order_router
 from app.outfits import (
     base_layer_subtype,
     build_pool_batches,
@@ -52,8 +54,10 @@ from app.rank import (
     add_exploration,
     drop_lookalikes,
     image_key,
+    item_brand_key,
     item_price_ceiling,
     make_deck,
+    preferred_brand_keys,
     product_key,
     rank_items,
     score_item,
@@ -92,6 +96,7 @@ from app.taste import create_taste, update_taste
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(current_user)])
+router.include_router(order_router)
 
 # Uploads are shrunk to 512px before storage, so a bigger original is a client
 # bug or an abuse attempt; refusing early keeps the function's memory bounded.
@@ -197,7 +202,11 @@ def _board_profile(board_id: str | None) -> dict[str, Any]:
 
 def _ensure_can_create_style(user: dict[str, Any] | None = None) -> None:
     user = user or context_user()
-    if user and user.get("role") == "tester" and db.profile_count("user", user["id"]):
+    if user and user.get("role") == "tester" and (
+        db.profile_count("user", user["id"]) >= tester_style_limit()
+    ):
+        if tester_style_limit() > 1:
+            raise HTTPException(status_code=403, detail="This beta allows two styles")
         raise HTTPException(status_code=403, detail="Tester accounts have one style")
 
 
@@ -706,6 +715,8 @@ def create_profile(
     route_note_output: Any = route_output
     if existing and not body.new_board:
         profile_id = existing["id"]
+        if "preferred_brands" not in body.brief.model_fields_set:
+            brief["preferred_brands"] = existing["brief"].get("preferred_brands", [])
         profile = db.activate_profile(profile_id, owner_id=_owner_id())
         db.update_profile_brief(profile_id, brief)
         route_id = db.create_route(
@@ -802,6 +813,8 @@ def update_board_brief(
         raise HTTPException(status_code=404, detail="Board not found")
 
     brief = body.brief.model_dump(exclude_none=True)
+    if "preferred_brands" not in body.brief.model_fields_set:
+        brief["preferred_brands"] = previous["brief"].get("preferred_brands", [])
     brief["style_refs"] = decode_brief(brief)
     profile = db.activate_profile(board_id, kind="user", owner_id=_owner_id())
     if not profile:
@@ -1457,7 +1470,43 @@ def _job_status(job_id: str) -> dict[str, Any]:
 def _public_outfit_result(result: Any) -> Any:
     if not isinstance(result, dict):
         return result
-    return {key: value for key, value in result.items() if key != "_prefetch_key"}
+    public = {key: value for key, value in result.items() if key != "_prefetch_key"}
+    if public.get("outfits"):
+        # Re-read the exact selection even when a job was prepared in advance.
+        refreshed = []
+        last_error = None
+        for look in public["outfits"]:
+            if not look.get("id"):
+                last_error = HTTPException(409, "Rebuild this outfit to check availability.")
+                continue
+            try:
+                refreshed.append(_refresh_look(look["id"]))
+            except HTTPException as exc:
+                if exc.status_code != 409:
+                    raise
+                last_error = exc
+        if not refreshed and last_error:
+            raise last_error
+        public["dropped"] = public.get("dropped", 0) + len(public["outfits"]) - len(refreshed)
+        public["outfits"] = refreshed
+    return public
+
+
+def _refresh_look(outfit_id: str, board_id: str | None = None) -> dict:
+    outfit = db.get_outfit(outfit_id)
+    if not outfit or (board_id and board_id != outfit["profile_id"]):
+        raise HTTPException(404, "Outfit not found")
+    board = _board_profile(outfit["profile_id"])
+    items = db.get_items_with_tags(outfit["piece_ids"])
+    if not items or len(items) != len(outfit["piece_ids"]):
+        raise HTTPException(409, "A piece disappeared. Rebuild this outfit.")
+    checked = verify_items([items[key] for key in outfit["piece_ids"]], board["brief"])
+    public = {k: outfit.get(k) for k in (
+        "id", "title", "mood", "why", "verdict", "reason", "request_id", "taste_version"
+    )}
+    public["pieces"] = [_public_item(row) for row in checked]
+    public["total_gbp"] = sum(pence(item["price_gbp"]) for item in checked) / 100
+    return public
 
 
 @router.post("/api/taste/jobs", status_code=202)
@@ -1606,7 +1655,9 @@ def generate_outfits(
 ) -> dict[str, Any]:
     active = _board_profile(body.board_id)
     current = db.latest_taste(active["id"])
-    profile = current["profile"]
+    profile = dict(current["profile"])
+    if active["brief"].get("budget_gbp"):
+        profile["price_ceiling_gbp"] = active["brief"]["budget_gbp"]
     swiped_items = db.profile_swipe_items(active["id"])
     state_key = _outfit_prefetch_key(active, current, swiped_items)
     if prefetch_key is not None and prefetch_key != state_key:
@@ -1637,6 +1688,7 @@ def generate_outfits(
         )
     if not pool:
         raise HTTPException(status_code=409, detail="No eligible tagged items")
+    brands = preferred_brand_keys(active["brief"])
     content = stylist_user_content(
         profile,
         body.count,
@@ -1652,6 +1704,7 @@ def generate_outfits(
         style_notes=style_notes(active["brief"]),
         liked_ids=liked_ids,
         sizes=active["brief"].get("sizes"),
+        preferred_ids={item["id"] for item in pool if item_brand_key(item) in brands},
     )
     request_ids: list[str | None] = []
     try:
@@ -1839,6 +1892,11 @@ def _interleave_base_candidates(
     return interleaved
 
 
+@router.get("/api/outfits/{outfit_id}")
+def refresh_look(outfit_id: str, board_id: str | None = None):
+    return _refresh_look(outfit_id, board_id)
+
+
 @router.post("/api/outfits/{outfit_id}/swap")
 def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
     active = _board_profile(body.board_id)
@@ -1874,12 +1932,8 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
             or item["id"] in outfit["piece_ids"]
         ):
             return False
-        total = (
-            float(outfit["total_gbp"])
-            - float(replaced.get("price_gbp") or 0)
-            + float(item.get("price_gbp") or 0)
-        )
-        if total > float(current["price_ceiling_gbp"]):
+        cost = sum(pence(x["price_gbp"]) for x in other_pieces) + pence(item["price_gbp"])
+        if cost > pence(active["brief"].get("budget_gbp") or current["price_ceiling_gbp"]):
             return False
         candidate_errors = set(
             outfit_errors([*other_pieces, item], include_shoes)
@@ -1891,8 +1945,9 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
         )
 
     candidates = []
-    # At most this many excluded pieces can precede the next usable candidate.
-    retain = len(set(body.exclude_ids)) + 1
+    # Bound remote stock checks while keeping alternatives for stale listings.
+    attempts = 5
+    retain = len(set(body.exclude_ids)) + attempts
     price_cap = item_price_ceiling(active["brief"], current)
     with db.live_catalogue_batches(slot=slot, max_price_gbp=price_cap) as batches:
         for batch in batches:
@@ -1903,7 +1958,7 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
             candidates = []
             counts = {}
             for item in ranked:
-                if not valid_candidate(item):
+                if item["id"] in disliked_ids or not valid_candidate(item):
                     continue
                 subtype = base_layer_subtype(item) if role == "base" else "all"
                 if counts.get(subtype, 0) < retain:
@@ -1911,20 +1966,35 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
                     counts[subtype] = counts.get(subtype, 0) + 1
     if role == "base":
         candidates = _interleave_base_candidates(candidates)
-    replacement = next(
-        (item for item in candidates if item["id"] not in excluded_ids),
-        None,
-    )
-    if not replacement:
+    candidates = [item for item in candidates if item["id"] not in excluded_ids][:attempts]
+    if not candidates:
         raise HTTPException(status_code=409, detail="No eligible same-slot replacement")
-    ids = [
-        replacement["id"] if item_id == body.item_id else item_id
-        for item_id in outfit["piece_ids"]
-    ]
-    total = outfit["total_gbp"] - replaced["price_gbp"] + replacement["price_gbp"]
-    pieces_by_id = {
-        item["id"]: item for item in [*existing, replacement] if item
-    }
+    kept_ids = [key for key in outfit["piece_ids"] if key != body.item_id]
+    reloaded = db.get_items_with_tags(kept_ids + [item["id"] for item in candidates])
+    if any(key not in reloaded for key in kept_ids):
+        raise HTTPException(409, "A piece disappeared. Rebuild this outfit.")
+    brief = active["brief"]
+    kept = verify_items([reloaded[key] for key in kept_ids], brief)
+    subtotal = sum(pence(x["price_gbp"]) for x in kept)
+    for candidate in candidates:
+        replacement = reloaded.get(candidate["id"])
+        if replacement is None:
+            continue
+        try:
+            piece = verify_items([replacement], brief)[0]
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            continue
+        total_pence = subtotal + pence(piece["price_gbp"])
+        if total_pence <= pence(brief.get("budget_gbp") or current["price_ceiling_gbp"]):
+            break
+    else:
+        raise HTTPException(409, "No available replacement within your budget")
+    checked = [*kept, piece]
+    total = total_pence / 100
+    ids = [piece["id"] if key == body.item_id else key for key in outfit["piece_ids"]]
+    pieces_by_id = {item["id"]: item for item in checked}
     ordered_ids = [
         item["id"]
         for item in order_outfit_pieces(
@@ -1934,7 +2004,9 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
     ordered_ids.extend(item_id for item_id in ids if item_id not in pieces_by_id)
     db.update_outfit_pieces(outfit_id, ordered_ids, total)
     updated = db.get_outfit(outfit_id)
-    return _public_outfit(updated)
+    result = _public_outfit(updated)
+    result["pieces"] = [_public_item(pieces_by_id[key]) for key in ordered_ids]
+    return result
 
 
 @router.post("/api/outfits/{outfit_id}/verdict")
@@ -1969,32 +2041,14 @@ def verdict(outfit_id: str, body: VerdictRequest) -> dict[str, Any]:
 
 @router.post("/api/checkout")
 def checkout(body: CheckoutRequest) -> dict[str, Any]:
-    active = _board_profile(body.board_id)
-    outfit = db.get_outfit(body.outfit_id)
-    if not outfit or outfit["profile_id"] != active["id"]:
-        raise HTTPException(status_code=404, detail="Outfit not found")
-    return {
-        "order_ref": f"DEMO-{uuid.uuid4().hex[:8].upper()}",
-        "outfit_id": outfit["id"],
-        "total_gbp": outfit["total_gbp"],
-        "lines": [
-            {
-                "title": item["title"],
-                "source": item["source"],
-                "source_url": item["source_url"],
-                "price_gbp": item["price_gbp"],
-            }
-            for item in (db.get_item(item_id) for item_id in outfit["piece_ids"])
-            if item
-        ],
-        "simulated": True,
-    }
+    from app.orders import preview
+
+    return preview(body, _board_profile(body.board_id))
 
 
 @router.get("/api/brands")
 def list_brands(q: str = "", limit: int = 40) -> dict[str, list[str]]:
     """Catalogue brands for preferred-brand typeahead (auth required)."""
-    _user_profile()
     if len(q) > 64:
         raise HTTPException(status_code=422, detail="q too long")
     if limit < 1 or limit > 100:
@@ -2309,7 +2363,12 @@ def live_search(body: LiveSearchRequest) -> dict[str, Any]:
 def _wipe_owner_data(owner_id: str | None) -> None:
     with db.db_connection() as connection:
         if owner_id is not None:
+            connection.execute("DELETE FROM test_orders WHERE owner_id=?", (owner_id,))
             profiles = "(SELECT id FROM profiles WHERE kind='user' AND owner_id=?)"
+            connection.execute(
+                "DELETE FROM featured_outfits WHERE outfit_id IN "
+                f"(SELECT id FROM outfits WHERE profile_id IN {profiles})", (owner_id,)
+            )
             connection.execute(
                 f"DELETE FROM fetch_jobs WHERE profile_id IN {profiles}", (owner_id,)
             )
@@ -2342,6 +2401,7 @@ def _wipe_owner_data(owner_id: str | None) -> None:
                 "DELETE FROM profiles WHERE kind='user' AND owner_id=?", (owner_id,)
             )
             return
+        connection.execute("DELETE FROM featured_outfits")
         connection.execute("DELETE FROM fetch_jobs")
         connection.execute("DELETE FROM jobs")
         connection.execute("DELETE FROM routes WHERE profile_kind='user'")

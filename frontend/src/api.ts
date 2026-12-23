@@ -3,6 +3,7 @@ import type {
   Brief, Checkout, FetchJob, Item, Outfit, OutfitsResponse, TaskStats, TasteState, TasteVersion,
 } from "./types";
 import { APP_ONLY_DETAIL } from "./constants";
+import type { StaffRequest, TestOrder } from "./testOrders";
 
 export class ApiError extends Error {
   status: number;
@@ -202,6 +203,12 @@ export const api = {
   reset: () => post<unknown>("/api/reset"),
   deleteAccount: () => post<{ ok: boolean }>("/api/account/delete"),
   stats: () => req<TaskStats[]>("/api/model/stats"),
+  likedOutfits: (offset: number) => req<{looks: LikedLook[]; more: boolean}>(`/api/admin/liked-outfits?offset=${offset}`, { cache: "no-store" }),
+  featureLook: (look: LikedLook, caption: string | null) =>
+    post<{ok: boolean}>(`/api/admin/liked-outfits/${encodeURIComponent(look.id)}`, {selection: look.selection, caption}),
+  adminTestOrders: () => req<{ orders: TestOrder[] }>("/api/admin/test-orders", { cache: "no-store" }),
+  updateTestOrder: (id: string, request: StaffRequest) =>
+    post<TestOrder>(`/api/admin/test-orders/${encodeURIComponent(id)}/actions`, request),
   adminWaitlist: (status: string) =>
     req<AdminWaitlistEntry[]>(`/api/admin/waitlist?status=${encodeURIComponent(status)}`),
   approveWaitlist: (id: string) =>
@@ -238,3 +245,8 @@ export type AdminUser = {
 export const img = (it: Item) => it.image ?? it.image_url ?? "";
 export const gbp = (n: number) => "£" + (Number.isInteger(n) ? n.toFixed(0) : n.toFixed(2));
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export type LikedLook = {
+  id: string; name: string | null; selection: string[];
+  pieces: {title: string; brand: string | null; src: string}[];
+};

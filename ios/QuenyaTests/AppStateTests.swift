@@ -3,6 +3,36 @@ import XCTest
 
 @MainActor
 final class AppStateTests: XCTestCase {
+    func testStyleAllowanceAndExistingSessionSurviveInvalidInvite() async {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        state.user = User(id: "u", name: "Tester", role: "tester", maxStyles: 2)
+        state.authPhase = .signedIn
+        state.boards = [makeBoard("a", active: true)]
+        XCTAssertTrue(state.canCreateStyle)
+        state.boards.append(makeBoard("b", active: false))
+        XCTAssertFalse(state.canCreateStyle)
+        await state.redeemInvite("https://app.quenya.co.uk/open")
+        XCTAssertEqual(state.authPhase, .signedIn)
+        XCTAssertEqual(state.activeBoard?.id, "a")
+        state.user?.maxStyles = nil
+        XCTAssertTrue(state.canCreateStyle)
+    }
+
+    func testRedeemedTokenSurvivesTemporaryAccountFailure() async {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        state.api.tokenStore.clear()
+        StubURLProtocol.setResponse(json: #"{"token":"saved","user":{"id":"u","name":"Tester","role":"tester"}}"#)
+        StubURLProtocol.holdRequests(path: "/api/me")
+        let login = Task { await state.redeemInvite("invite") }
+        await waitForPending(path: "/api/me", count: 1)
+        StubURLProtocol.completeNext(path: "/api/me", status: 503, json: #"{"detail":"Offline"}"#)
+        await login.value
+        XCTAssertEqual(state.api.tokenStore.token(), "saved")
+        guard case .failed = state.authPhase else { return XCTFail("Expected a retryable failure") }
+    }
+
     func testTesterStyleLimitSurfacesInBriefError() async {
         let store = InMemoryTokenStore("test-token")
         let configuration = URLSessionConfiguration.ephemeral

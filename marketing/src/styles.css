@@ -1,5 +1,5 @@
 :root {
-  font-family: "Schibsted Grotesk", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   color: #f2ece3;
   background: #0e0c0a;
   font-synthesis: none;
@@ -44,7 +44,7 @@ body {
 body,
 button,
 input {
-  font-family: "Schibsted Grotesk", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
 
 button,
@@ -658,31 +658,6 @@ img {
   font-variant-numeric: tabular-nums;
 }
 
-.outfit-total {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 2rem;
-  padding-top: 1.45rem;
-}
-
-.outfit-total > div {
-  display: grid;
-  gap: 0.15rem;
-}
-
-.total-label {
-  color: var(--soft);
-  font-size: 0.86rem;
-}
-
-.outfit-total strong {
-  font-size: 1.55rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-}
-
 .faq-layout {
   display: grid;
   grid-template-columns: minmax(240px, 0.7fr) minmax(0, 1.3fr);
@@ -1216,21 +1191,6 @@ img {
     font-size: 0.82rem;
   }
 
-  .outfit-total {
-    margin-top: 1.45rem;
-    padding-top: 1.1rem;
-  }
-
-  .outfit-total strong {
-    font-size: 1.35rem;
-  }
-
-  .outfit-total .button {
-    min-height: 44px;
-    padding-inline: 0.95rem;
-    font-size: 0.83rem;
-  }
-
   .faq-layout {
     grid-template-columns: 1fr;
     gap: 1.5rem;
@@ -1522,7 +1482,7 @@ body:has(.poster) .site-header {
 }
 
 body:has(.poster) .brand-name {
-  font: 900 .85em/1 "Schibsted Grotesk", sans-serif;
+  font: 900 .85em/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   text-transform: uppercase;
   letter-spacing: -.075em;
 }
@@ -1532,27 +1492,49 @@ body:has(.print-hero) .brand-name {
 }
 
 .colophon {
+  position: relative;
+  overflow: hidden;
   margin-top: clamp(4rem, 8vw, 8rem);
-  padding: 2.5rem 0;
-  border-top: 1px solid var(--raised-2);
-  color: var(--soft);
-  font-size: .9rem;
+  border-top: 1px solid #dbcdba;
+  color: #31241b;
+  background: #fcf2e3;
+  font-size: .95rem;
 }
-
-.colophon-line, .colophon nav {
+.colophon nav {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: start;
   justify-content: space-between;
-  gap: .8rem 2rem;
+  gap: 1.5rem .5rem;
+  padding: 5vw 5.8vw 0;
+}
+.colophon nav > div { display: grid; padding-top: .8vw; }
+.colophon .wordmark-small {
+  margin-right: 6vw;
+  font-size: 10vw;
+  line-height: .94;
+  letter-spacing: -.075em;
+  color: inherit;
+}
+.colophon small { margin-top: 1.7vw; color: #705944; font-size: .83rem; }
+.colophon a { width: fit-content; min-height: 34px; text-decoration: none; }
+.colophon a:hover { text-decoration: underline; }
+.colophon .back-top { min-width: 44px; min-height: 44px; text-align: center; font: 2.2rem/1 "Times New Roman", serif; }
+.colophon img { width: 100%; height: auto; max-width: none; }
+@media (max-width: 750px) {
+  .colophon nav { flex-wrap: wrap; padding-top: 2.25rem; font-size: .86rem; }
+  .colophon nav > div:first-child { width: 100%; }
+  .colophon a { min-height: 40px; }
+  .colophon .wordmark-small { font-size: 23vw; margin: 0; }
+  .colophon small { margin-top: 1rem; }
+  .colophon .back-top { position: absolute; top: 2.25rem; right: 5.8vw; }
+  .colophon img { margin: 1.5rem 0 0 -52%; width: 170%; height: 43vw; }
 }
 
-.colophon-line + .colophon-line { margin-top: 2rem; }
-.colophon .wordmark-small { font-size: clamp(3rem, 6vw, 5rem); }
-.colophon a { text-decoration: none; }
-.colophon a:hover { color: var(--text); text-decoration: underline; }
-.colophon nav { margin-left: auto; }
-@media (max-width: 580px) {
-  .colophon nav { width: 100%; order: -1; }
-  .colophon-line + .colophon-line { margin-top: 1.25rem; }
+.photo-missing {
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  font-style: italic;
+  text-align: center;
 }
+.outfit-photo .photo-missing { position: absolute; inset: 0; }

@@ -39,7 +39,6 @@ struct RootTabs: View {
                 VStack(alignment: .leading, spacing: 16) {
                     H3(text: "Couldn't reach Quenya.")
                     ErrorPanel(message: message) { Task { await state.retryLaunch() } }
-                    PillButton(title: "Retry", primary: true) { Task { await state.retryLaunch() } }
                     if state.isDebug { DebugSettingsView() }
                 }
                 .padding(24)
@@ -136,7 +135,7 @@ struct RootTabs: View {
     private var swipeContent: some View {
         if state.picking {
             StylePickerView()
-        } else if state.hasProfile {
+        } else if state.hasProfile || state.activeBoard != nil {
             DeckView()
                 .id(state.deckKey)
         } else {

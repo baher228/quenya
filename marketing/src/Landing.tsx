@@ -5,7 +5,8 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { looks, type Garment } from "./looks";
+import { deckItems, looks, type Garment } from "./looks";
+import { Lookbook } from "./Lookbook";
 import { PrintHero } from "./PrintHero";
 import { PosterHero } from "./PosterHero";
 import { faq } from "./content";
@@ -14,17 +15,6 @@ import { WaitlistForm } from "./WaitlistForm";
 
 type SwipeDirection = "keep" | "pass";
 
-const SWIPES_BEFORE_PREVIEW = 5;
-// Mix silhouettes across two passes through the six collections.
-const deckItems = [
-  [1, 0], [4, 1], [3, 2], [2, 3], [0, 0], [5, 1],
-  [4, 2], [3, 3], [2, 0], [1, 1], [5, 2], [0, 3],
-].map(([lookIndex, slot]) => ({
-  ...looks[lookIndex].layers[slot][0],
-  style: looks[lookIndex].style,
-  lookIndex,
-  slot,
-}));
 
 type Selection = { index: number; revision: number; shoeIndex: number; anchor: number };
 
@@ -45,6 +35,20 @@ function displayTitle(title: string) {
   return title.replace(/^(Men's|Women's)\s+/i, "");
 }
 
+function GarmentPhoto({ src, hero = false }: { src: string; hero?: boolean }) {
+  const [missing, setMissing] = useState(false);
+  const ref = useRef<HTMLImageElement>(null);
+  // A prerendered image can fail before React attaches its error handler.
+  useEffect(() => {
+    const image = ref.current;
+    if (image?.complete && !image.naturalWidth) setMissing(true);
+  }, []);
+  const name = hero ? "deck-photo" : "outfit-image-current";
+  if (missing) return <span className={`${name} photo-missing`}>Photo unavailable</span>;
+  return <img ref={ref} className={name} src={src} alt="" loading={hero ? "eager" : "lazy"}
+    decoding="async" draggable={false} onError={() => setMissing(true)} />;
+}
+
 function useReducedMotion() {
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -59,7 +63,7 @@ function useReducedMotion() {
   return reducedMotion;
 }
 
-function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: number) => void }) {
+function Hero() {
   const reducedMotion = useReducedMotion();
   const [dealIn, setDealIn] = useState(true);
   const [cardIndex, setCardIndex] = useState(0);
@@ -80,15 +84,6 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
   const timerRef = useRef<number | null>(null);
   const flyingRef = useRef(false);
   const [saved, setSaved] = useState<number[]>([]);
-  const [swipes, setSwipes] = useState(0);
-  const [previewed, setPreviewed] = useState(false);
-
-  function preview(index: number) {
-    setPreviewed(true);
-    const { lookIndex, slot } = deckItems[index];
-    onKeep(lookIndex, 0, slot);
-  }
-
   const current = deckItems[cardIndex % deckItems.length];
 
   useEffect(() => {
@@ -96,7 +91,7 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
       setDealIn(false);
       return;
     }
-    const dealTimer = window.setTimeout(() => setDealIn(false), 680);
+    const dealTimer = window.setTimeout(() => setDealIn(false), 1600);
     return () => window.clearTimeout(dealTimer);
   }, [reducedMotion]);
 
@@ -162,11 +157,6 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
         : saved;
       setSaved(next);
       setCardIndex(index => (index + 1) % deckItems.length);
-      setSwipes(count => count + 1);
-      // Only guide visitors once. Returning to the deck leaves them in control.
-      if (!previewed && swipes + 1 >= SWIPES_BEFORE_PREVIEW && next.length) {
-        preview(next[0]);
-      }
     }
 
     if (reducedMotion || !card) {
@@ -197,7 +187,7 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (flyingRef.current || event.button !== 0) return;
+    if (flyingRef.current || !event.isPrimary || event.button !== 0) return;
     if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
     setSpringing(false);
@@ -236,7 +226,7 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
     const velocity = Math.abs(finalVelocity) > 0.05 ? finalVelocity : start.velocity;
     pointer.current = null;
     setDragging(false);
-    if (Math.abs(distance) > 104 || Math.abs(velocity) > 0.62) {
+    if (Math.abs(distance) > 104 || (Math.abs(distance) > 24 && Math.abs(velocity) > 0.62 && velocity * distance > 0 && elapsed < 100)) {
       resolveSwipe(distance >= 0 ? "keep" : "pass", event.currentTarget, velocity);
     } else {
       springBack(distance, velocity);
@@ -253,6 +243,7 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "ArrowRight") {
       event.preventDefault();
       resolveSwipe("keep");
@@ -271,11 +262,9 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-inner page-width">
         <div className="hero-copy">
-          <span className="edition">Personal styling · UK</span>
           <h1 id="hero-title" tabIndex={-1}>Describe a look.<em>Make it yours.</em></h1>
           <p className="hero-lede">
-            Quenya finds new and second-hand clothes across UK shops and Vinted.
-            Each swipe helps it learn your taste and build outfits around what you keep.
+            Quenya finds pieces from UK shops and Vinted, learns your taste as you swipe and builds outfits around what you keep.
           </p>
           <a className="button button-primary hero-cta" href="#waitlist">Join the waitlist</a>
         </div>
@@ -306,6 +295,7 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
                   onPointerMove={isTop ? onPointerMove : undefined}
                   onPointerUp={isTop ? onPointerUp : undefined}
                   onPointerCancel={isTop ? onPointerCancel : undefined}
+                  onLostPointerCapture={isTop ? onPointerCancel : undefined}
                   onKeyDown={isTop ? onKeyDown : undefined}
                 >
                   {isTop && (
@@ -328,16 +318,9 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
                       >Pass</span>
                     </>
                   )}
-                  <img
-                    className="deck-photo"
-                    src={item.src}
-                    alt=""
-                    loading="eager"
-                    decoding="async"
-                    draggable={false}
-                  />
+                  <GarmentPhoto key={item.src} src={item.src} hero />
                   <div className="deck-caption" aria-live={isTop ? "polite" : undefined}>
-                    <span className="deck-brand">{displayBrand(item.brand)}</span>
+                    <span className="deck-brand">{displayBrand(item.brand)}{item.condition === "second-hand" && " · Second-hand"}</span>
                     <strong>{displayTitle(item.title)}</strong>
                     <span className="deck-price">{formatPrice(item.price)} <span>{item.style}</span></span>
                   </div>
@@ -352,20 +335,17 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
           </div>
           <div className="saved-pieces">
             {saved.length > 0 && (
-              <div className="saved-row" role="group" aria-label="See a kept piece styled">
+              <div className="saved-row" role="group" aria-label="Kept pieces">
                 {saved.map(index => (
                   <button key={index} type="button" disabled={!!flying}
-                    aria-label={`Style ${deckItems[index].title}`} onClick={() => preview(index)}>
+                    aria-label={`Remove ${deckItems[index].title} from kept pieces`} onClick={() => setSaved(items => items.filter(i => i !== index))}>
                     <img src={deckItems[index].src} alt="" />
                   </button>
                 ))}
               </div>
             )}
             <span role="status">
-              {!saved.length ? "Swipe right to keep a piece or left to pass."
-                : !previewed && swipes < SWIPES_BEFORE_PREVIEW
-                  ? `Outfit preview in ${SWIPES_BEFORE_PREVIEW - swipes} more ${swipes === SWIPES_BEFORE_PREVIEW - 1 ? "swipe" : "swipes"}. Tap a pick to see it now.`
-                  : "Choose a kept piece to see it styled."}
+              {saved.length ? "Tap a kept piece to remove it." : "Swipe right to keep, left to pass."}
             </span>
           </div>
         </div>
@@ -385,7 +365,6 @@ function OutfitPanel({ index: initial, revision, shoeIndex, anchor }: Selection)
   const [swapActive, setSwapActive] = useState(false);
   const swapTimerRef = useRef<number | null>(null);
   const selected = slots.map((index, slot) => look.layers[slot][index]);
-  const total = selected.reduce((sum, item) => sum + item.price, 0);
 
   useEffect(() => () => {
     if (swapTimerRef.current !== null) window.clearTimeout(swapTimerRef.current);
@@ -422,7 +401,6 @@ function OutfitPanel({ index: initial, revision, shoeIndex, anchor }: Selection)
   }
 
   function toggleLock(slot: number) {
-    if (swapping !== null) return;
     setLocked(current => current.map((value, index) => index === slot ? !value : value));
   }
 
@@ -439,7 +417,7 @@ function OutfitPanel({ index: initial, revision, shoeIndex, anchor }: Selection)
       </div>
       <div className="outfit-grid">
         {selected.map((item, slot) => (
-          <figure
+          <div
             className={[
               "outfit-item",
               locked[slot] ? "is-locked" : "",
@@ -452,27 +430,20 @@ function OutfitPanel({ index: initial, revision, shoeIndex, anchor }: Selection)
               {swapping?.slot === slot && (
                 <img className="outfit-image-previous" src={swapping.previous.src} alt="" aria-hidden="true" />
               )}
-              <img
-                className="outfit-image-current"
-                src={item.src}
-                alt={item.brand + " " + item.title}
-                loading="lazy"
-                decoding="async"
-              />
+              <GarmentPhoto key={item.src} src={item.src} />
             </div>
-            <figcaption className="outfit-caption">
-              <span className="outfit-brand">{displayBrand(item.brand)}</span>
+            <div className="outfit-caption" aria-live="polite" aria-atomic="true">
+              <span className="outfit-brand">{displayBrand(item.brand)}{item.condition === "second-hand" && " · Second-hand"}</span>
               <span className="outfit-title">{displayTitle(item.title)}</span>
               <span className="outfit-price">{formatPrice(item.price)}</span>
-            </figcaption>
+            </div>
             <div className="outfit-controls">
               <button
                 className="outfit-control"
                 type="button"
                 aria-pressed={locked[slot]}
-                aria-label={`${locked[slot] ? "Unlock" : "Lock"} ${displayBrand(item.brand)} ${displayTitle(item.title)}`}
+                aria-label={`${locked[slot] ? "Locked" : "Lock"} ${displayBrand(item.brand)} ${displayTitle(item.title)}`}
                 onClick={() => toggleLock(slot)}
-                disabled={swapping !== null}
               >
                 {locked[slot] ? "Locked" : "Lock"}
               </button>
@@ -481,20 +452,14 @@ function OutfitPanel({ index: initial, revision, shoeIndex, anchor }: Selection)
                 type="button"
                 aria-label={`Swap ${displayBrand(item.brand)} ${displayTitle(item.title)}`}
                 onClick={() => swapSlot(slot)}
-                disabled={locked[slot] || swapping !== null}
+                disabled={locked[slot]}
+                aria-disabled={locked[slot] || swapping !== null}
               >
                 Swap
               </button>
             </div>
-          </figure>
+          </div>
         ))}
-      </div>
-      <div className="outfit-total">
-        <div>
-          <span className="total-label">Sample total</span>
-          <strong aria-live="polite">{formatPrice(total)}</strong>
-        </div>
-        <a className="button button-secondary" href="#waitlist">Join the waitlist</a>
       </div>
     </div>
   );
@@ -514,9 +479,8 @@ function OutfitSection({ selection }: { selection: Selection }) {
     <section className="outfit-section section-space" id="outfits" aria-labelledby="outfit-title">
       <div className="section-heading page-width">
         <div>
-          <span className="edition">The collections</span>
           <h2 id="outfit-title" tabIndex={-1} ref={heading}>See it styled.</h2>
-          <p>Explore six sample looks. Lock a favourite, swap a piece and see how the price changes.</p>
+          <p>Lock your favourite piece and swap the rest. Try another style for a fresh look.</p>
         </div>
         <a href="#hero-title">Try another piece ↑</a>
       </div>
@@ -532,7 +496,6 @@ function FAQSection() {
         <div className="section-heading">
           <div>
             <h2 id="faq-title">A few questions.</h2>
-            <p>What to know before you join the waitlist.</p>
           </div>
         </div>
         <div className="faq-list">
@@ -559,7 +522,7 @@ function WaitlistSection() {
       <div className="waitlist-panel page-width">
         <div className="waitlist-copy">
           <h2 id="waitlist-title">Get early access.</h2>
-          <p>Describe your style, set an outfit budget and choose how much second-hand clothing to include. Join the waitlist and we’ll email you when a place opens up.</p>
+          <p>Join the private beta to try Quenya with your own brief, favourite brands and budget. We’ll email you when a place opens up.</p>
         </div>
         <WaitlistForm />
       </div>
@@ -580,7 +543,7 @@ export function Landing() {
   return (
     <Page home>
       <Opening onKeep={showOutfit} />
-      <OutfitSection selection={selection} />
+      {Opening === Hero ? <Lookbook /> : <OutfitSection selection={selection} />}
       <FAQSection />
       <WaitlistSection />
     </Page>
