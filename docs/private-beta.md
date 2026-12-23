@@ -22,6 +22,12 @@ The runner uses loopback ports 5413, 5414 and 8472, a new temporary SQLite datab
 
 The rehearsal exercises the Swift client, not SwiftUI taps. For visual review, use the [Xcode instructions](../ios/README.md) and **Quenya Demo** with the separate local fixture service. For regular app testing, use **Quenya** with a dedicated test API and the Debug launch argument `-QuenyaAPIBaseURL http://127.0.0.1:8000`. Verify the destination before redeeming the test invite. Without an override the regular app uses production. Do not use real customer or payment details.
 
+## Curate the outfit edit
+
+Open `/admin#looks` as staff. **Liked outfits** lists active testers’ saved looks with the most recently created first. Check the photos and permissions, enter a public title without personal details, then choose **Feature on website**. Reload the landing page and scroll to **The outfit edit**. Use **Remove from website** to withdraw a look. The latest 24 eligible selections precede the six built-in looks, with six shown at a time. Product images use the original shop URLs and can expire.
+
+The landing page demo loops through the current pieces. Kept pieces stay in the tab until removed or refreshed. They do not change the public edit. The gallery endpoint returns only product names, brands, image URLs and staff captions. A changed set of pieces no longer matches the reviewed selection. Revoked testers and rejected outfits are excluded.
+
 ## Review the journey
 
 1. Sign up with a test address. Approve it once as staff and redeem the link in the app. Verify a revoked link fails. Sign out and switch testers to check isolation.
@@ -41,7 +47,7 @@ The rehearsal exercises the Swift client, not SwiftUI taps. For visual review, u
 
 A proposal, swap, reopened outfit, checkout preview and confirmation use current catalogue rows. For hosts outside the list there is no fresh shop request. An explicit stock signal and a usable size checked within 15 minutes are required for confirmation. Approved pages require unambiguous product data. Unverified stock can still appear with a warning. No check reserves stock.
 
-Run `python -m app.migrate` from `backend` twice on a disposable PostgreSQL database with pgvector. The second run should report up to date at `0008_test_orders`. The PostgreSQL CI job uses a dedicated service. **Never point QUENYA_TEST_PG_URL at a shared database.** The test fixture drops the quenya schema between tests.
+Run `python -m app.migrate` from `backend` twice on a disposable PostgreSQL database with pgvector. The second run should report up to date at `0009_gallery`. The PostgreSQL CI job uses a dedicated service. **Never point QUENYA_TEST_PG_URL at a shared database.** The test fixture drops the quenya schema between tests.
 
 To pause, set the order switch to 0 and restart the API. Preserve the database and test-order history. For a full rollback restore the previous API, static builds and app build together. The order table is additive and can stay in place. Recheck `/api/ready`, staff authentication and invitation handoff. Resume only after testing the intended build again in isolation.
 

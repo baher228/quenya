@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { deckItems, looks, type Garment } from "./looks";
+import { Lookbook } from "./Lookbook";
 import { PrintHero } from "./PrintHero";
 import { PosterHero } from "./PosterHero";
 import { faq } from "./content";
@@ -14,7 +15,7 @@ import { WaitlistForm } from "./WaitlistForm";
 
 type SwipeDirection = "keep" | "pass";
 
-const SWIPES_BEFORE_PREVIEW = 5;
+
 type Selection = { index: number; revision: number; shoeIndex: number; anchor: number };
 
 function formatPrice(price: number) {
@@ -62,7 +63,7 @@ function useReducedMotion() {
   return reducedMotion;
 }
 
-function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: number) => void }) {
+function Hero() {
   const reducedMotion = useReducedMotion();
   const [dealIn, setDealIn] = useState(true);
   const [cardIndex, setCardIndex] = useState(0);
@@ -83,15 +84,6 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
   const timerRef = useRef<number | null>(null);
   const flyingRef = useRef(false);
   const [saved, setSaved] = useState<number[]>([]);
-  const [swipes, setSwipes] = useState(0);
-  const [previewed, setPreviewed] = useState(false);
-
-  function preview(index: number) {
-    setPreviewed(true);
-    const { lookIndex, slot } = deckItems[index];
-    onKeep(lookIndex, 0, slot);
-  }
-
   const current = deckItems[cardIndex % deckItems.length];
 
   useEffect(() => {
@@ -99,7 +91,7 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
       setDealIn(false);
       return;
     }
-    const dealTimer = window.setTimeout(() => setDealIn(false), 680);
+    const dealTimer = window.setTimeout(() => setDealIn(false), 1600);
     return () => window.clearTimeout(dealTimer);
   }, [reducedMotion]);
 
@@ -165,11 +157,6 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
         : saved;
       setSaved(next);
       setCardIndex(index => (index + 1) % deckItems.length);
-      setSwipes(count => count + 1);
-      // Only guide visitors once. Returning to the deck leaves them in control.
-      if (!previewed && swipes + 1 >= SWIPES_BEFORE_PREVIEW && next.length) {
-        preview(next[0]);
-      }
     }
 
     if (reducedMotion || !card) {
@@ -348,20 +335,17 @@ function Hero({ onKeep }: { onKeep: (index: number, shoeIndex: number, anchor: n
           </div>
           <div className="saved-pieces">
             {saved.length > 0 && (
-              <div className="saved-row" role="group" aria-label="See a kept piece styled">
+              <div className="saved-row" role="group" aria-label="Kept pieces">
                 {saved.map(index => (
                   <button key={index} type="button" disabled={!!flying}
-                    aria-label={`Style ${deckItems[index].title}`} onClick={() => preview(index)}>
+                    aria-label={`Remove ${deckItems[index].title} from kept pieces`} onClick={() => setSaved(items => items.filter(i => i !== index))}>
                     <img src={deckItems[index].src} alt="" />
                   </button>
                 ))}
               </div>
             )}
             <span role="status">
-              {!saved.length ? "Sample pieces. Swipe right to keep."
-                : !previewed && swipes < SWIPES_BEFORE_PREVIEW
-                  ? `Outfit preview in ${SWIPES_BEFORE_PREVIEW - swipes} more ${swipes === SWIPES_BEFORE_PREVIEW - 1 ? "swipe" : "swipes"}. Or pick a saved piece.`
-                  : "Choose a kept piece to see it styled."}
+              {saved.length ? "Tap a kept piece to remove it." : "Swipe right to keep, left to pass."}
             </span>
           </div>
         </div>
@@ -559,7 +543,7 @@ export function Landing() {
   return (
     <Page home>
       <Opening onKeep={showOutfit} />
-      <OutfitSection selection={selection} />
+      {Opening === Hero ? <Lookbook /> : <OutfitSection selection={selection} />}
       <FAQSection />
       <WaitlistSection />
     </Page>

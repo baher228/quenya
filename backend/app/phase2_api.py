@@ -2352,6 +2352,10 @@ def _wipe_owner_data(owner_id: str | None) -> None:
             connection.execute("DELETE FROM test_orders WHERE owner_id=?", (owner_id,))
             profiles = "(SELECT id FROM profiles WHERE kind='user' AND owner_id=?)"
             connection.execute(
+                "DELETE FROM featured_outfits WHERE outfit_id IN "
+                f"(SELECT id FROM outfits WHERE profile_id IN {profiles})", (owner_id,)
+            )
+            connection.execute(
                 f"DELETE FROM fetch_jobs WHERE profile_id IN {profiles}", (owner_id,)
             )
             connection.execute(
@@ -2383,6 +2387,7 @@ def _wipe_owner_data(owner_id: str | None) -> None:
                 "DELETE FROM profiles WHERE kind='user' AND owner_id=?", (owner_id,)
             )
             return
+        connection.execute("DELETE FROM featured_outfits")
         connection.execute("DELETE FROM fetch_jobs")
         connection.execute("DELETE FROM jobs")
         connection.execute("DELETE FROM routes WHERE profile_kind='user'")

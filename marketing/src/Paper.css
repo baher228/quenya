@@ -124,15 +124,6 @@
     .hero-lede { font-size: 1.125rem; }
     .deck-stage { height: clamp(390px, min(44vw, 100svh - 18rem), 594px); }
     .deck-card { width: min(78%, 368px); }
-    .hero + .outfit-section { margin-top: 1.5rem; }
-    .hero + .outfit-section .section-heading > div {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 1rem 3vw;
-    }
-    .hero + .outfit-section .section-heading p { margin: 0; max-width: 36ch; }
-    .hero + .outfit-section .section-heading { align-items: center; }
   }
   #hero-title, #outfit-title { scroll-margin-top: 0; }
   @media (max-width: 720px) {
@@ -189,3 +180,36 @@ body:has(.print-hero, .poster) {
     margin: .55rem;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .deck-stage.is-dealing .deck-card--top {
+    animation: card-deal 560ms var(--ease-ui) 140ms both, swipe-hint 800ms ease-in-out 750ms;
+  }
+}
+@keyframes swipe-hint {
+  0%,100% { translate: 0; rotate: 0deg; }
+  26% { translate: 15px; rotate: 2deg; }
+  60% { translate: -12px; rotate: -1.6deg; }
+  84% { translate: 3px; rotate: .4deg; }
+}
+.hero .saved-row { flex-wrap: nowrap; overflow-x: auto; justify-content: safe center; padding: 2px; }
+.hero .saved-row button { flex: none; }
+.lookbook { padding-top: 2rem; }
+.lookbook header { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.8rem; margin-bottom:2rem; }
+.lookbook h2 { font: clamp(2.6rem,5.4vw,5rem)/1 var(--book); letter-spacing:-.045em; margin:0; }
+.lookbook header a { color:var(--soft); text-underline-offset:4px; }
+.lookbook-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3rem 2vw; margin-bottom:2rem; }
+.lookbook-plate { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr; aspect-ratio: .9; padding:5%; background:#f4e7d4; }
+.lookbook-plate img { width:100%; height:100%; min-height:0; object-fit:contain; mix-blend-mode:multiply; }
+.lookbook-plate[data-count="4"] img:nth-child(odd) { rotate:-5deg; }
+.lookbook-plate[data-count="4"] img:nth-child(even) { rotate:4deg; }
+.lookbook-plate[data-count="3"] img:nth-child(2) { grid-row:span 2; }
+.lookbook summary { display:flex; align-items:baseline; gap:.65rem; cursor:pointer; font:1.55rem/1.2 var(--book); letter-spacing:-.035em; padding:1rem 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.lookbook summary::-webkit-details-marker { display:none; }
+.lookbook summary small { font: .8rem system-ui; color:var(--mute); }
+.lookbook summary::after { content:"+"; margin-left:auto; }
+.lookbook details[open] summary::after { content:"−"; }
+.lookbook details p { display:flex; justify-content:space-between; gap:.5rem; font-size:.9rem; overflow-wrap:anywhere; }
+.lookbook details em { color:var(--mute); }
+@media (max-width:980px) { .lookbook-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:600px) { .lookbook-grid { grid-template-columns:1fr; gap:1.5rem; } }

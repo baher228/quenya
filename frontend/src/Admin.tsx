@@ -1,3 +1,4 @@
+import LikedOutfits from "./LikedOutfits";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type AdminUser, type AdminWaitlistEntry, type User } from "./api";
 import TestOrders from "./AdminOrders";
@@ -22,9 +23,9 @@ function emailInvite(email: string, inviteUrl: string) {
 }
 
 export default function AdminApp() {
-  const [showOrders, setShowOrders] = useState(() => window.location.hash === "#orders");
+  const [view, setView] = useState(() => window.location.hash);
   useEffect(() => {
-    const syncView = () => setShowOrders(window.location.hash === "#orders");
+    const syncView = () => setView(window.location.hash);
     window.addEventListener("hashchange", syncView);
     return () => window.removeEventListener("hashchange", syncView);
   }, []);
@@ -393,10 +394,11 @@ export default function AdminApp() {
           )}
 
           <div className="admin-views" role="group" aria-label="Admin view">
-            <button aria-pressed={!showOrders} onClick={() => { window.location.hash = "access"; }}>Tester access</button>
-            <button aria-pressed={showOrders} onClick={() => { window.location.hash = "orders"; }}>Test orders</button>
+            <button aria-pressed={view !== "#orders" && view !== "#looks"} onClick={() => { window.location.hash = "access"; }}>Tester access</button>
+            <button aria-pressed={view === "#orders"} onClick={() => { window.location.hash = "orders"; }}>Test orders</button>
+            <button aria-pressed={view === "#looks"} onClick={() => { window.location.hash = "looks"; }}>Liked outfits</button>
           </div>
-          {showOrders ? <TestOrders onUnauthorized={() => setUser(null)} /> : <>
+          {view === "#looks" ? <LikedOutfits /> : view === "#orders" ? <TestOrders onUnauthorized={() => setUser(null)} /> : <>
           <section className="admin-section">
             <div className="admin-section-head">
               <div>

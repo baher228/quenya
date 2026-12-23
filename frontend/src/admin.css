@@ -170,3 +170,10 @@
   .order-line { grid-template-columns: 1fr; gap: 8px; }
   .order-detail h3, .order-total { font-size: 20px; }
 }
+.admin-views { flex-wrap: wrap; }
+.review-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:24px; margin:20px 0; }
+.review-grid form { display:flex; flex-direction:column; gap:16px; padding:16px; border:1px solid var(--line); background:var(--surf); max-width:540px; }
+.review-grid form > div { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:auto; }
+.review-grid figure { margin:0; overflow-wrap:anywhere; }
+.review-grid img { width:100%; height:165px; object-fit:contain; }
+.review-grid input { width:100%; padding:10px; border:1px solid var(--line2); background:white; color:var(--text); }

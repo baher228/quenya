@@ -26,6 +26,7 @@ from app.config import (
     QUENYA_WARM_CACHES,
     TAVILY_API_KEY,
 )
+from app.gallery import router as gallery_router
 from app.images import (
     cached_image_path,
     r2_enabled,
@@ -384,3 +385,4 @@ app.include_router(phase2_router)
 app.include_router(accounts_router)
 app.include_router(vinted_proxy_router)
 app.include_router(waitlist_router)
+app.include_router(gallery_router)

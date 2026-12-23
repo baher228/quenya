@@ -247,3 +247,28 @@ def test_lowering_budget_blocks_stale_order(beta):
     db.update_profile_brief("style", {"budget_gbp": 160})
     _post(c, BASE, user, body, 409)
     assert c.get(QUEUE, headers=staff).json()["orders"] == []
+
+
+def test_feature_requires_review_and_only_shares_pieces(beta):
+    c, user, staff, _, body = beta
+    path = "/api/admin/liked-outfits"
+    public = "/api/featured-outfits"
+    oid = body["outfit_id"]
+    route = path + "/" + oid
+    assert c.get(public).json()["looks"] == []
+    db.set_outfit_verdict(oid, "like", None)
+    assert c.get(path, headers=user).status_code == 403
+    look = c.get(path, headers=staff).json()["looks"][0]
+    assert look["name"] is None and len(look["pieces"]) == 2
+    decision = dict(selection=look["selection"], caption="Sunday papers")
+    _post(c, route, user, decision, 403)
+    _post(c, route, staff, decision)
+    assert c.get(public).json()["looks"] == [dict(name="Sunday papers", pieces=look["pieces"])]
+    _post(c, route, staff, dict(decision, caption=None))
+    assert not c.get(public).json()["looks"]
+    _post(c, route, staff, decision)
+    db.update_outfit_pieces(oid, ["shoes"], 50)
+    assert not c.get(public).json()["looks"]
+    _post(c, route, staff, decision, 409)
+    db.set_outfit_verdict(oid, "reject", None)
+    assert not c.get(path, headers=staff).json()["looks"]
