@@ -853,7 +853,10 @@ final class AppState {
                 boardId: styleId
             )
             var updated = result.outfit
-            if updated.pieces.isEmpty { updated.pieces = outfit.pieces }
+            if updated.pieces.isEmpty || Set(updated.pieces.map(\.id)) == Set(outfit.pieces.map(\.id)) {
+                updated.pieces = outfit.pieces
+                updated.totalGbp = outfit.totalGbp
+            }
             updated.verdict = like ? "like" : "reject"
             if !like { updated.reason = reason }
             self.replace(outfit, with: updated, styleId: styleId)
