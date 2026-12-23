@@ -1946,7 +1946,8 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
 
     candidates = []
     # Bound remote stock checks while keeping alternatives for stale listings.
-    retain = 5
+    attempts = 5
+    retain = len(set(body.exclude_ids)) + attempts
     price_cap = item_price_ceiling(active["brief"], current)
     with db.live_catalogue_batches(slot=slot, max_price_gbp=price_cap) as batches:
         for batch in batches:
@@ -1957,7 +1958,7 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
             candidates = []
             counts = {}
             for item in ranked:
-                if item["id"] in excluded_ids or not valid_candidate(item):
+                if item["id"] in disliked_ids or not valid_candidate(item):
                     continue
                 subtype = base_layer_subtype(item) if role == "base" else "all"
                 if counts.get(subtype, 0) < retain:
@@ -1965,16 +1966,17 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
                     counts[subtype] = counts.get(subtype, 0) + 1
     if role == "base":
         candidates = _interleave_base_candidates(candidates)
+    candidates = [item for item in candidates if item["id"] not in excluded_ids][:attempts]
     if not candidates:
         raise HTTPException(status_code=409, detail="No eligible same-slot replacement")
     kept_ids = [key for key in outfit["piece_ids"] if key != body.item_id]
-    reloaded = db.get_items_with_tags(kept_ids + [item["id"] for item in candidates[:retain]])
+    reloaded = db.get_items_with_tags(kept_ids + [item["id"] for item in candidates])
     if any(key not in reloaded for key in kept_ids):
         raise HTTPException(409, "A piece disappeared. Rebuild this outfit.")
     brief = active["brief"]
     kept = verify_items([reloaded[key] for key in kept_ids], brief)
     subtotal = sum(pence(x["price_gbp"]) for x in kept)
-    for candidate in candidates[:retain]:
+    for candidate in candidates:
         replacement = reloaded.get(candidate["id"])
         if replacement is None:
             continue
