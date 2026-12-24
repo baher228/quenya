@@ -452,7 +452,7 @@ final class AppState {
             self.taste = TasteState(current: result.taste, history: [], counts: [:], core: nil)
             self.syncBriefWithActiveBoard()
             self.saveSessionSnapshot()
-            self.startDeckFetch(for: result.profileId)
+            if photos.isEmpty { self.startDeckFetch(for: result.profileId) }
             _ = await self.refreshBoards()
             guard self.activeBoard?.id == result.profileId else { return }
             _ = await self.refreshTaste(styleId: result.profileId)
@@ -461,6 +461,7 @@ final class AppState {
                 do { try await self.upload(photo, boardId: result.profileId) }
                 catch { self.showToast("Couldn't read a photo", lines: [error.localizedDescription]) }
             }
+            if !photos.isEmpty { self.startDeckFetch(for: result.profileId) }
             if let jobId = result.fetchJobId {
                 Task { await self.pollFetch(jobId) }
             }
