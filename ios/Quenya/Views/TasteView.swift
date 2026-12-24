@@ -204,7 +204,9 @@ struct TasteView: View {
         .background(alignment: .top) {
             Image("TasteWash")
                 .resizable()
-                .frame(height: 220)
+                .frame(height: 188)
+                .offset(y: -36)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, -18)
