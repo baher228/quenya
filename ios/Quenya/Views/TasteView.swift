@@ -30,14 +30,6 @@ struct TasteView: View {
                         .accessibilityHint("Edit your style brief")
                 }
                 styleHeader
-                if state.updating {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
-                        Text("Updating your taste…")
-                            .font(.system(size: 12))
-                            .foregroundStyle(QuenyaTheme.webMuted)
-                    }
-                }
                 if let error = state.tasteUpdateError {
                     ErrorPanel(
                         message: error,

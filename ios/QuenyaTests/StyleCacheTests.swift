@@ -4,6 +4,16 @@ import XCTest
 
 @MainActor
 final class StyleCacheTests: XCTestCase {
+    func testCachedUniqloChipRestoresProductPhotoWithoutSwatchPreview() throws {
+        let base = "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/483819"
+        var saved = item("uniqlo.com:483819")
+        saved.image = base + "/chip/goods_01_483819_chip.jpg?width=100"
+        saved.imagePreview = "old swatch"
+        let restored = try JSONDecoder().decode(Item.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(restored.imagePath, base + "/item/goods_01_483819_3x4.jpg")
+        XCTAssertNil(restored.imagePreview)
+    }
+
     func testSwipeOpensSavedCardAndRefillsBeforeSessionRefreshFinishes() async throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -32,15 +32,6 @@ struct DeckView: View {
             }
             .padding(.bottom, 10)
 
-            if state.updating {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
-                    Text("Updating your taste…")
-                        .font(.system(size: 12))
-                        .foregroundStyle(QuenyaTheme.webMuted)
-                }
-                .padding(.bottom, 8)
-            }
             if let error = state.tasteUpdateError {
                 ErrorPanel(
                     message: error,
@@ -139,7 +130,7 @@ private struct SwipeCard: View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 VStack(spacing: 0) {
-                    RemoteImage(path: item.imagePath, preview: item.imagePreview)
+                    RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.custom("Baskerville", size: 24)).lineLimit(2)
                         Text(item.brand ?? "Unbranded").lineLimit(1)

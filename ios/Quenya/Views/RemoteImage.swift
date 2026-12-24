@@ -205,15 +205,15 @@ struct RemoteImage: View {
             let previewImage = intermediate ?? ImageCache.shared.preview(for: preview)
             let didFail = failedPath != nil && failedPath == path
             ZStack {
-                if let previewImage {
+                if let previewImage, displayedImage == nil {
                     Image(uiImage: previewImage)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
                         .blur(radius: 3)
-                        .scaleEffect(1.03)
+                        .scaleEffect(contentMode == .fit ? 1 : 1.03)
                         .clipped()
                 } else {
-                    Rectangle().fill(QuenyaTheme.line)
+                    Rectangle().fill(contentMode == .fit ? QuenyaTheme.webSurface : QuenyaTheme.line)
                 }
                 if let displayedImage {
                     Image(uiImage: displayedImage)
