@@ -123,7 +123,7 @@ struct FindView: View {
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(QuenyaTheme.ink)
                         .padding(14)
-                        .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
+                        .background(QuenyaTheme.softFlax, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.webLine2, lineWidth: 1))
                         .contentShape(Rectangle())
                     }

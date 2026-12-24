@@ -16,7 +16,6 @@ struct BoardStrip: View {
                             title: "+ New",
                             selected: state.briefMode == .new && state.selectedTab == .brief,
                             dark: true,
-                            outlined: state.selectedTab == .outfits,
                             disabled: activating
                         ) {
                             state.startNewStyle()

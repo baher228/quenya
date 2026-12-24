@@ -35,7 +35,7 @@ struct RejectSheet: View {
                                 else { Image(systemName: "arrow.right").foregroundStyle(QuenyaTheme.rust) }
                             }
                             .padding(13)
-                            .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                            .background(QuenyaTheme.softFlax, in: RoundedRectangle(cornerRadius: 13))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

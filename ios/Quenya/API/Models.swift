@@ -240,6 +240,19 @@ struct Item: Codable, Identifiable, Equatable {
         tags = try c.decodeIfPresent(ItemTags.self, forKey: .tags)
         fetchedAt = try c.decodeIfPresent(String.self, forKey: .fetchedAt)
         origin = try c.decodeIfPresent(String.self, forKey: .origin)
+
+        // Saved decks and older API responses can still point at a colour chip.
+        if let path = imagePath, path.contains("/chip/"),
+           var url = URLComponents(string: path), url.host == "image.uniqlo.com",
+           url.path.range(of: #"^/UQ/ST3/WesternCommon/imagesgoods/([0-9]+)/chip/goods_[0-9]{2}_\1_chip\.jpg$"#,
+                          options: .regularExpression) != nil {
+            url.path = url.path.replacingOccurrences(of: "/chip/", with: "/item/")
+                .replacingOccurrences(of: "_chip.jpg", with: "_3x4.jpg")
+            url.query = nil
+            image = url.string
+            imageUrl = image
+            imagePreview = nil
+        }
     }
 }
 
