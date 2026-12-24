@@ -71,8 +71,8 @@ struct QuenyaApp: App {
         case "new":
             appState.startNewStyle()
         case "picker":
-            appState.picking = true
             appState.setTab(.swipe)
+            appState.picking = true
         case "swipe", "item":
             appState.picking = false
             appState.setTab(.swipe)
