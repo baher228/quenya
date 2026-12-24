@@ -39,9 +39,9 @@ struct QuenyaApp: App {
                     completedInitialLaunch = true
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    guard completedInitialLaunch else { return }
                     switch phase {
                     case .active:
+                        guard completedInitialLaunch else { return }
                         Task { await appState.sceneBecameActive() }
                     case .background:
                         Task { await appState.flushCache() }

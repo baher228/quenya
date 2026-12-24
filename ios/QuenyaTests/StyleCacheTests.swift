@@ -4,6 +4,37 @@ import XCTest
 
 @MainActor
 final class StyleCacheTests: XCTestCase {
+    func testSwipeOpensSavedCardAndRefillsBeforeSessionRefreshFinishes() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StyleCache(directory: directory)
+        cache.activate(userId: "u1")
+        cache.saveSession(sessionSnapshot(lastTab: .find))
+        var saved = item("saved")
+        saved.imagePreview = "data:image/jpeg;base64,AQ=="
+        cache.update("b1") { $0.deck = [saved] }
+        await cache.flush()
+
+        let (state, session) = makeState(cache: StyleCache(directory: directory))
+        defer { session.invalidateAndCancel() }
+        StubURLProtocol.setResponse(json: "{}")
+        StubURLProtocol.holdRequests(path: "/api/me")
+        StubURLProtocol.holdRequests(path: "/api/deck")
+        let launch = Task { await state.launch() }
+        await waitUntil { StubURLProtocol.pendingCount(path: "/api/deck") == 1 }
+        XCTAssertEqual(state.selectedTab, .find)
+        state.setTab(.swipe)
+        XCTAssertFalse(state.picking)
+        XCTAssertEqual(state.deck.first, saved)
+        StubURLProtocol.completeNext(path: "/api/deck", status: 200,
+                                     json: try itemsJSON([saved, item("next")]))
+        await waitUntil { !state.deckLoading }
+        XCTAssertEqual(state.deck.map(\.id), ["saved", "next"])
+        StubURLProtocol.completeNext(path: "/api/me", status: 503, json: "{}")
+        await launch.value
+        XCTAssertEqual(state.deck.first, saved)
+    }
+
     func testEnsureDeckUsesCachedItemsWithoutRequest() async {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
