@@ -3,7 +3,6 @@ import UIKit
 
 struct DeckView: View {
     @Environment(AppState.self) private var state
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedItem: Item?
     var body: some View {
@@ -51,9 +50,7 @@ struct DeckView: View {
                     .padding(.bottom, 8)
             }
 
-            GeometryReader { geometry in
-                let bucket = ImageCache.pixelBucket(for: geometry.size, scale: displayScale)
-                let ahead = state.deck.dropFirst(3).prefix(3).compactMap(\.imagePath)
+            GeometryReader { _ in
                 ZStack {
                     if state.deck.isEmpty && state.deckLoading {
                         LoadingLabel(title: "Picking pieces for you", dark: true)
@@ -106,9 +103,6 @@ struct DeckView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task(id: PrefetchKey(paths: ahead, bucket: bucket)) {
-                    await ImageCache.shared.prefetch(ahead, pixelBucket: bucket)
-                }
             }
             .frame(minHeight: 190)
         }
@@ -127,11 +121,6 @@ struct DeckView: View {
             state.commitSwipe(item, liked: liked)
         }
     }
-}
-
-private struct PrefetchKey: Equatable {
-    let paths: [String]
-    let bucket: Int
 }
 
 private struct SwipeCard: View {

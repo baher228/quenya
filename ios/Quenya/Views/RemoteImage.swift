@@ -2,6 +2,77 @@ import ImageIO
 import SwiftUI
 import UIKit
 
+// URLSession delivers chunks on a serial delegate queue. Decode just one small
+// intermediate frame for progressive JPEGs, sharing it with any prefetch caller.
+private final class ImageDownloads: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let shared = ImageDownloads()
+    static let previewReady = Notification.Name("QuenyaImagePreviewReady")
+
+    private final class Transfer {
+        var data = Data()
+        var nextScan = 16 * 1024
+        let completion: CheckedContinuation<Data?, Never>
+
+        init(_ completion: CheckedContinuation<Data?, Never>) {
+            self.completion = completion
+        }
+    }
+
+    private let queue = OperationQueue()
+    private var transfers: [Int: Transfer] = [:]
+    private var session: URLSession!
+
+    private override init() {
+        super.init()
+        queue.maxConcurrentOperationCount = 1
+        let config = URLSessionConfiguration.default
+        config.urlCache = URLCache(memoryCapacity: 8 << 20, diskCapacity: 160 << 20,
+                                   diskPath: "QuenyaImages")
+        session = URLSession(configuration: config, delegate: self, delegateQueue: queue)
+    }
+
+    func data(for url: URL) async -> Data? {
+        await withCheckedContinuation { completion in
+            queue.addOperation {
+                let task = self.session.dataTask(with: url)
+                self.transfers[task.taskIdentifier] = Transfer(completion)
+                task.resume()
+            }
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let transfer = transfers[dataTask.taskIdentifier] else { return }
+        transfer.data.append(data)
+        guard transfer.data.count >= transfer.nextScan, transfer.data.count <= 256 * 1024,
+              transfer.data.starts(with: [0xff, 0xd8]),
+              let url = dataTask.originalRequest?.url,
+              let response = dataTask.response as? HTTPURLResponse,
+              (200..<300).contains(response.statusCode) else { return }
+        transfer.nextScan = transfer.data.count * 3
+        let source = CGImageSourceCreateIncremental(nil)
+        CGImageSourceUpdateData(source, transfer.data as CFData, false)
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let jfif = properties[kCGImagePropertyJFIFDictionary] as? [CFString: Any],
+              jfif[kCGImagePropertyJFIFIsProgressive] as? Bool == true,
+              let frame = ImageCache.downsample(source, maxPixelSize: 240) else { return }
+        transfer.nextScan = Int.max
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: Self.previewReady, object: url, userInfo: ["frame": frame])
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let transfer = transfers.removeValue(forKey: task.taskIdentifier) else { return }
+        guard error == nil, let response = task.response as? HTTPURLResponse,
+              (200..<300).contains(response.statusCode) else {
+            transfer.completion.resume(returning: nil)
+            return
+        }
+        transfer.completion.resume(returning: transfer.data)
+    }
+}
+
 final class ImageCache: @unchecked Sendable {
     static let shared = ImageCache()
     private let cache = NSCache<NSString, UIImage>()
@@ -62,28 +133,37 @@ final class ImageCache: @unchecked Sendable {
     }
 
     private func download(_ url: URL, pixelBucket: Int) async -> UIImage? {
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
-            }
-            return Self.downsample(data, maxPixelSize: pixelBucket)
-        } catch {
-            return nil
-        }
+        guard let data = await ImageDownloads.shared.data(for: url) else { return nil }
+        return Self.downsample(data, maxPixelSize: pixelBucket)
     }
 
-    func prefetch(_ paths: [String], pixelBucket: Int) async {
-        let urls = paths.compactMap { URL(string: $0, relativeTo: AppConfig.baseURL)?.absoluteURL }
-        await withTaskGroup(of: Void.self) { group in
-            for url in urls {
-                group.addTaskUnlessCancelled { _ = await self.load(url, pixelBucket: pixelBucket) }
+    func prefetch(_ items: [Item], baseURL: URL) async -> [String: String] {
+        var previews: [String: String] = [:]
+        await withTaskGroup(of: (String, String?).self) { group in
+            for item in items {
+                guard !Task.isCancelled, let path = item.imagePath,
+                      let url = URL(string: path, relativeTo: baseURL)?.absoluteURL else { continue }
+                group.addTask {
+                    guard let image = await self.load(url, pixelBucket: 1_400),
+                          item.imagePreview == nil, item.source.lowercased() != "vinted",
+                          let thumbnail = await image.byPreparingThumbnail(ofSize: CGSize(width: 160, height: 160)),
+                          let jpeg = thumbnail.jpegData(compressionQuality: 0.65) else { return (path, nil) }
+                    return (path, "data:image/jpeg;base64," + jpeg.base64EncodedString())
+                }
+            }
+            for await (path, preview) in group {
+                if let preview { previews[path] = preview }
             }
         }
+        return previews
     }
 
     static func downsample(_ data: Data, maxPixelSize: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return downsample(source, maxPixelSize: maxPixelSize)
+    }
+
+    fileprivate static func downsample(_ source: CGImageSource, maxPixelSize: Int) -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,
@@ -106,6 +186,8 @@ struct RemoteImage: View {
     var preview: String? = nil
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
+    @State private var partial: UIImage?
+    @State private var partialURL: URL?
     @State private var loadedPath: String?
     @State private var failedPath: String?
 
@@ -119,15 +201,16 @@ struct RemoteImage: View {
                 ImageCache.shared.image(for: $0, pixelBucket: pixelBucket)
             }
             let displayedImage = (loadedPath == path ? image : nil) ?? cachedImage
-            let previewImage = ImageCache.shared.preview(for: preview)
+            let intermediate = partialURL == resolvedURL ? partial : nil
+            let previewImage = intermediate ?? ImageCache.shared.preview(for: preview)
             let didFail = failedPath != nil && failedPath == path
             ZStack {
                 if let previewImage {
                     Image(uiImage: previewImage)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
-                        .blur(radius: 14)
-                        .scaleEffect(1.12)
+                        .blur(radius: 3)
+                        .scaleEffect(1.03)
                         .clipped()
                 } else {
                     Rectangle().fill(QuenyaTheme.line)
@@ -138,12 +221,17 @@ struct RemoteImage: View {
                         .aspectRatio(contentMode: contentMode)
                         .transition(.opacity)
                 }
-                if displayedImage == nil && !didFail {
+                if displayedImage == nil && previewImage == nil && !didFail {
                     ProgressView().tint(.white.opacity(0.8))
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
+            .onReceive(NotificationCenter.default.publisher(for: ImageDownloads.previewReady)) { event in
+                guard let url = event.object as? URL, url == resolvedURL, displayedImage == nil else { return }
+                partialURL = url
+                partial = event.userInfo?["frame"] as? UIImage
+            }
             .task(id: "\(path ?? "")|\(pixelBucket)") {
                 guard let path,
                       let url = URL(string: path, relativeTo: AppConfig.baseURL)?.absoluteURL else {

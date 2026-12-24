@@ -123,6 +123,10 @@ struct RootTabs: View {
             }
         }
         .background(chromeBackground)
+        // Keep the next cards ready even when another tab is visible.
+        .task(id: [state.user?.id, state.activeBoard?.id] + state.deck.prefix(8).map(\.imagePath)) {
+            await state.preloadSwipeImages()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
         }

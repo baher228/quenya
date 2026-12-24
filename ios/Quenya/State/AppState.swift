@@ -68,8 +68,8 @@ final class AppState {
     private var outfitBuildID = UUID()
     private var deckLoadID = UUID()
     @ObservationIgnored private var deckRequest: (styleId: String, userId: String, task: Task<Void, Never>)?
-    private static let deckPageSize = 20
-    private static let deckRefillThreshold = 10
+    private static let deckPageSize = 32
+    private static let deckRefillThreshold = 18
     private var outfitGenerations: [String: UUID] = [:]
     private var outfitTasks: [String: [UUID: Task<Void, Error>]] = [:]
     private var outfitTaskBusyKeys: [String: [UUID: String]] = [:]
@@ -194,9 +194,8 @@ final class AppState {
             syncBriefWithActiveBoard()
             if let styleId = activeBoard?.id {
                 let snapshot = cache.snapshot(for: styleId)
-                if !snapshot.deck.isEmpty || !snapshot.outfits.isEmpty {
-                    picking = false
-                }
+                picking = false
+                startDeckFetch(for: styleId)
                 selectedTab = cachedSession.lastTab ?? (
                     !snapshot.deck.isEmpty || !snapshot.outfits.isEmpty ? .swipe : .brief
                 )
@@ -266,14 +265,12 @@ final class AppState {
             self.cache.activate(userId: redeemedUser.id)
             self.authPhase = .signedIn
             let boardsRefreshed = await self.refreshBoards()
+            if let styleId = self.activeBoard?.id {
+                self.picking = false
+                self.startDeckFetch(for: styleId)
+            }
             let tasteRefreshed = await self.refreshTaste()
             self.syncBriefWithActiveBoard()
-            if let styleId = self.activeBoard?.id {
-                let snapshot = self.cache.snapshot(for: styleId)
-                if !snapshot.deck.isEmpty || !snapshot.outfits.isEmpty {
-                    self.picking = false
-                }
-            }
             if boardsRefreshed && tasteRefreshed { self.saveSessionSnapshot() }
         }
         if !completed {
@@ -372,6 +369,7 @@ final class AppState {
     }
 
     func setTab(_ tab: AppTab) {
+        if tab == .swipe, activeBoard != nil { picking = false }
         selectedTab = tab
         if tab == .brief, let board = activeBoard {
             briefMode = .edit
@@ -454,6 +452,7 @@ final class AppState {
             self.taste = TasteState(current: result.taste, history: [], counts: [:], core: nil)
             self.syncBriefWithActiveBoard()
             self.saveSessionSnapshot()
+            self.startDeckFetch(for: result.profileId)
             _ = await self.refreshBoards()
             guard self.activeBoard?.id == result.profileId else { return }
             _ = await self.refreshTaste(styleId: result.profileId)
@@ -466,7 +465,6 @@ final class AppState {
                 Task { await self.pollFetch(jobId) }
             }
             self.saveSessionSnapshot()
-            if let styleId = self.activeBoard?.id { self.startDeckFetch(for: styleId) }
             self.deckKey += 1
             self.picking = false
             self.selectedTab = .swipe
@@ -499,6 +497,28 @@ final class AppState {
             try? await Task.sleep(for: .seconds(2))
         }
         fetchNote = nil
+    }
+
+    func preloadSwipeImages() async {
+        guard let styleId = activeBoard?.id, let owner = cache.userId else { return }
+        let cards = Array(deck.prefix(8))
+        // Prioritize the initial cards. Slower downloads farther ahead shouldn't
+        // delay saving the previews needed on the next launch.
+        for offset in stride(from: 0, to: cards.count, by: 3) {
+            let batch = Array(cards.dropFirst(offset).prefix(3))
+            let previews = await ImageCache.shared.prefetch(batch, baseURL: AppConfig.baseURL)
+            guard !Task.isCancelled, cache.userId == owner, activeBoard?.id == styleId else { return }
+            guard !previews.isEmpty else { continue }
+            cache.update(styleId) { snapshot in
+                for index in snapshot.deck.indices {
+                    let item = snapshot.deck[index]
+                    if item.source.lowercased() != "vinted", item.imagePreview == nil,
+                       let path = item.imagePath, let preview = previews[path] {
+                        snapshot.deck[index].imagePreview = preview
+                    }
+                }
+            }
+        }
     }
 
     func ensureDeck() async {
@@ -929,7 +949,7 @@ final class AppState {
 
     func sceneBecameActive() async {
         guard authPhase == .signedIn else { return }
-        await refreshDeckQuietly(maxAge: 600)
+        if let styleId = activeBoard?.id { startDeckFetch(for: styleId) }
     }
 
     func flushCache() async {
