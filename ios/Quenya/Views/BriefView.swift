@@ -245,19 +245,21 @@ private struct SegmentedChoice: View {
                 ForEach(options, id: \.0) { value, label in
                     Button { selected = value } label: {
                         Text(label)
-                            .font(.system(size: 14))
+                            .font(.system(size: 14, weight: selected == value ? .semibold : .regular))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .foregroundStyle(selected == value ? QuenyaTheme.webText : QuenyaTheme.webSegmentMuted)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .padding(.horizontal, 4)
-                            .background(selected == value ? QuenyaTheme.webSegmentSelected : .clear, in: RoundedRectangle(cornerRadius: 9))
+                            .background(selected == value ? QuenyaTheme.softFlax : .clear, in: RoundedRectangle(cornerRadius: 9))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected == value ? .isSelected : [])
                 }
             }
             .padding(3)
-            .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
+            .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 }

@@ -195,7 +195,7 @@ struct OutfitsView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(QuenyaTheme.webText)
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(QuenyaTheme.webSurface2, in: Capsule())
+                    .background(QuenyaTheme.softFlax, in: Capsule())
                     .overlay(Capsule().stroke(QuenyaTheme.webLine, lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -264,7 +264,7 @@ struct OutfitsView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.horizontal, 6)
-            .background(primary ? QuenyaTheme.webText : QuenyaTheme.webSurface2, in: Capsule())
+            .background(primary ? QuenyaTheme.webText : QuenyaTheme.softFlax, in: Capsule())
             .overlay(Capsule().stroke(primary ? Color.clear : QuenyaTheme.webLine, lineWidth: 1))
         }
         .buttonStyle(.plain)
