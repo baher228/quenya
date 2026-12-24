@@ -4,17 +4,9 @@ struct RootTabs: View {
     @Environment(AppState.self) private var state
 
     @State private var keyboardVisible = false
-    @State private var barHeight: CGFloat = 0
 
     private let chromeBackground = QuenyaTheme.webPhone
     private var showsCustomBar: Bool { !keyboardVisible }
-
-    @ViewBuilder
-    private var barSpacer: some View {
-        if showsCustomBar {
-            Color.clear.frame(height: barHeight)
-        }
-    }
 
     private var selection: Binding<AppTab> {
         Binding(
@@ -88,38 +80,28 @@ struct RootTabs: View {
             TabView(selection: selection) {
                 BriefView().tag(AppTab.brief)
                     .toolbar(.hidden, for: .tabBar)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { barSpacer }
                 swipeContent.tag(AppTab.swipe)
                     .toolbar(.hidden, for: .tabBar)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { barSpacer }
                 OutfitsView().tag(AppTab.outfits)
                     .toolbar(.hidden, for: .tabBar)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { barSpacer }
                 FindView().tag(AppTab.find)
                     .toolbar(.hidden, for: .tabBar)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { barSpacer }
                 TasteView().tag(AppTab.taste)
                     .toolbar(.hidden, for: .tabBar)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { barSpacer }
             }
             .overlay(alignment: .bottom) {
                 if let toast = state.toast {
-                    GeometryReader { geometry in
-                        ToastView(toast: toast) {
-                            state.toast = nil
-                            state.setTab(.taste)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, geometry.safeAreaInsets.bottom + (showsCustomBar ? barHeight + 12 : 12))
-                        .frame(maxHeight: .infinity, alignment: .bottom)
+                    ToastView(toast: toast) {
+                        state.toast = nil
+                        state.setTab(.taste)
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 12)
                 }
             }
-            .overlay(alignment: .bottom) {
-                if showsCustomBar {
-                    CustomTabBar(selection: state.selectedTab) { state.setTab($0) }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
-                }
+
+            if showsCustomBar {
+                CustomTabBar(selection: state.selectedTab) { state.setTab($0) }
             }
         }
         .background(chromeBackground)
