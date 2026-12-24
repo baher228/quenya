@@ -161,7 +161,7 @@ struct BriefView: View {
                                     .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(QuenyaTheme.ink)
                                     .frame(width: 70, height: 70)
-                                    .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(QuenyaTheme.softFlax, in: RoundedRectangle(cornerRadius: 12))
                             }
                         }
                     }
