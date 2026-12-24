@@ -184,6 +184,7 @@ private struct SwipeCard: View {
                 }
                     .allowsHitTesting(false)
             }
+            .contentShape(RoundedRectangle(cornerRadius: 18))
             .offset(x: dragX, y: dragY)
             .rotationEffect(.degrees(Double(dragX / 22)))
             .gesture(
