@@ -130,7 +130,7 @@ private struct SwipeCard: View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 VStack(spacing: 0) {
-                    RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
+                    RemoteImage(path: item.imagePath, contentMode: .fill, preview: item.imagePreview)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.custom("Baskerville", size: 24)).lineLimit(2)
                         Text(item.brand ?? "Unbranded").lineLimit(1)
@@ -144,6 +144,9 @@ private struct SwipeCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .foregroundStyle(QuenyaTheme.webText)
                     .padding(16)
+                    // Reserve two title lines and a size warning even on shorter listings.
+                    .frame(minHeight: 184, alignment: .topLeading)
+                    .fixedSize(horizontal: false, vertical: true)
                     .background(QuenyaTheme.webSurface)
                 }
                 VStack {
