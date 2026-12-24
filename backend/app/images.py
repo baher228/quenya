@@ -2,6 +2,7 @@ import base64
 import hashlib
 import io
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from threading import get_ident
@@ -49,6 +50,26 @@ SPORT_IMAGE_DOMAINS = (
     "ellis-brigham.com",
     "patagonia.com",
 )
+
+
+def uniqlo_product_photo(url: str) -> str | None:
+    """Map a 100px Uniqlo colour chip to the same product and colour."""
+    if "/chip/" not in url:
+        return None
+    parts = urlsplit(url)
+    if parts.hostname != "image.uniqlo.com":
+        return None
+    match = re.fullmatch(
+        r"/UQ/ST3/WesternCommon/imagesgoods/([0-9]+)/chip/goods_([0-9]{2})_\1_chip\.jpg",
+        parts.path,
+    )
+    if not match:
+        return None
+    product, colour = match.groups()
+    return (
+        f"https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/{product}"
+        f"/item/goods_{colour}_{product}_3x4.jpg"
+    )
 
 
 def normalize_image_url(url: str) -> str:

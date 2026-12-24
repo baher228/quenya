@@ -37,6 +37,21 @@ def test_preview_data_url_is_a_small_24px_jpeg():
     assert len(preview) < 1500
 
 
+def test_uniqlo_swatch_uses_matching_product_and_discards_old_preview(monkeypatch):
+    base = "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/483819"
+    chip = f"{base}/chip/goods_01_483819_chip.jpg?width=100"
+    photo = f"{base}/item/goods_01_483819_3x4.jpg"
+    row = {**_record("uniqlo.com:483819", chip), "image_preview": "old swatch"}
+    for persist in ("0", "1"):
+        monkeypatch.setenv("QUENYA_PERSIST_RETAIL_IMAGES", persist)
+        item = phase2_api._public_item(row)
+        assert item["image"] == item["image_url"] == photo
+        assert item["image_preview"] is None
+    assert images.uniqlo_product_photo(photo) is None
+    assert images.uniqlo_product_photo(chip.replace("image.uniqlo.com", "example.org")) is None
+    assert images.uniqlo_product_photo(chip.replace("01_483819", "01_999999")) is None
+
+
 def test_public_item_includes_preview_without_raw_json():
     preview = "data:image/jpeg;base64,preview"
     public = phase2_api._public_item(

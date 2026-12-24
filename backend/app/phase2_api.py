@@ -395,7 +395,12 @@ def _public_item(item: dict[str, Any]) -> dict[str, Any]:
     result.pop("raw_json", None)
     result["tags"] = tags
     image_url = result.get("image_url")
-    if image_url and media_policy.hotlink_listing_images(result.get("source")):
+    product_photo = images.uniqlo_product_photo(image_url) if image_url else None
+    if product_photo:
+        # Old listings may also have a stored copy and preview of the swatch.
+        result["image"] = result["image_url"] = product_photo
+        result["image_preview"] = None
+    elif image_url and media_policy.hotlink_listing_images(result.get("source")):
         # Serve the CDN's card-sized variant where one exists. The listing
         # payloads carry multi-megapixel originals (a COS photo is ~1.1 MB as
         # stored and ~0.6 MB as the card variant), and the phone fetches this

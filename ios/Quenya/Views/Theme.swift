@@ -22,7 +22,7 @@ enum QuenyaTheme {
     static let webSoft = Color(hex: 0x423329)
     static let webMuted = Color(hex: 0x68594B)
     static let webDim = Color(hex: 0x746251)
-    static let webSegmentSelected = Color(hex: 0xFBE2B9)
+    static let softFlax = Color(hex: 0xD9C8B3).opacity(0.22)
     static let webSegmentMuted = Color(hex: 0x665645)
 }
 
@@ -213,7 +213,7 @@ struct PillButton: View {
             }
                 .frame(minHeight: 44)
                 .padding(.horizontal, 20)
-                .background(primary ? QuenyaTheme.webText : QuenyaTheme.webSurface2, in: Capsule())
+                .background(primary ? QuenyaTheme.webText : QuenyaTheme.softFlax, in: Capsule())
                 .overlay(Capsule().stroke(primary ? Color.clear : QuenyaTheme.webLine, lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -228,7 +228,6 @@ struct ChoicePill: View {
     let title: String
     var selected = false
     var dark = false
-    var outlined = false
     var busy = false
     var disabled = false
     var action: () -> Void
@@ -241,22 +240,24 @@ struct ChoicePill: View {
         } label: {
             ZStack {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(selected ? QuenyaTheme.webPhone : outlined ? QuenyaTheme.sage : QuenyaTheme.webSoft)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? QuenyaTheme.webText : QuenyaTheme.webSoft)
                     .opacity(busy ? 0 : 1)
                 if busy {
                     ProgressView().controlSize(.small)
-                        .tint(selected ? QuenyaTheme.webPhone : outlined ? QuenyaTheme.sage : QuenyaTheme.webSoft)
+                        .tint(QuenyaTheme.webText)
                 }
             }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(selected ? QuenyaTheme.webText : (outlined ? Color.clear : QuenyaTheme.webSurface2), in: Capsule())
-                .overlay(Capsule().stroke(outlined ? QuenyaTheme.sage.opacity(0.35) : .clear, lineWidth: 1))
+                .background(selected ? QuenyaTheme.softFlax : .clear, in: Capsule())
+                .overlay(Capsule().strokeBorder(selected ? QuenyaTheme.webLine2 : QuenyaTheme.webLine, lineWidth: selected ? 1.5 : 1))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(disabled || busy)
         .opacity(disabled && !busy ? 0.5 : 1)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityLabel(busy ? "Loading" : title)
         .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
     }

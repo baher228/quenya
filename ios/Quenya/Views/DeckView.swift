@@ -3,7 +3,6 @@ import UIKit
 
 struct DeckView: View {
     @Environment(AppState.self) private var state
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedItem: Item?
     var body: some View {
@@ -33,15 +32,6 @@ struct DeckView: View {
             }
             .padding(.bottom, 10)
 
-            if state.updating {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
-                    Text("Updating your taste…")
-                        .font(.system(size: 12))
-                        .foregroundStyle(QuenyaTheme.webMuted)
-                }
-                .padding(.bottom, 8)
-            }
             if let error = state.tasteUpdateError {
                 ErrorPanel(
                     message: error,
@@ -51,9 +41,7 @@ struct DeckView: View {
                     .padding(.bottom, 8)
             }
 
-            GeometryReader { geometry in
-                let bucket = ImageCache.pixelBucket(for: geometry.size, scale: displayScale)
-                let ahead = state.deck.dropFirst(3).prefix(3).compactMap(\.imagePath)
+            GeometryReader { _ in
                 ZStack {
                     if state.deck.isEmpty && state.deckLoading {
                         LoadingLabel(title: "Picking pieces for you", dark: true)
@@ -106,9 +94,6 @@ struct DeckView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task(id: PrefetchKey(paths: ahead, bucket: bucket)) {
-                    await ImageCache.shared.prefetch(ahead, pixelBucket: bucket)
-                }
             }
             .frame(minHeight: 190)
         }
@@ -129,11 +114,6 @@ struct DeckView: View {
     }
 }
 
-private struct PrefetchKey: Equatable {
-    let paths: [String]
-    let bucket: Int
-}
-
 private struct SwipeCard: View {
     let item: Item
     let depth: Int
@@ -150,7 +130,7 @@ private struct SwipeCard: View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 VStack(spacing: 0) {
-                    RemoteImage(path: item.imagePath, preview: item.imagePreview)
+                    RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.custom("Baskerville", size: 24)).lineLimit(2)
                         Text(item.brand ?? "Unbranded").lineLimit(1)

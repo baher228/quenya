@@ -39,9 +39,9 @@ struct QuenyaApp: App {
                     completedInitialLaunch = true
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    guard completedInitialLaunch else { return }
                     switch phase {
                     case .active:
+                        guard completedInitialLaunch else { return }
                         Task { await appState.sceneBecameActive() }
                     case .background:
                         Task { await appState.flushCache() }
@@ -71,8 +71,8 @@ struct QuenyaApp: App {
         case "new":
             appState.startNewStyle()
         case "picker":
-            appState.picking = true
             appState.setTab(.swipe)
+            appState.picking = true
         case "swipe", "item":
             appState.picking = false
             appState.setTab(.swipe)

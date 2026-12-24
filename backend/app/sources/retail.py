@@ -4,7 +4,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from app.config import TAVILY_API_KEY
-from app.images import normalize_image_url
+from app.images import normalize_image_url, uniqlo_product_photo
 from app.sources import STOCK_PHRASE
 
 RETAIL_DOMAINS = [
@@ -211,7 +211,7 @@ def parse_extract_result(
         "price_gbp": price,
         "size": None,
         "description": None,
-        "image_url": normalize_image_url(images[0]),
+        "image_url": uniqlo_product_photo(images[0]) or normalize_image_url(images[0]),
         "gender_hint": gender,
         "condition_hint": "new",
         "availability": None,
