@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { queueLabels, matchesQueue, type Queue } from "./dashboard";
 import { api, ApiError, errText, gbp } from "./api";
 import {
   actionsByStatus, replacementFor, type Replacement, type StaffAction, type StaffRequest,
@@ -120,13 +121,15 @@ function OrderDetails({ order, busy, update }: {
   );
 }
 
-export default function TestOrders({ onUnauthorized }: { onUnauthorized: () => void }) {
+export default function TestOrders({ onUnauthorized, initialQueue }: { onUnauthorized: () => void; initialQueue: Queue | "all" }) {
+  const [queue, setQueue] = useState(initialQueue);
   const [orders, setOrders] = useState<TestOrder[]>([]);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const active = orders.find(order => order.id === selected) ?? orders[0];
+  const visible = queue === "all" ? orders : orders.filter(order => matchesQueue(order, queue));
+  const active = visible.find(order => order.id === selected) ?? visible[0];
   const requestID = useRef(0);
 
   // Never replay a stale action. Re-read the server's order and let staff
@@ -181,13 +184,21 @@ export default function TestOrders({ onUnauthorized }: { onUnauthorized: () => v
         </div>
         <button className="btn ghost sm" disabled={busy} onClick={() => void load()}>Refresh</button>
       </header>
+      <div className="admin-filters order-filters" role="group" aria-label="Filter test orders">
+        {(["all", ...Object.keys(queueLabels)] as (Queue | "all")[]).map(key =>
+          <button key={key} aria-pressed={queue === key} disabled={busy}
+            className={queue === key ? "selected" : ""}
+            onClick={() => { setQueue(key); setSelected(""); setNotice(""); }}>
+            {key === "all" ? "All orders" : queueLabels[key]}
+          </button>)}
+      </div>
       {error && <p role="alert" className="admin-error">{error} Refresh the queue to try again.</p>}
       <p role="status" className="order-notice">{busy ? "Updating orders…" : notice}</p>
-      {!active && !busy && !error && <p className="admin-empty">Confirmed test orders will appear here.</p>}
+      {!active && !busy && !error && <p className="admin-empty">{orders.length ? "No orders in this queue." : "Confirmed test orders will appear here."}</p>}
       {active && (
         <div className="order-workspace">
           <nav className="order-list" aria-label="Select a test order">
-            {orders.map(order => (
+            {visible.map(order => (
               <button key={order.id} aria-pressed={active.id === order.id} disabled={busy}
                 onClick={() => { setSelected(order.id); setNotice(""); }}>
                 <b>{reference(order)}</b>

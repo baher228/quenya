@@ -240,6 +240,15 @@ final class APIClient {
         return try decoder.decode([Item].self, from: data)
     }
 
+    func outfitHistory(boardId: String, offset: Int) async throws -> OutfitHistoryPage {
+        try await get("/api/outfits/history?board_id=\(escaped(boardId))&offset=\(offset)")
+    }
+
+    func modelPreview(outfit: Outfit, boardId: String) async throws -> Data {
+        try await postData("/api/outfits/\(escaped(outfit.id))/preview?board_id=\(escaped(boardId))",
+                           body: outfit.pieces.map(\.id))
+    }
+
     func outfit(id: String, boardId: String) async throws -> Outfit {
         try await get("/api/outfits/\(escaped(id))?board_id=\(escaped(boardId))")
     }

@@ -710,7 +710,7 @@ final class AppState {
 
     func refreshSavedOutfits() async {
         guard let boardId = activeBoard?.id, !outfitLoading else { return }
-        let previous = outfits
+        let previous = outfits.prefix(1)
         for outfit in previous {
             guard !Task.isCancelled, activeBoard?.id == boardId else { return }
             do {
@@ -744,11 +744,13 @@ final class AppState {
         }
         let completed = await busy.run("outfits.build") {
             try await self.runOutfitGeneration(styleId: styleId, busyKey: "outfits.build") { generation in
-                let result = try await self.api.outfits(count: 3, boardId: styleId).outfits
+                guard let next = try await self.api.outfits(count: 1, boardId: styleId).outfits.first else {
+                    throw APIError(status: 409, message: "No new outfit available. Try another swipe.", requestIds: [])
+                }
                 guard !Task.isCancelled,
                       self.outfitBuildID == requestID,
                       self.isCurrentOutfitGeneration(styleId: styleId, generation: generation) else { return }
-                self.cache.update(styleId) { $0.outfits = result }
+                self.cache.update(styleId) { $0.outfits = [next] }
             }
         }
         if !completed { outfitError = busy.error("outfits.build") }

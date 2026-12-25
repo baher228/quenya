@@ -27,13 +27,13 @@ items.insert(0, dict(id="demo-jacket", title="Navy chore jacket", brand="Univers
                      source_url=hero_url, image=hero_url))
 look = []
 for key, title, slot in [
-    ("demo-jacket", "Navy chore jacket", "outerwear"),
-    ("quiet-20", "Khaki knit", "knitwear"),
+    ("gorp-92", "Braze jacket", "outerwear"),
+    ("graphic-142", "Stock T-shirt", "top"),
     ("techno-55", "Low trainers", "shoes"),
     ("quiet-8", "Cedar trousers", "bottom"),
 ]:
     product = next(i for i in items if i["id"] == key)
-    look.append(dict(product, title=title, size={"bottom":"32", "shoes":"9"}.get(slot, "M"), tags=dict(product.get("tags", {}), slot=slot)))
+    look.append(dict(product, title=title, size_confirmed=False, size={"bottom":"32", "shoes":"9"}.get(slot, "M"), tags=dict(product.get("tags", {}), slot=slot)))
 
 user = dict(id="local-editorial", name="Demo", role="tester", max_styles=8, style_count=2)
 boards = []
@@ -131,16 +131,22 @@ def response(path, query, body):
         return [i for i in items if term in (i["title"]+" "+i["brand"]).lower()]
     if path == "/api/search/live":
         return items[:8]
+    if path == "/api/outfits/history":
+        return dict(outfits=[o for o in reversed(outfits.values())
+                             if o["board_id"] == query["board_id"][0]], next_offset=None)
     if path == "/api/outfits/jobs":
         job = str(len(jobs)+1)
         results = []
         for index, title in enumerate(["Sunday walk", "Soft layers", "Late lunch"][:body["count"]]):
+            if body["count"] == 1:
+                index = (int(job) - 1) % 3
+                title = ["Sunday walk", "Soft layers", "Late lunch"][index]
             pieces = look.copy()
             if index:
                 pieces[1] = dict(next(i for i in items if i["id"] == ["", "graphic-141", "techno-48"][index]), tags={"slot": "top"})
             if sum(i["price_gbp"] for i in pieces) > board["brief"].get("budget_gbp", 300):
                 continue
-            outfit = dict(id=job+"-"+str(index), title=title, mood="Relaxed",
+            outfit = dict(id=job+"-"+str(index), title=title, board_id=board["id"], mood="Relaxed",
                           why="Soft textures balance clean lines.", pieces=pieces,
                           total_gbp=sum(i["price_gbp"] for i in pieces))
             outfits[outfit["id"]] = outfit

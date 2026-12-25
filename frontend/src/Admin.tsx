@@ -1,3 +1,5 @@
+import AdminOverview from "./AdminOverview";
+import type { Queue } from "./dashboard";
 import LikedOutfits from "./LikedOutfits";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type AdminUser, type AdminWaitlistEntry, type User } from "./api";
@@ -35,6 +37,11 @@ export default function AdminApp() {
   const [loginPassword, setLoginPassword] = useState("");
   const [loginPending, setLoginPending] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [recentApproval, setRecentApproval] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [search, setSearch] = useState("");
+  const [queue, setQueue] = useState<Queue | "all">("all");
+  const overview = !["#orders", "#looks", "#access"].includes(view);
   const [filter, setFilter] = useState<Filter>("pending");
   const [entries, setEntries] = useState<AdminWaitlistEntry[]>([]);
   const [testers, setTesters] = useState<AdminUser[]>([]);
@@ -126,32 +133,49 @@ export default function AdminApp() {
     }
   };
 
-  const loadWaitlist = useCallback(() => {
-    if (!authorized) return;
+  const onUnauthorized = useCallback(() => setUser(null), []);
+  const refresh = () => {
+    setRecentApproval(null);
+    setRevision(r => r + 1);
+  };
+  useEffect(() => {
+    if (!authorized) {
+      setEntries([]);
+      setTesters([]);
+      setInviteLinks({});
+      setRecentApproval(null);
+      return;
+    }
+    let current = true;
+    function fail(error: unknown, display: (e: unknown) => void) {
+      if (!current) return;
+      if (error instanceof ApiError && [401, 403].includes(error.status)) onUnauthorized();
+      else display(error);
+    }
     setListLoading(true);
     setListError(null);
-    api.adminWaitlist(filter).then(setEntries).catch(error => {
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        setUser(null);
-      } else {
-        setListError(error);
-      }
-    }).finally(() => setListLoading(false));
-  }, [authorized, filter]);
-
-  useEffect(() => { loadWaitlist(); }, [loadWaitlist]);
-
-  useEffect(() => {
-    if (!authorized) return;
     setTestersLoading(true);
-    api.adminUsers().then(rows => setTesters(rows.filter(row => row.role === "tester"))).catch(error => {
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        setUser(null);
-      } else {
-        setTestersError(error);
-      }
-    }).finally(() => setTestersLoading(false));
-  }, [authorized]);
+    setTestersError(null);
+    api.adminWaitlist("all").then(rows => {
+      if (current) setEntries(rows);
+    }).catch(error => fail(error, setListError)).finally(() => {
+      if (current) setListLoading(false);
+    });
+    api.adminUsers().then(rows => {
+      if (current) setTesters(rows.filter(row => row.role === "tester"));
+    }).catch(error => fail(error, setTestersError)).finally(() => {
+      if (current) setTestersLoading(false);
+    });
+    return () => { current = false; };
+  }, [authorized, revision, onUnauthorized]);
+
+  const query = search.toLowerCase().trim();
+  const matches = (...fields: (string | null)[]) => !query || fields.some(field => field?.toLowerCase().includes(query));
+  const revoked = new Set(testers.filter(t => t.revoked_at).map(t => t.id));
+  const visibleEntries = entries.filter(row =>
+    (filter === "all" || row.status === filter || (filter === "pending" && recentApproval === row.id))
+    && matches(row.name, row.email, row.handle));
+  const visibleTesters = testers.filter(t => matches(t.name, ...t.styles.map(s => s.label)));
 
   const copyInvite = async (key: string, url: string) => {
     try {
@@ -198,6 +222,7 @@ export default function AdminApp() {
         setEntries(rows => rows.map(row => row.id === entry.id
           ? { ...row, status: "approved", reviewed_at: new Date().toISOString(), user_id: result.user.id }
           : row));
+        setRecentApproval(entry.id);
         setInviteLinks(current => ({ ...current, [entry.id]: result.invite_url }));
         setTesters(current => [...current, {
           id: result.user.id,
@@ -235,7 +260,17 @@ export default function AdminApp() {
     setBusy(current => ({ ...current, [key]: "rotate" }));
     try {
       const result = await api.rotateInvite(tester.id);
-      setInviteLinks(current => ({ ...current, [key]: result.invite_url }));
+      const signup = entries.find(row => row.user_id === tester.id);
+      setInviteLinks(current => ({
+        ...current,
+        [key]: result.invite_url,
+        ...(signup ? { [signup.id]: result.invite_url } : {}),
+      }));
+      if (signup) setEmailInviteState(current => {
+        const next = { ...current };
+        delete next[signup.id];
+        return next;
+      });
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         setUser(null);
@@ -287,7 +322,7 @@ export default function AdminApp() {
         <section className="admin-sign-in-card">
           <p className="eyebrow">Quenya · Admin</p>
           <h1 className="h1">Admin sign in</h1>
-          <p className="admin-sign-in-copy">Manage tester access and simulated orders.</p>
+          <p className="admin-sign-in-copy">Review tester activity, curate outfits and manage test orders.</p>
           <form className="admin-form" onSubmit={event => void signIn(event)}>
             <label className="field">
               <span className="lbl">Name</span>
@@ -394,23 +429,43 @@ export default function AdminApp() {
           )}
 
           <div className="admin-views" role="group" aria-label="Admin view">
-            <button aria-pressed={view !== "#orders" && view !== "#looks"} onClick={() => { window.location.hash = "access"; }}>Tester access</button>
-            <button aria-pressed={view === "#orders"} onClick={() => { window.location.hash = "orders"; }}>Test orders</button>
+            <button aria-pressed={overview} onClick={() => { window.location.hash = "overview"; }}>Overview</button>
+            <button aria-pressed={view === "#access"} onClick={() => { window.location.hash = "access"; }}>Tester access</button>
+            <button aria-pressed={view === "#orders"} onClick={() => { setQueue("all"); window.location.hash = "orders"; }}>Test orders</button>
             <button aria-pressed={view === "#looks"} onClick={() => { window.location.hash = "looks"; }}>Liked outfits</button>
           </div>
-          {view === "#looks" ? <LikedOutfits /> : view === "#orders" ? <TestOrders onUnauthorized={() => setUser(null)} /> : <>
+          {view === "#looks" ? <LikedOutfits /> : view === "#orders" ? <TestOrders key={queue} initialQueue={queue} onUnauthorized={onUnauthorized} /> : <>
+          {overview ? <AdminOverview key={revision}
+            entries={listLoading || listError ? null : entries}
+            testers={testersLoading || testersError ? null : testers}
+            refresh={refresh} onUnauthorized={onUnauthorized}
+            openOrders={next => { setQueue(next); window.location.hash = "orders"; }}
+            openPending={() => {
+              setRecentApproval(null);
+              setFilter("pending");
+              setSearch("");
+              document.getElementById("waitlist-heading")?.focus();
+            }}
+          /> : <header className="order-intro">
+            <h2>Tester access</h2>
+            <button className="btn ghost sm" onClick={refresh}>Refresh</button>
+          </header>}
+          <input className="admin-search" type="search" aria-label="Search requests and testers"
+            value={search} placeholder="Search by name, email, handle or style"
+            onChange={event => setSearch(event.target.value)} />
           <section className="admin-section">
             <div className="admin-section-head">
               <div>
-                <h2 className="h3">Waitlist</h2>
+                <h2 className="h3" id="waitlist-heading" tabIndex={-1}>Waitlist</h2>
                 <p className="small muted">Review requests before creating tester access.</p>
               </div>
               <div className="admin-filters" role="group" aria-label="Waitlist status">
                 {FILTERS.map(status => (
                   <button
                     key={status}
+                    aria-pressed={filter === status}
                     className={filter === status ? "selected" : ""}
-                    onClick={() => setFilter(status)}
+                    onClick={() => { setRecentApproval(null); setFilter(status); }}
                   >
                     {status[0].toUpperCase() + status.slice(1)}
                   </button>
@@ -419,9 +474,9 @@ export default function AdminApp() {
             </div>
             {listError !== null && <p className="admin-error">{String(listError)}</p>}
             {listLoading && <p className="admin-empty">Loading waitlist…</p>}
-            {!listLoading && entries.length === 0 && <p className="admin-empty">No requests in this view.</p>}
-            {!listLoading && entries.map(entry => {
-              const inviteUrl = inviteLinks[entry.id];
+            {!listLoading && !listError && visibleEntries.length === 0 && <p className="admin-empty">No requests in this view.</p>}
+            {!listLoading && visibleEntries.map(entry => {
+              const inviteUrl = entry.user_id && revoked.has(entry.user_id) ? undefined : inviteLinks[entry.id];
               const activeAction = busy[entry.id];
               return (
                 <article className="admin-row" key={entry.id}>
@@ -489,8 +544,8 @@ export default function AdminApp() {
             </div>
             {testersError !== null && <p className="admin-error">{String(testersError)}</p>}
             {testersLoading && <p className="admin-empty">Loading testers…</p>}
-            {!testersLoading && testers.length === 0 && testersError === null && <p className="admin-empty">No testers yet.</p>}
-            {!testersLoading && testers.map(tester => {
+            {!testersLoading && visibleTesters.length === 0 && testersError === null && <p className="admin-empty">{query ? "No matching testers." : "No testers yet."}</p>}
+            {!testersLoading && visibleTesters.map(tester => {
               const key = `rotate:${tester.id}`;
               const inviteUrl = inviteLinks[key];
               const active = !tester.revoked_at;
@@ -499,6 +554,7 @@ export default function AdminApp() {
                   <div className="admin-tester-copy">
                     <b>{tester.name}</b>
                     <span>{tester.styles.length} style{tester.styles.length === 1 ? "" : "s"} · {tester.swipe_count} swipes</span>
+                    <span>{tester.last_seen_at ? "Last seen " + dateLabel(tester.last_seen_at) : "Never signed in"}</span>
                   </div>
                   <span className={`admin-status ${active ? "approved" : "rejected"}`}>{active ? "active" : "revoked"}</span>
                   <div className="admin-actions">

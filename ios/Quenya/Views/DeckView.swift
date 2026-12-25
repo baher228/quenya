@@ -28,7 +28,7 @@ struct DeckView: View {
                         Image(systemName: "square.grid.2x2")
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Build outfits")
+                    .accessibilityLabel("Build outfit")
                 }
             }
             .padding(.bottom, 10)
@@ -70,7 +70,7 @@ struct DeckView: View {
                                     .font(.system(size: 14))
                                     .foregroundStyle(QuenyaTheme.webMuted)
                                     .multilineTextAlignment(.center)
-                                PillButton(title: "Build outfits", primary: true, dark: true) {
+                                PillButton(title: "Build outfit", primary: true, dark: true) {
                                     Task { await state.deckDone() }
                                 }
                                 PillButton(title: "More cards", dark: true) { Task { await state.reloadDeck() } }
