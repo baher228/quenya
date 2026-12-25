@@ -10,16 +10,43 @@ struct OutfitsView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    sectionTitle.fixedSize()
+                    Spacer()
+                    ordersButton.fixedSize()
+                }
+                VStack(alignment: .leading) {
+                    sectionTitle
+                    ordersButton
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            Divider()
+            outfitList
+        }
+        .background(QuenyaTheme.webPhone)
+    }
+
+    private var sectionTitle: some View {
+        Text("Outfits")
+            .font(.custom("Baskerville", size: 32, relativeTo: .title))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var ordersButton: some View {
+        Button("Test orders") { showingOrders = true }
+            .font(.custom("Baskerville", size: 17))
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .overlay(Capsule().stroke(QuenyaTheme.webLine2))
+    }
+
+    private var outfitList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Text("Outfits").font(.custom("Baskerville", size: 38))
-                    Spacer()
-                    Button("Test orders") { showingOrders = true }
-                        .font(.custom("Baskerville", size: 18))
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                        .overlay(Capsule().stroke(QuenyaTheme.webLine2))
-                }
                 if state.outfitLoading {
                     LoadingLabel(title: "Putting your looks together", dark: true)
                     SlowHint()
@@ -65,7 +92,7 @@ struct OutfitsView: View {
             }
             .quenyaPage()
             .padding(.horizontal, 12)
-            .padding(.vertical, 18)
+            .padding(.top, 8)
             .padding(.bottom, 24)
         }
         .background(QuenyaTheme.webPhone)
@@ -87,7 +114,10 @@ struct OutfitsView: View {
         let keep = state.locked[outfit.id] ?? []
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(outfit.title).font(.custom("Baskerville", size: 35))
+                Text(outfit.title)
+                    .font(.custom("Baskerville", size: 27, relativeTo: .title2))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Menu {
                     ForEach(state.boards) { board in
@@ -680,14 +710,31 @@ private struct OutfitLayout: View {
             }
             .aspectRatio(0.72, contentMode: .fit)
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145))], spacing: 18) {
+            LazyVGrid(columns: [GridItem(
+                .adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 136, maximum: typeSize.isAccessibilitySize ? 420 : 240),
+                spacing: 18, alignment: .topLeading
+            )], spacing: 20) {
                 ForEach(pieces) { item in
                     Button { open(item) } label: {
                         VStack(alignment: .leading, spacing: 6) {
-                            GarmentImage(item: item)
-                                .aspectRatio(0.88, contentMode: .fit)
-                            caption(item)
-                        }.accessibilityElement(children: .combine)
+                            // The image must not resize the row when its cutout finishes loading.
+                            Color.clear
+                                .aspectRatio(1.12, contentMode: .fit)
+                                .overlay {
+                                    GarmentImage(item: item)
+                                        .padding(item.tags?.slot == "shoes" ? 12 : 3)
+                                }
+                                .overlay(alignment: .topTrailing) {
+                                    if locked.contains(item.id) {
+                                        Image(systemName: "lock.fill")
+                                            .font(.caption)
+                                            .padding(6)
+                                            .background(QuenyaTheme.webSurface, in: Circle())
+                                            .accessibilityLabel("Locked")
+                                    }
+                                }
+                            caption(item, grid: true)
+                        }.contentShape(Rectangle()).accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)
                 }
@@ -709,10 +756,14 @@ private struct OutfitLayout: View {
         CGPoint(x: 0.19, y: 0.66), CGPoint(x: 0.88, y: 0.585)
     ]
 
-    private func caption(_ item: Item) -> some View {
+    private func caption(_ item: Item, grid: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if locked.contains(item.id) { Image(systemName: "lock.fill").font(.caption) }
-            Text(item.title).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            if !grid && locked.contains(item.id) { Image(systemName: "lock.fill").font(.caption) }
+            if grid && !typeSize.isAccessibilitySize {
+                Text(item.title).lineLimit(2, reservesSpace: true)
+            } else {
+                Text(item.title).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            }
             Text(gbp(item.priceGbp)).font(.custom("TimesNewRomanPSMT", size: 21))
             if let warning = item.sizeWarning {
                 Text(warning).font(.caption).foregroundStyle(QuenyaTheme.rust)
