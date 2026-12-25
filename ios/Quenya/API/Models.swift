@@ -389,7 +389,13 @@ struct CoreProfile: Codable, Equatable {
     var sizes: [String: String]
 }
 
+struct OutfitHistoryPage: Decodable {
+    let outfits: [Outfit]
+    let nextOffset: Int?
+}
+
 struct Outfit: Codable, Identifiable, Equatable {
+    var previewAvailable: Bool? = nil
     var id: String
     var title: String
     var mood: String

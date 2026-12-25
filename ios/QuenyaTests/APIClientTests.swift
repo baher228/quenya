@@ -256,6 +256,25 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(result.history.first?.changes, ["From the brief"])
     }
 
+    func testHistoryAndPreviewUseCurrentBoardAndSelection() async throws {
+        StubURLProtocol.setResponse(json: """
+        {"outfits":[{"id":"o1","title":"Field","mood":"Easy","why":"Layers",
+        "pieces":[{"id":"p","title":"Tee","price_gbp":12,"source":"retail","source_url":"https://shop.test"}],
+        "total_gbp":12,"preview_available":true}],"next_offset":40}
+        """)
+        let page = try await client.outfitHistory(boardId: "board", offset: 20)
+        XCTAssertEqual(page.nextOffset, 40)
+        XCTAssertEqual(StubURLProtocol.lastRequest?.url?.query, "board_id=board&offset=20")
+        let look = try XCTUnwrap(page.outfits.first)
+        XCTAssertEqual(look.previewAvailable, true)
+        StubURLProtocol.setResponse(json: "image", headers: ["Content-Type": "image/jpeg"])
+        let bytes = try await client.modelPreview(outfit: look, boardId: "board")
+        XCTAssertEqual(bytes, Data("image".utf8))
+        XCTAssertEqual(StubURLProtocol.lastRequest?.url?.path, "/api/outfits/o1/preview")
+        XCTAssertEqual(StubURLProtocol.lastRequest?.url?.query, "board_id=board")
+        XCTAssertEqual(StubURLProtocol.lastBody, Data(#"["p"]"#.utf8))
+    }
+
     func testSwapDecodesBareAndWrappedOutfits() async throws {
         let outfit = #"{"id":"o1","title":"Field","mood":"Easy","why":"Balanced","pieces":[],"total_gbp":0}"#
         StubURLProtocol.setResponse(json: outfit)

@@ -4,6 +4,24 @@ The website offers a sample styling session and a waitlist. The native app is fo
 
 All orders are simulations. Delivery goes directly from the sample shops to London, UK. Delivery and service fees are both £0. There is no shop order, payment, reservation, shipping label, carrier call or actual refund. The public examples use existing cutouts and sample prices. They do not promise current availability.
 
+## Staff overview
+
+Sign in at `/admin` with a staff name and password. The overview compares the last seven calendar days of signups with the previous week. Tester activity excludes revoked accounts. Use **Pending requests** to review the waitlist or **Tester access** to search by name, email, handle or style.
+
+Choose a test order queue to see orders containing matching pieces. One order can appear in multiple queues when pieces have different statuses. The counts describe simulated orders only. Open **Liked outfits** to curate the landing page.
+
+## Reviewing an outfit
+
+The app requests one outfit at a time. **New outfit** replaces the current selection only after generation succeeds. Tap the clock to browse the current style’s history. It uses completed outfit jobs, excludes unclaimed background results and rechecks stock on reopening. Swaps update the same look. A rebuild creates a new entry.
+
+The bookmark saves the outfit as a like. **Look** layers listing images, **Flat lay** separates them and **Items** shows prices, sizes and swap controls. Tap an underlined size to inspect the listing. **Shop the look** opens a simulation review before confirmation.
+
+### Optional AI model preview
+
+Set the server-only secret `QUENYA_LOOK_API_KEY` to a billed OpenAI API key with image access and restart the API. Leave it unset for cutouts only. This is independent of Cursor. Only enable it for catalogue photos you can share with the provider. The preview sends the selected HTTPS listing image URLs to OpenAI’s image edits endpoint on explicit request. Vinted pieces disable preview. No customer photo or measurements are submitted.
+
+**Preview on AI model** uses `gpt-image-2.6-flare` for a fictional adult model. It is an illustration, not a fit prediction. Each tester has five attempts per rolling 24 hours including failures. Each successful render may incur charges. Outputs stay in view memory only. Changing the pieces or leaving the outfit can discard a render.
+
 ## Rehearse on a Mac
 
 Use Python 3.12, Node 22, Xcode with its command line tools and Chromium. From the repository root, prepare a local virtual environment and build both sites.
