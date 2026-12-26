@@ -20,15 +20,19 @@ struct FindView: View {
     private var uploading: Bool { busy.isBusy("photo.upload") }
 
     private let examples = ["brown suede loafers", "cable knit jumper", "wax jacket", "wide-leg trousers"]
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 136),
+                  spacing: 16, alignment: .topLeading)]
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Eyebrow(text: "Single pieces")
-                H1(text: "Looking for one thing?")
+                H1(text: "Find a piece")
                 HStack(spacing: 8) {
-                    TextField("e.g. brown suede loafers", text: $query)
+                    TextField("Search", text: $query, prompt: Text("Brand, cut or fabric").foregroundColor(QuenyaTheme.muted))
+                        .accessibilityLabel("Search for clothing")
                         .font(.system(size: 16))
                         .focused($queryFocused)
                         .submitLabel(.search)
@@ -45,8 +49,8 @@ struct FindView: View {
                         Task { await search(live: false) }
                     }
                 }
-                Text("Search by brand, cut or fabric. We’ll put pieces that suit this style first.")
-                    .font(.system(size: 13)).foregroundStyle(QuenyaTheme.muted)
+                Text("Pieces that match your style come first.")
+                    .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                 if items == nil && mode == nil {
                     FlowLayout(spacing: 7) {
                         ForEach(examples, id: \.self) { example in
@@ -71,18 +75,18 @@ struct FindView: View {
                         .font(.system(size: 14)).foregroundStyle(QuenyaTheme.muted)
                 }
                 if let items, !items.isEmpty {
-                    LazyVGrid(columns: columns, spacing: 12) {
+                    LazyVGrid(columns: columns, spacing: 22) {
                         ForEach(items) { item in
                             Button { state.presentedSheet = .item(item) } label: {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    RemoteImage(path: item.imagePath, preview: item.imagePreview)
-                                        .frame(height: 145)
-                                        .clipShape(RoundedRectangle(cornerRadius: 13))
-                                    Text(gbp(item.priceGbp)).font(.system(size: 12, weight: .semibold))
-                                    if let warning = item.sizeWarning { Text(warning).font(.caption).foregroundStyle(QuenyaTheme.rust) }
-                                    Text(item.title).font(.system(size: 12)).lineLimit(2).foregroundStyle(QuenyaTheme.ink)
+                                    Color.clear.aspectRatio(0.93, contentMode: .fit)
+                                        .overlay {
+                                            RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
+                                        }
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    ProductCaption(item: item)
                                     Text(item.source == "vinted" ? "Vinted" : item.source == "retail" ? "Retail" : item.source)
-                                        .font(.system(size: 10)).foregroundStyle(QuenyaTheme.muted)
+                                        .font(.caption).foregroundStyle(QuenyaTheme.muted)
                                 }
                                 .foregroundStyle(QuenyaTheme.ink)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,27 +108,29 @@ struct FindView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     FieldLabel(text: "Inspiration photo")
                     Text("Add a look you like to help shape this style.")
-                        .font(.system(size: 13)).foregroundStyle(QuenyaTheme.muted)
+                        .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                     if let uploadError {
                         ErrorPanel(message: uploadError) {
                             if let retrySelection { Task { await upload(retrySelection) } }
                         }
                     }
                     PhotosPicker(selection: $selection, matching: .images) {
+                        [ink = QuenyaTheme.ink, paper = QuenyaTheme.webSurface2,
+                         rule = QuenyaTheme.webLine2, accent = QuenyaTheme.rust] in
                         ZStack {
                             HStack {
                                 Image(systemName: "camera")
-                                Text("+ Add a photo")
+                                Text("Add a photo")
                                 Spacer()
                             }
                             .opacity(uploading ? 0 : 1)
-                            if uploading { ProgressView().tint(QuenyaTheme.sage) }
+                            if uploading { ProgressView().tint(accent) }
                         }
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(QuenyaTheme.ink)
+                        .foregroundStyle(ink)
                         .padding(14)
-                        .background(QuenyaTheme.softFlax, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.webLine2, lineWidth: 1))
+                        .background(paper, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(rule, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
                     .disabled(uploading)

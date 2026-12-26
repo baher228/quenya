@@ -177,3 +177,87 @@
 .review-grid figure { margin:0; overflow-wrap:anywhere; }
 .review-grid img { width:100%; height:165px; object-fit:contain; }
 .review-grid input { width:100%; padding:10px; border:1px solid var(--line2); background:white; color:var(--text); }
+
+.admin-stage .admin-phone { min-width: 0; }
+.admin-body { overflow-wrap: anywhere; }
+.admin-body .admin-row-title > div { min-width: 0; }
+.admin-body .admin-section { background: transparent; border: none; padding-inline: 0; }
+.admin-body .admin-section-head .h3 { font: 28px/1.1 var(--display); letter-spacing: -.035em; }
+.admin-body .admin-section-head .small, .admin-body .admin-row-title a { font-size: 14px; }
+.admin-body .admin-filters button { min-height: 38px; font-size: 13px; }
+.admin-body .admin-filters button:not(.selected):hover { background: var(--line); }
+.admin-body .admin-tester-copy span, .admin-body .admin-details span {
+  text-transform: none; letter-spacing: normal; font-size: 13px;
+}
+.admin-search {
+  width: 100%;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--surf);
+  padding: 12px 15px;
+}
+.admin-search::placeholder { color: var(--mute); }
+.order-filters { margin-bottom: 20px; }
+.admin-overview { font-variant-numeric: tabular-nums; }
+.overview-panels, .overview-links {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: clamp(18px, 3vw, 40px);
+}
+.overview-panels > section + section { border-left: 1px solid var(--line); padding-left: clamp(18px, 3vw, 40px); }
+.overview-panels h3 { font: 24px/1.2 var(--display); letter-spacing: -.03em; }
+.overview-panels p { font-size: 13px; color: var(--soft); margin: 6px 0 12px; }
+.overview-panels strong { color: var(--text); font-size: 16px; }
+.overview-panels dl > div, .overview-panels button, .overview-links button {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; width: 100%; border-top: 1px solid var(--line); min-height: 43px;
+  text-align: left;
+}
+.overview-panels button:hover, .overview-links button:hover { color: var(--coral); }
+.overview-panels dd, .overview-panels b { font-weight: 600; white-space: nowrap; }
+.signup-chart ol {
+  display: flex; align-items: flex-end; gap: 1.5%; height: 140px;
+  border-bottom: 1px solid var(--line2);
+}
+.signup-chart li { flex: 1; list-style: none; text-align: center; font-size: 12px; }
+.signup-chart i { display: block; margin-top: 5px; background: var(--sage); }
+.signup-chart li:nth-child(-n+7) i { background: var(--line2); }
+.signup-chart footer { display: flex; justify-content: space-between; color: var(--mute); font-size: 12px; margin-top: 7px; }
+.admin-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.overview-links {
+  grid-template-columns: 1fr 1fr;
+  border-block: 1px solid var(--line2);
+  margin: 24px 0;
+}
+.overview-links button { font-size: 16px; min-height: 70px; border: 0; }
+.overview-links b { padding-left: 8px; color: var(--coral); }
+.look-sample { display: flex; gap: 4px; }
+.look-sample img { height: 45px; width: 42px; object-fit: contain; }
+@media (min-width: 761px) {
+  .admin-tester { grid-template-columns: 1fr auto auto; gap: 20px; }
+  .admin-tester .admin-actions { grid-column: auto; }
+}
+@media (max-width: 950px) {
+  .overview-panels { grid-template-columns: 1fr 1fr; }
+  .overview-panels > :first-child { grid-column: 1/-1; }
+  .overview-panels > :nth-child(2) { padding-left: 0; border-left: none; }
+}
+@media (max-width: 650px) {
+  .admin-views { gap: 0 16px; }
+  .admin-views button { font-size: 14px; }
+  .overview-panels, .overview-links { grid-template-columns: 1fr; }
+  .overview-panels > section + section { padding-left: 0; border-left: none; }
+  .overview-links { gap: 0; }
+  .overview-links button + button { border-top: 1px solid var(--line); }
+  .overview-links button { min-height: 58px; }
+  .look-sample img { width: 32px; }
+  .admin-section-head { flex-direction: column; }
+  .admin-body .admin-filters button { font-size: 12px; min-height: 42px; }
+}
+@media (max-width: 425px) {
+  .admin-views { display: grid; grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 360px) {
+  .admin-stage .admin-header-actions .btn.sm { padding-inline: 7px; font-size: 12px; }
+  .admin-stage .admin-search { padding-inline: 10px; }
+}

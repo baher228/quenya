@@ -3,6 +3,7 @@ import UIKit
 
 struct DeckView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedItem: Item?
     var body: some View {
@@ -24,10 +25,12 @@ struct DeckView: View {
                 Spacer()
                 if state.swipedCount > 0 && !state.deck.isEmpty {
                     Button { Task { await state.deckDone() } } label: {
-                        Image(systemName: "square.grid.2x2")
-                            .frame(width: 44, height: 44)
+                        Label("Build outfit", systemImage: "hanger")
+                            .font(.footnote.weight(.medium))
+                            .padding(.horizontal, 13).frame(minHeight: 44)
+                            .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                     }
-                    .accessibilityLabel("Build outfits")
+                    .accessibilityLabel("Build outfit")
                 }
             }
             .padding(.bottom, 10)
@@ -41,7 +44,9 @@ struct DeckView: View {
                     .padding(.bottom, 8)
             }
 
-            GeometryReader { _ in
+            GeometryReader { geometry in
+                let bucket = ImageCache.pixelBucket(for: geometry.size, scale: displayScale)
+                let ahead = state.deck.dropFirst(3).prefix(3).compactMap(\.imagePath)
                 ZStack {
                     if state.deck.isEmpty && state.deckLoading {
                         LoadingLabel(title: "Picking pieces for you", dark: true)
@@ -58,7 +63,7 @@ struct DeckView: View {
                                     .font(.system(size: 14))
                                     .foregroundStyle(QuenyaTheme.webMuted)
                                     .multilineTextAlignment(.center)
-                                PillButton(title: "Build outfits", primary: true, dark: true) {
+                                PillButton(title: "Build outfit", primary: true, dark: true) {
                                     Task { await state.deckDone() }
                                 }
                                 PillButton(title: "More cards", dark: true) { Task { await state.reloadDeck() } }
@@ -82,6 +87,7 @@ struct DeckView: View {
                             SwipeCard(
                                 item: item,
                                 depth: depth,
+                                pixelBucket: bucket,
                                 onOpen: { selectedItem = item }
                             ) { liked in
                                 commit(item, liked: liked)
@@ -94,6 +100,9 @@ struct DeckView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task(id: PrefetchKey(paths: ahead, bucket: bucket)) {
+                    await ImageCache.shared.prefetch(ahead, pixelBucket: bucket)
+                }
             }
             .frame(minHeight: 190)
         }
@@ -114,9 +123,15 @@ struct DeckView: View {
     }
 }
 
+private struct PrefetchKey: Equatable {
+    let paths: [String]
+    let bucket: Int
+}
+
 private struct SwipeCard: View {
     let item: Item
     let depth: Int
+    let pixelBucket: Int
     let onOpen: () -> Void
     let onDecide: (Bool) -> Void
     @State private var dragX: CGFloat = 0
@@ -130,23 +145,31 @@ private struct SwipeCard: View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 VStack(spacing: 0) {
-                    RemoteImage(path: item.imagePath, contentMode: .fill, preview: item.imagePreview)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.custom("Baskerville", size: 24)).lineLimit(2)
-                        Text(item.brand ?? "Unbranded").lineLimit(1)
-                        Text(gbp(item.priceGbp)).font(.custom("TimesNewRomanPSMT", size: 27))
-                        if let warning = item.sizeWarning {
-                            Text(warning).font(.footnote).foregroundStyle(QuenyaTheme.rust)
+                    QuenyaTheme.surface
+                        .overlay {
+                            GarmentImage(item: item, pixelBucket: pixelBucket)
+                                .padding(geometry.size.width * (item.tags?.slot == "shoes" ? 0.12 : 0.075))
                         }
-                        Text(provenance).lineLimit(1).minimumScaleFactor(0.8)
+                        .clipped()
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(item.displayBrand).font(.headline).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(gbp(item.priceGbp)).font(.headline).monospacedDigit().fixedSize()
+                        }
+                        Text(item.title).font(.body).lineLimit(2)
+                        HStack(spacing: 8) {
+                            Text(item.sizeLabel).foregroundStyle(QuenyaTheme.rust)
+                                .underline(item.sizeWarning != nil)
+                                .accessibilityLabel(item.sizeWarning ?? item.sizeLabel)
+                            Text(provenance).lineLimit(1).foregroundStyle(QuenyaTheme.muted)
+                        }.font(.footnote)
                     }
-                    .font(.custom("Baskerville", size: 18))
+                    .layoutPriority(1)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .foregroundStyle(QuenyaTheme.webText)
                     .padding(16)
-                    // Reserve two title lines and a size warning even on shorter listings.
-                    .frame(minHeight: 184, alignment: .topLeading)
-                    .fixedSize(horizontal: false, vertical: true)
                     .background(QuenyaTheme.webSurface)
                 }
                 VStack {
@@ -224,7 +247,7 @@ private struct SwipeCard: View {
 
     private var provenance: String {
         let source = item.source == "vinted" ? "Vinted" : item.source == "retail" ? "Retail" : item.source
-        return [item.sizeWarning == nil ? item.size : nil, item.tags?.condition.isEmpty == false ? item.tags?.condition : item.condition, source]
+        return [item.tags?.condition.isEmpty == false ? item.tags?.condition : item.condition, source]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
