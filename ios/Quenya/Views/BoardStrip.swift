@@ -13,7 +13,7 @@ struct BoardStrip: View {
                 HStack(spacing: 8) {
                     if state.canCreateStyle {
                         ChoicePill(
-                            title: "+ New",
+                            title: "+ New style",
                             selected: state.briefMode == .new && state.selectedTab == .brief,
                             dark: true,
                             outlined: state.selectedTab == .outfits,
@@ -25,7 +25,7 @@ struct BoardStrip: View {
                     ForEach(state.boards) { board in
                         let key = "style.activate.\(board.id)"
                     ChoicePill(
-                        title: board.label + (board.version.map { " v\($0)" } ?? ""),
+                        title: board.label,
                         selected: board.active && !(state.briefMode == .new && state.selectedTab == .brief),
                         dark: true,
                         busy: state.busy.isBusy(key),
@@ -36,7 +36,7 @@ struct BoardStrip: View {
                     }
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, 10)
+                .padding(.vertical, 6)
             }
             if let board = state.boards.first(where: { state.busy.error("style.activate.\($0.id)") != nil }),
                let message = state.busy.error("style.activate.\(board.id)") {

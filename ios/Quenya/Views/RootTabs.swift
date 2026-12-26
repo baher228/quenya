@@ -6,7 +6,7 @@ struct RootTabs: View {
     @State private var keyboardVisible = false
     @State private var barHeight: CGFloat = 0
 
-    private let chromeBackground = QuenyaTheme.webPhone
+    private var chromeBackground: Color { QuenyaTheme.webPhone }
     private var showsCustomBar: Bool { !keyboardVisible }
 
     @ViewBuilder

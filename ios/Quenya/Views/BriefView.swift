@@ -31,7 +31,7 @@ struct BriefView: View {
     private var nicheWord: String {
         switch draft.niche {
         case ..<0.3: "mainstream"
-        case ..<0.6: "a bit off-piste"
+        case ..<0.6: "A little different"
         case ..<0.85: "niche"
         default: "deep cut"
         }
@@ -40,12 +40,14 @@ struct BriefView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Eyebrow(text: state.briefMode == .edit ? "Edit style" : "New style")
-                H1(text: state.briefMode == .edit ? (state.activeBoard?.label ?? "Edit style") : "Tell us what you're after.")
+                H1(text: state.briefMode == .edit ? "Style brief" : "New style")
 
                 VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(text: "In your words")
-                    TextField("e.g. Autumn in London. Workwear but cleaner, Japanese labels, no big logos.", text: $draft.text, axis: .vertical)
+                    FieldLabel(text: "What would you like to wear?")
+                    TextField("Style", text: $draft.text,
+                              prompt: Text("Loose trousers, a cropped jacket and small Japanese labels…")
+                                .foregroundColor(QuenyaTheme.muted), axis: .vertical)
+                        .accessibilityLabel("Describe your style")
                         .lineLimit(3...7)
                         .focused($fieldFocused)
                         .submitLabel(.done)
@@ -63,7 +65,7 @@ struct BriefView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
 
-                SegmentedChoice(title: "Dressing", selected: $draft.gender, options: [
+                SegmentedChoice(title: "Department", selected: $draft.gender, options: [
                     ("menswear", "Menswear"), ("womenswear", "Womenswear"), ("both", "Both")
                 ])
                 SegmentedChoice(title: "Looking for", selected: $draft.lookingFor, options: [
@@ -99,9 +101,9 @@ struct BriefView: View {
                     ("second-hand", "Second-hand"), ("new", "New"), ("both", "Both")
                 ])
                 VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(text: "How niche", detail: nicheWord)
+                    FieldLabel(text: "How experimental?", detail: nicheWord)
                     Slider(value: $draft.niche, in: 0...1)
-                        .accessibilityLabel("How niche")
+                        .accessibilityLabel("How experimental?")
                         .accessibilityValue(nicheWord)
                         .tint(QuenyaTheme.sage)
                 }
@@ -154,14 +156,15 @@ struct BriefView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Remove photo \(index + 1)")
                         }
                         if photoData.count < 3 {
-                            PhotosPicker(selection: $photoSelection, maxSelectionCount: 3, matching: .images) {
+                            PhotosPicker(selection: $photoSelection, maxSelectionCount: 3, matching: .images) { [ink = QuenyaTheme.ink, surface = QuenyaTheme.surface] in
                                 Text("+ Add")
                                     .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(QuenyaTheme.ink)
+                                    .foregroundStyle(ink)
                                     .frame(width: 70, height: 70)
-                                    .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(surface, in: RoundedRectangle(cornerRadius: 12))
                             }
                         }
                     }
@@ -191,7 +194,7 @@ struct BriefView: View {
                 }
             }
             .quenyaPage()
-            .padding(20)
+            .padding(18)
         }
         .background(QuenyaTheme.cream)
         .scrollDismissesKeyboard(.immediately)
@@ -215,8 +218,8 @@ struct BriefView: View {
 
     private func sizeField(_ label: String, keyPath: WritableKeyPath<Sizes, String>) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 11)).foregroundStyle(QuenyaTheme.muted)
-            TextField("", text: Binding(
+            Text(label).font(.footnote).foregroundStyle(QuenyaTheme.muted)
+            TextField(label, text: Binding(
                 get: { draft.sizes[keyPath: keyPath] },
                 set: { draft.sizes[keyPath: keyPath] = String($0.prefix(8)) }
             ))
@@ -237,16 +240,18 @@ private struct SegmentedChoice: View {
     let title: String
     @Binding var selected: String
     let options: [(String, String)]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             FieldLabel(text: title)
-            HStack(spacing: 3) {
+            let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 3))
+            layout {
                 ForEach(options, id: \.0) { value, label in
                     Button { selected = value } label: {
                         Text(label)
-                            .font(.system(size: 14))
-                            .lineLimit(1)
+                            .font(.subheadline.weight(selected == value ? .semibold : .regular))
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                             .minimumScaleFactor(0.8)
                             .foregroundStyle(selected == value ? QuenyaTheme.webText : QuenyaTheme.webSegmentMuted)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -254,6 +259,7 @@ private struct SegmentedChoice: View {
                             .background(selected == value ? QuenyaTheme.webSegmentSelected : .clear, in: RoundedRectangle(cornerRadius: 9))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected == value ? .isSelected : [])
                 }
             }
             .padding(3)

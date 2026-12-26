@@ -23,6 +23,7 @@ struct CustomTabBar: View {
                             .font(.system(size: 21, weight: .light))
                         Text(tab.title).font(.caption)
                     }
+                    .foregroundStyle(active ? QuenyaTheme.ink : QuenyaTheme.muted)
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .contentShape(Rectangle())
                     .background {
@@ -40,7 +41,8 @@ struct CustomTabBar: View {
         .foregroundStyle(QuenyaTheme.ink)
         .padding(6)
         .background(QuenyaTheme.webSurface, in: Capsule())
-        .shadow(color: .brown.opacity(0.15), radius: 9, y: 3)
+        .overlay(Capsule().stroke(QuenyaTheme.line, lineWidth: 0.5))
+        .shadow(color: QuenyaTheme.ink.opacity(0.08), radius: 8, y: 3)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(QuenyaTheme.webPhone.ignoresSafeArea(edges: .bottom))

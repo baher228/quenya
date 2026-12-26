@@ -80,6 +80,12 @@ xcrun simctl launch booted uk.co.quenya.app \
 The app's default URL is production. Always use the local override when
 launching against a local or test backend.
 
+## Appearance
+
+Open **Taste** and tap the paint palette beside **Edit**. Parchment is the default. Spruce and Porcelain change the app colours across all styles on this device. This setting does not change clothing preferences or the colours in product photos.
+
+To compare screenshots in the simulator, add a launch argument such as `-QuenyaPalette Spruce` alongside `-QuenyaScreen outfits -QuenyaOutfitView Items`. Remove the palette argument to use the saved setting on the next launch.
+
 ## Local SwiftUI demo
 
 From the repository root run `python3 ios/scripts/ui_demo.py` and leave it

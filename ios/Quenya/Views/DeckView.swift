@@ -25,8 +25,10 @@ struct DeckView: View {
                 Spacer()
                 if state.swipedCount > 0 && !state.deck.isEmpty {
                     Button { Task { await state.deckDone() } } label: {
-                        Image(systemName: "square.grid.2x2")
-                            .frame(width: 44, height: 44)
+                        Label("Build outfit", systemImage: "hanger")
+                            .font(.footnote.weight(.medium))
+                            .padding(.horizontal, 13).frame(minHeight: 44)
+                            .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                     }
                     .accessibilityLabel("Build outfit")
                 }
@@ -94,6 +96,7 @@ struct DeckView: View {
                             SwipeCard(
                                 item: item,
                                 depth: depth,
+                                pixelBucket: bucket,
                                 onOpen: { selectedItem = item }
                             ) { liked in
                                 commit(item, liked: liked)
@@ -137,6 +140,7 @@ private struct PrefetchKey: Equatable {
 private struct SwipeCard: View {
     let item: Item
     let depth: Int
+    let pixelBucket: Int
     let onOpen: () -> Void
     let onDecide: (Bool) -> Void
     @State private var dragX: CGFloat = 0
@@ -150,17 +154,28 @@ private struct SwipeCard: View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 VStack(spacing: 0) {
-                    RemoteImage(path: item.imagePath, preview: item.imagePreview)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.custom("Baskerville", size: 24)).lineLimit(2)
-                        Text(item.brand ?? "Unbranded").lineLimit(1)
-                        Text(gbp(item.priceGbp)).font(.custom("TimesNewRomanPSMT", size: 27))
-                        if let warning = item.sizeWarning {
-                            Text(warning).font(.footnote).foregroundStyle(QuenyaTheme.rust)
+                    QuenyaTheme.surface
+                        .overlay {
+                            GarmentImage(item: item, pixelBucket: pixelBucket)
+                                .padding(geometry.size.width * (item.tags?.slot == "shoes" ? 0.12 : 0.075))
                         }
-                        Text(provenance).lineLimit(1).minimumScaleFactor(0.8)
+                        .clipped()
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(item.displayBrand).font(.headline).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(gbp(item.priceGbp)).font(.headline).monospacedDigit().fixedSize()
+                        }
+                        Text(item.title).font(.body).lineLimit(2)
+                        HStack(spacing: 8) {
+                            Text(item.sizeLabel).foregroundStyle(QuenyaTheme.rust)
+                                .underline(item.sizeWarning != nil)
+                                .accessibilityLabel(item.sizeWarning ?? item.sizeLabel)
+                            Text(provenance).lineLimit(1).foregroundStyle(QuenyaTheme.muted)
+                        }.font(.footnote)
                     }
-                    .font(.custom("Baskerville", size: 18))
+                    .layoutPriority(1)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .foregroundStyle(QuenyaTheme.webText)
                     .padding(16)
@@ -240,7 +255,7 @@ private struct SwipeCard: View {
 
     private var provenance: String {
         let source = item.source == "vinted" ? "Vinted" : item.source == "retail" ? "Retail" : item.source
-        return [item.sizeWarning == nil ? item.size : nil, item.tags?.condition.isEmpty == false ? item.tags?.condition : item.condition, source]
+        return [item.tags?.condition.isEmpty == false ? item.tags?.condition : item.condition, source]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
