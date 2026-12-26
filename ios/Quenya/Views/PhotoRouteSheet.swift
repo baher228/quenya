@@ -21,37 +21,38 @@ struct PhotoRouteSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 13) {
-                H3(text: "This looks like \(upload.route.label).")
-                Text(upload.read.oneLine).font(.system(size: 13)).foregroundStyle(QuenyaTheme.muted)
-                Text(upload.route.reason).font(.system(size: 12)).foregroundStyle(QuenyaTheme.muted)
-                if let matchingBoard {
-                    routeButton("Add to \(matchingBoard.label)", isSelected: pendingAssignment?.boardId == matchingBoard.id) {
-                        await assign(Assignment(boardId: matchingBoard.id, label: nil, title: "Add to \(matchingBoard.label)"))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 13) {
+                    H3(text: "This looks like \(upload.route.label).")
+                    Text(upload.read.oneLine).font(.body).foregroundStyle(QuenyaTheme.muted)
+                    Text(upload.route.reason).font(.subheadline).foregroundStyle(QuenyaTheme.muted)
+                    if let matchingBoard {
+                        routeButton("Add to \(matchingBoard.label)", isSelected: pendingAssignment?.boardId == matchingBoard.id) {
+                            await assign(Assignment(boardId: matchingBoard.id, label: nil, title: "Add to \(matchingBoard.label)"))
+                        }
+                    } else if state.canCreateStyle {
+                        routeButton("Start a “\(upload.route.label)” board", isSelected: pendingAssignment?.label == upload.route.label) {
+                            await assign(Assignment(boardId: nil, label: upload.route.label, title: "Start a “\(upload.route.label)” board"))
+                        }
                     }
-                } else if state.canCreateStyle {
-                    routeButton("Start a “\(upload.route.label)” board", isSelected: pendingAssignment?.label == upload.route.label) {
-                        await assign(Assignment(boardId: nil, label: upload.route.label, title: "Start a “\(upload.route.label)” board"))
+                    if let active = state.activeBoard {
+                        routeButton("Keep it on \(active.label)", isSelected: pendingAssignment?.boardId == active.id) {
+                            await assign(Assignment(boardId: active.id, label: nil, title: "Keep it on \(active.label)"))
+                        }
                     }
-                }
-                if let active = state.activeBoard {
-                    routeButton("Keep it on \(active.label)", isSelected: pendingAssignment?.boardId == active.id) {
-                        await assign(Assignment(boardId: active.id, label: nil, title: "Keep it on \(active.label)"))
+                    if let error = state.busy.error("photo.assign"), let pendingAssignment {
+                        ErrorPanel(message: error) { Task { await assign(pendingAssignment) } }
                     }
+                    PillButton(title: "Decide later", disabled: state.busy.isBusy("photo.assign")) {
+                        state.presentedSheet = nil
+                        dismiss()
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                if let error = state.busy.error("photo.assign"), let pendingAssignment {
-                    ErrorPanel(message: error) { Task { await assign(pendingAssignment) } }
-                }
-                Spacer()
-                PillButton(title: "Decide later", disabled: state.busy.isBusy("photo.assign")) {
-                    state.presentedSheet = nil
-                    dismiss()
-                }
-                .frame(maxWidth: .infinity)
+                .quenyaPage()
+                .padding(18)
+                .frame(maxHeight: .infinity, alignment: .topLeading)
             }
-            .quenyaPage()
-            .padding(22)
-            .frame(maxHeight: .infinity, alignment: .topLeading)
             .background(QuenyaTheme.webPhone)
             .navigationTitle("Inspiration photo")
             .navigationBarTitleDisplayMode(.inline)
@@ -81,7 +82,7 @@ struct PhotoRouteSheet: View {
                 }
             }
             .padding(13)
-            .background(QuenyaTheme.softFlax, in: RoundedRectangle(cornerRadius: 13))
+            .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 13))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

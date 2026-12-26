@@ -18,7 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
 
-from app import db, images, jobs, live_taste
+from app import db, images, jobs, live_taste, look_preview
 from app.accessories import is_accessory_slot
 from app.accounts import context_user, current_user, in_request, tester_style_limit
 from app.config import CONTEXT_SOURCES, SHARED_CORE_ENABLED, SHOP_TIERS, SPORT_CONTEXTS
@@ -427,8 +427,11 @@ def _public_item(item: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _public_outfit(outfit: dict[str, Any]) -> dict[str, Any]:
-    pieces_by_id = db.get_items_with_tags(list(outfit["piece_ids"]))
+def _public_outfit(
+    outfit: dict[str, Any], pieces_by_id: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    if pieces_by_id is None:
+        pieces_by_id = db.get_items_with_tags(list(outfit["piece_ids"]))
     pieces = order_outfit_pieces(
         [
             pieces_by_id[item_id]
@@ -442,6 +445,7 @@ def _public_outfit(outfit: dict[str, Any]) -> dict[str, Any]:
         "mood": outfit["mood"],
         "why": outfit["why"],
         "pieces": [_public_item(item) for item in pieces],
+        "preview_available": look_preview.available(pieces),
         "total_gbp": outfit["total_gbp"],
         "verdict": outfit.get("verdict"),
         "reason": outfit.get("reason"),
@@ -1421,7 +1425,7 @@ _TASTE_JOB_REUSE_AGE = timedelta(minutes=10)
 # A prepared outfit set is useful only while its style state remains recent.
 _OUTFIT_PREFETCH_MAX_AGE = timedelta(minutes=20)
 # The key changes when the brief, taste, prompt, or swipe history changes.
-_OUTFIT_PREFETCH_VERSION = 1
+_OUTFIT_PREFETCH_VERSION = 2
 # How long the compatibility endpoint waits, and how often it looks.
 _TASTE_JOB_WAIT_S = 300.0
 _TASTE_JOB_POLL_S = 0.5
@@ -1509,6 +1513,7 @@ def _refresh_look(outfit_id: str, board_id: str | None = None) -> dict:
     public = {k: outfit.get(k) for k in (
         "id", "title", "mood", "why", "verdict", "reason", "request_id", "taste_version"
     )}
+    public["preview_available"] = look_preview.available(checked)
     public["pieces"] = [_public_item(row) for row in checked]
     public["total_gbp"] = sum(pence(item["price_gbp"]) for item in checked) / 100
     return public
@@ -1607,7 +1612,7 @@ def _schedule_outfit_prefetch(active: dict[str, Any]) -> str | None:
                 active["id"],
                 {
                     "board_id": active["id"],
-                    "count": 3,
+                    "count": 1,
                     "locked_ids": [],
                     "exclude_ids": [],
                 },
@@ -1782,6 +1787,9 @@ def generate_outfits(
         saved.append(
             {
                 "id": outfit_id,
+                "preview_available": look_preview.available(
+                    [pieces_by_id[key] for key in outfit["piece_ids"]]
+                ),
                 "title": outfit["title"],
                 "mood": outfit["mood"],
                 "why": outfit["why"],
@@ -1813,7 +1821,7 @@ def generate_outfits(
 def _enqueue_outfit_job(body: OutfitRequest) -> str:
     active = _board_profile(body.board_id)
     if (
-        body.count == 3
+        body.count == 1
         and not body.locked_ids
         and not body.exclude_ids
         and _owner_id() is not None
@@ -1827,8 +1835,6 @@ def _enqueue_outfit_job(body: OutfitRequest) -> str:
                 max_age=_OUTFIT_PREFETCH_MAX_AGE,
             )
             if prefetched_job_id:
-                # Once this prepared set is claimed, start warming the next one.
-                _schedule_outfit_prefetch(active)
                 return prefetched_job_id
     payload = body.model_dump() | {"board_id": active["id"]}
     return _enqueue_durable_job("outfits", active["id"], payload)
@@ -1895,6 +1901,62 @@ def _interleave_base_candidates(
             if index < len(groups[subtype])
         )
     return interleaved
+
+
+@router.get("/api/outfits/history")
+def outfit_history(board_id: str, offset: int = Query(0, ge=0)):
+    board = _board_profile(board_id)
+    # Only show jobs delivered to the user, never speculative warmups.
+    with db.db_connection() as conn:
+        rows = conn.execute(
+            """SELECT payload_json, result_json FROM jobs
+               WHERE owner_id=? AND profile_id=? AND kind='outfits' AND status='done'
+               ORDER BY created_at DESC, id DESC LIMIT 21 OFFSET ?""",
+            (_owner_id(), board["id"], offset),
+        ).fetchall()
+        ids = []
+        for row in rows[:20]:
+            metadata = json.loads(row["payload_json"]).get("_prefetch")
+            if metadata and not metadata.get("claimed"):
+                continue
+            result = json.loads(row["result_json"] or "{}")
+            ids.extend(look["id"] for look in result.get("outfits", []))
+        saved = {}
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            for record in conn.execute(
+                f"SELECT * FROM outfits WHERE profile_id=? AND id IN ({placeholders})",
+                (board["id"], *ids),
+            ).fetchall():
+                look = dict(record)
+                look["piece_ids"] = json.loads(look.pop("piece_ids_json"))
+                saved[look["id"]] = look
+    piece_ids = {key for look in saved.values() for key in look["piece_ids"]}
+    pieces = db.get_items_with_tags(list(piece_ids))
+    complete_ids = [
+        key
+        for key in ids
+        if key in saved and all(item_id in pieces for item_id in saved[key]["piece_ids"])
+    ]
+    return {
+        "outfits": [_public_outfit(saved[key], pieces) for key in complete_ids],
+        "next_offset": offset + 20 if len(rows) > 20 else None,
+    }
+
+
+@router.post("/api/outfits/{outfit_id}/preview")
+def preview_look(outfit_id: str, board_id: str, piece_ids: list[str]):
+    owner = _owner_id()
+    board = _board_profile(board_id)
+    outfit = db.get_outfit(outfit_id)
+    if not owner or not outfit or outfit["profile_id"] != board["id"]:
+        raise HTTPException(404, "Outfit not found")
+    if sorted(piece_ids) != sorted(outfit["piece_ids"]):
+        raise HTTPException(409, "Your outfit changed. Refresh it before previewing.")
+    items = db.get_items_with_tags(piece_ids)
+    if len(items) != len(piece_ids):
+        raise HTTPException(409, "A piece is unavailable.")
+    return look_preview.render(owner, [items[key] for key in outfit["piece_ids"]])
 
 
 @router.get("/api/outfits/{outfit_id}")

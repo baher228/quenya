@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+from hashlib import blake2b
 from typing import Any
 
 from app import db
@@ -66,11 +67,9 @@ def _count(connection: Any, bucket: str, cutoff: str) -> int:
 def _admit(connection: Any, bucket: str, limit: int, cutoff: str, timestamp: str) -> bool:
     """Insert one event only if the bucket is under `limit`, in one statement.
 
-    A COUNT followed by an INSERT lets N concurrent requests all read the same
-    count and all insert (Postgres READ COMMITTED), overshooting the limit by
-    the request concurrency. PostgreSQL cannot reference the target table for
-    write inside a subquery, so it re-reads through its own transaction (which
-    then blocks the racers); SQLite selects from the table directly.
+    A COUNT followed by an INSERT lets concurrent requests overshoot the limit.
+    PostgreSQL callers take a per-bucket transaction lock before this statement.
+    SQLite serializes the insert-select through its database write lock.
     """
     if isinstance(connection, db._PostgresConnection):
         source = "(SELECT bucket, created_at FROM rate_limit_events) AS events"
@@ -85,6 +84,13 @@ def _admit(connection: Any, bucket: str, limit: int, cutoff: str, timestamp: str
         (bucket, timestamp, bucket, cutoff, limit),
     )
     return inserted.rowcount > 0
+
+
+def _lock_bucket(connection: Any, bucket: str) -> None:
+    if isinstance(connection, db._PostgresConnection):
+        digest = blake2b(bucket.encode("utf-8"), digest_size=8).digest()
+        lock_key = int.from_bytes(digest, byteorder="big", signed=True)
+        connection.acquire_advisory_xact_lock(lock_key)
 
 
 def is_limited(
@@ -149,6 +155,7 @@ def check_and_hit(
     timestamp = now_iso or db.now_iso()
     cutoff = _cutoff_iso(window_seconds, timestamp)
     if connection is not None:
+        _lock_bucket(connection, bucket)
         _ensure_table(connection)
         admitted = _admit(connection, bucket, limit, cutoff, timestamp)
         if admitted and random.random() < PRUNE_PROBABILITY:
@@ -160,6 +167,7 @@ def check_and_hit(
 
     db.init_db()
     with db.db_connection() as connection:
+        _lock_bucket(connection, bucket)
         _ensure_table(connection)
         admitted = _admit(connection, bucket, limit, cutoff, timestamp)
     if admitted and random.random() < PRUNE_PROBABILITY:

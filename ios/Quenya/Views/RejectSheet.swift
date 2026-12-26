@@ -21,7 +21,7 @@ struct RejectSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     H3(text: "What's off?")
-                    Text("Your answer is a correction: your taste updates now and helps personalise later AI suggestions.")
+                    Text("Choose a reason or tell us what to change in the next outfit.")
                         .font(.system(size: 13)).foregroundStyle(QuenyaTheme.muted)
                     ForEach(reasons, id: \.self) { reason in
                         Button {
@@ -31,17 +31,17 @@ struct RejectSheet: View {
                             HStack {
                                 Text(reason).foregroundStyle(QuenyaTheme.ink)
                                 Spacer()
-                                if busy { ProgressView().tint(QuenyaTheme.sage) }
+                                if busy && pendingReason == reason { ProgressView().tint(QuenyaTheme.sage) }
                                 else { Image(systemName: "arrow.right").foregroundStyle(QuenyaTheme.rust) }
                             }
                             .padding(13)
-                            .background(QuenyaTheme.softFlax, in: RoundedRectangle(cornerRadius: 13))
+                            .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(busy)
                     }
-                    TextField("Or say it yourself: “no square-toe shoes”", text: $ownReason)
+                    TextField("e.g. No square-toe shoes", text: $ownReason)
                         .font(.system(size: 16))
                         .focused($reasonFocused)
                         .submitLabel(.send)

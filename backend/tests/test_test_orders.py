@@ -272,3 +272,44 @@ def test_feature_requires_review_and_only_shares_pieces(beta):
     _post(c, route, staff, decision, 409)
     db.set_outfit_verdict(oid, "reject", None)
     assert not c.get(path, headers=staff).json()["looks"]
+
+
+def test_private_history_and_model_preview(beta, monkeypatch):
+    from app import jobs, look_preview
+
+    client, tester, _, other, order = beta
+    owner = db.get_profile("style")["owner_id"]
+    key = order["outfit_id"]
+    for payload in ({"count": 1}, {"_prefetch": {"claimed": False}}):
+        job = jobs.enqueue("outfits", owner, "style", payload)
+        jobs.complete(jobs.claim(job, "worker"), {"outfits": [{"id": key}]})
+    path = "/api/outfits/history?board_id=style"
+    assert client.get(path, headers=other).status_code == 404
+    history = client.get(path, headers=tester).json()
+    assert [look["id"] for look in history["outfits"]] == [key]
+    url = f"/api/outfits/{key}/preview?board_id=style"
+    ids = ["jacket", "shoes"]
+    monkeypatch.delenv("QUENYA_LOOK_API_KEY", raising=False)
+    assert client.post(url, headers=tester, json=ids).status_code == 409
+    monkeypatch.setenv("QUENYA_LOOK_API_KEY", "fixture")
+    assert client.post(url, headers=other, json=ids).status_code == 404
+    assert client.post(url, headers=tester, json=["jacket"]).status_code == 409
+    assert not look_preview.available([{"source": "vinted", "image_url": "https://shop.test/x"}])
+
+    def render(target, *, headers, timeout, json):
+        assert target == "https://api.openai.com/v1/images/edits"
+        assert json["images"] == [{"image_url": f"https://shop.test/{k}.jpg"} for k in ids]
+        return httpx.Response(200, request=httpx.Request("POST", target),
+                              json={"data": [{"b64_json": "/9j/"}]})
+
+    monkeypatch.setattr(look_preview.httpx, "post", render)
+    for _ in range(5):
+        result = client.post(url, headers=tester, json=ids)
+        assert result.status_code == 200
+        assert result.headers["content-type"] == "image/jpeg"
+    assert client.post(url, headers=tester, json=ids).status_code == 429
+
+    with db.db_connection() as connection:
+        connection.execute("DELETE FROM items WHERE id='jacket'")
+    history = client.get(path, headers=tester).json()
+    assert history["outfits"] == []

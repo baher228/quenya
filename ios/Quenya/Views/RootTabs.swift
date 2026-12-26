@@ -5,7 +5,7 @@ struct RootTabs: View {
 
     @State private var keyboardVisible = false
 
-    private let chromeBackground = QuenyaTheme.webPhone
+    private var chromeBackground: Color { QuenyaTheme.webPhone }
     private var showsCustomBar: Bool { !keyboardVisible }
 
     private var selection: Binding<AppTab> {

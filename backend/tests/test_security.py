@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from threading import Thread
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import main, rate_limit, security
+from app import db, main, rate_limit, security
 from app.security import enforce_user_rate_limit
 
 
@@ -82,6 +84,68 @@ def test_rate_limit_admits_exactly_the_limit_under_concurrency(monkeypatch, tmp_
     total = int(stored["total"])
     assert total <= 5, f"{total} events admitted for a limit of 5"
     assert sum(admitted) == total
+
+
+def test_rate_limit_locks_postgres_bucket_before_admission(monkeypatch):
+    events = []
+    monkeypatch.setattr(rate_limit, "PRUNE_PROBABILITY", 0.0)
+    monkeypatch.setattr(
+        rate_limit,
+        "_ensure_table",
+        lambda _connection: events.append(("table", None)),
+    )
+    monkeypatch.setattr(
+        rate_limit.db._PostgresConnection,
+        "acquire_advisory_xact_lock",
+        lambda _connection, key: events.append(("lock", key)),
+    )
+
+    def admit(_connection, bucket, _limit, _cutoff, _timestamp):
+        events.append(("admit", bucket))
+        return True
+
+    monkeypatch.setattr(rate_limit, "_admit", admit)
+    connection = rate_limit.db._PostgresConnection(object())
+
+    assert not rate_limit.check_and_hit(
+        "look:owner-1", limit=5, window_seconds=86400, connection=connection
+    )
+    assert [event[0] for event in events] == ["lock", "table", "admit"]
+    assert events[2] == ("admit", "look:owner-1")
+
+
+def test_postgres_rate_limit_admits_exactly_the_limit_under_concurrency(monkeypatch):
+    if not os.getenv("QUENYA_TEST_PG_URL"):
+        pytest.skip("Postgres concurrency check runs in the CI Postgres job")
+    monkeypatch.setattr(rate_limit, "PRUNE_PROBABILITY", 0.0)
+    bucket = f"race-pg:{uuid4().hex}"
+    now = db.now_iso()
+    admitted = []
+    errors = []
+
+    def attempt():
+        try:
+            limited = rate_limit.check_and_hit(
+                bucket, limit=5, window_seconds=60, now_iso=now
+            )
+            admitted.append(not limited)
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [Thread(target=attempt) for _ in range(12)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors, errors
+    assert sum(admitted) == 5
+    with db.db_connection() as connection:
+        total = connection.execute(
+            "SELECT COUNT(*) AS total FROM rate_limit_events WHERE bucket=?",
+            (bucket,),
+        ).fetchone()["total"]
+    assert total == 5
 
 
 def test_security_header_defaults_stable():

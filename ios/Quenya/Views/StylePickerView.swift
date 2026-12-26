@@ -12,8 +12,7 @@ struct StylePickerView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Eyebrow(text: "Swipe")
-                H3(text: "Which style today?")
+                H1(text: "Which style today?")
                 if state.boards.isEmpty {
                     Text("Start with a brief.")
                         .font(.system(size: 15))
@@ -34,8 +33,8 @@ struct StylePickerView: View {
                                         Text(board.label)
                                             .font(.system(size: 17, weight: .semibold))
                                             .foregroundStyle(QuenyaTheme.ink)
-                                        Text("\(board.context) · \(board.version.map { "taste v\($0) · " } ?? "")\(board.counts.swipes) swiped")
-                                            .font(.system(size: 12))
+                                        Text("\(board.context) · \(board.counts.swipes) swiped")
+                                            .font(.footnote)
                                             .foregroundStyle(QuenyaTheme.muted)
                                     }
                                     Spacer()
@@ -53,6 +52,7 @@ struct StylePickerView: View {
                             .buttonStyle(.plain)
                             .disabled(activating && !state.busy.isBusy(key))
                             .accessibilityLabel(state.busy.isBusy(key) ? "Loading" : board.label)
+                            .accessibilityAddTraits(board.active ? .isSelected : [])
                             .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
                             if board.id != state.boards.last?.id || state.canCreateStyle {
                                 Divider().overlay(QuenyaTheme.line)
@@ -63,7 +63,7 @@ struct StylePickerView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text("New style").font(.system(size: 16, weight: .semibold)).foregroundStyle(QuenyaTheme.ink)
-                                        Text("Write a brief").font(.system(size: 12)).foregroundStyle(QuenyaTheme.muted)
+                                        Text("Write a brief").font(.footnote).foregroundStyle(QuenyaTheme.muted)
                                     }
                                     Spacer()
                                     Image(systemName: "plus").foregroundStyle(QuenyaTheme.rust)
@@ -88,7 +88,7 @@ struct StylePickerView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("Sign out").foregroundStyle(QuenyaTheme.ink)
-                            Text("Use another invite link").font(.system(size: 12)).foregroundStyle(QuenyaTheme.muted)
+                            Text("Use another invite link").font(.footnote).foregroundStyle(QuenyaTheme.muted)
                         }
                         Spacer()
                         if state.busy.isBusy("auth.signout") {
