@@ -24,6 +24,7 @@ struct OutfitsView: View {
             }
             outfitList
         }
+        .safeAreaPadding(.top, 8)
         .background(QuenyaTheme.webPhone)
     }
 
