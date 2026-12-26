@@ -24,7 +24,7 @@ dependencies = [
     "numpy>=1.26",
     "onnxruntime>=1.18",
     "ftfy>=6.2",
-    "regex>=2024.0",
+    "regex>=2026.12.19",
     "sentry-sdk[fastapi]>=2",
 ]
 
