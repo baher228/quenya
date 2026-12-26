@@ -18,9 +18,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
 
-from app import db, images, jobs, live_taste, look_preview
+from app import allowances, db, images, jobs, live_taste, look_preview
 from app.accessories import is_accessory_slot
-from app.accounts import context_user, current_user, in_request, tester_style_limit
+from app.accounts import AdminUser, context_user, current_user, in_request, tester_style_limit
 from app.config import CONTEXT_SOURCES, SHARED_CORE_ENABLED, SHOP_TIERS, SPORT_CONTEXTS
 from app.core import as_profile, shared_core
 from app.embedding_ranker import (
@@ -270,7 +270,15 @@ def _enqueue_durable_job(
     runner = os.getenv("QUENYA_JOB_RUNNER", "inline").strip().lower()
     if runner not in {"inline", "worker"}:
         raise ValueError("QUENYA_JOB_RUNNER must be inline or worker")
-    job_id = jobs.enqueue(kind, owner_id, profile_id, payload)
+    if owner_id and kind in ("outfits", "taste_update") and allowances.enabled():
+        job_id, created = allowances.build(
+            owner_id, profile_id, payload, payload.get("action_id") or uuid.uuid4().hex,
+            "taste" if kind == "taste_update" else "outfits",
+        )
+        if not created:
+            return job_id
+    else:
+        job_id = jobs.enqueue(kind, owner_id, profile_id, payload)
     if runner == "inline" or start_now:
         Thread(
             target=_run_inline_job,
@@ -1216,6 +1224,10 @@ def deck(
     if n < 1 or n > 50:
         raise HTTPException(status_code=422, detail="n must be between 1 and 50")
     enforce_user_rate_limit(_owner_id(), "deck", limit=deck_rate_limit())
+    if allowances.enabled() and (owner := _owner_id()):
+        n = min(n, allowances.status(owner)["swipes"]["remaining"])
+        if n == 0:
+            return []
     background_tasks = background_tasks or BackgroundTasks()
     active = _board_profile(board_id)
     taste = _taste(active["id"])
@@ -1251,6 +1263,8 @@ def deck(
     # Optional per-swipe learning: tag keep-rate lifts from this board's swipes so far, so
     # the deck reacts before the background taste update rewrites the profile.
     live_enabled, live_weight, live_half_life = live_taste.settings()
+    if allowances.enabled() and _owner_id() and "QUENYA_LIVE_TASTE" not in os.environ:
+        live_enabled = True
     live_lifts = (
         live_taste.tag_lifts(swiped_items, half_life=live_half_life) if live_enabled else None
     )
@@ -1406,17 +1420,35 @@ def deck(
     ]
 
 
+@router.get("/api/admin/allowances")
+def admin_allowances(_user: AdminUser):
+    return allowances.summary() if allowances.enabled() else {}
+
+
+@router.get("/api/allowances")
+def beta_allowances():
+    owner = _owner_id()
+    return allowances.status(owner) if owner and allowances.enabled() else {}
+
+
 @router.post("/api/swipe")
 def swipe(body: SwipeRequest) -> dict[str, Any]:
     active = _board_profile(body.board_id)
     item = db.get_item_with_tags(body.item_id)
     if not item or not item.get("tags"):
         raise HTTPException(status_code=404, detail="Tagged item not found")
-    db.insert_swipe(active["id"], body.item_id, body.liked)
+    owner = _owner_id()
+    limited = owner and allowances.enabled()
+    if limited:
+        remaining = allowances.swipe(owner, active["id"], body.item_id, body.liked)
+    else:
+        db.insert_swipe(active["id"], body.item_id, body.liked)
     pending = db.unconsumed_swipe_count(active["id"])
     return {
         "swipes_since_update": pending,
-        "update_due": pending >= 10,
+        "update_due": (pending >= 20 and allowances.status(owner)["taste"]["remaining"] > 0)
+        if limited else pending >= 10,
+        **({"swipes": remaining} if limited else {}),
     }
 
 
@@ -1597,6 +1629,8 @@ def _outfit_prefetch_key(
 
 
 def _schedule_outfit_prefetch(active: dict[str, Any]) -> str | None:
+    if allowances.enabled():
+        return None
     try:
         owner_id = _owner_id()
         if owner_id is None:
@@ -1780,6 +1814,10 @@ def generate_outfits(
                 [pieces_by_id[item_id] for item_id in outfit["piece_ids"]]
             )
         ]
+        if allowances.enabled() and active.get("owner_id"):
+            checked = verify_items([pieces_by_id[k] for k in outfit["piece_ids"]], active["brief"])
+            pieces_by_id.update({item["id"]: item for item in checked})
+            outfit["total_gbp"] = sum(pence(item["price_gbp"]) for item in checked) / 100
         outfit_id = db.save_outfit(
             active["id"], current["version"], outfit, outfit["piece_ids"],
             outfit["total_gbp"], request_ids[-1]
@@ -1820,6 +1858,11 @@ def generate_outfits(
 
 def _enqueue_outfit_job(body: OutfitRequest) -> str:
     active = _board_profile(body.board_id)
+    if allowances.enabled() and _owner_id():
+        if body.count != 1:
+            raise HTTPException(422, "Build one outfit at a time.")
+        payload = body.model_dump(exclude_none=True) | {"board_id": active["id"]}
+        return _enqueue_durable_job("outfits", active["id"], payload)
     if (
         body.count == 1
         and not body.locked_ids
@@ -2088,6 +2131,9 @@ def verdict(outfit_id: str, body: VerdictRequest) -> dict[str, Any]:
             active["id"], "outfit", outfit_id, {}, {"verdict": body.verdict},
             body.reason, outfit.get("request_id")
         )
+    if allowances.enabled() and _owner_id():
+        # Save feedback immediately. Fold it into the next scheduled refresh.
+        return {"outfit": _public_outfit(db.get_outfit(outfit_id)), "taste": None}
     try:
         version, profile, meta, _ = update_taste(active)
     except ValueError:

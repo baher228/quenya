@@ -355,6 +355,7 @@ MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0007_catalogue_filters", _catalogue_filters),
     ("0008_test_orders", _test_orders),
     ("0009_gallery", lambda connection: connection.execute(db.GALLERY_SCHEMA)),
+    ("0010_beta_usage", lambda connection: connection.execute(db.USAGE_SCHEMA)),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

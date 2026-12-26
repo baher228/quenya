@@ -206,6 +206,8 @@ export const api = {
   likedOutfits: (offset: number) => req<{looks: LikedLook[]; more: boolean}>(`/api/admin/liked-outfits?offset=${offset}`, { cache: "no-store" }),
   featureLook: (look: LikedLook, caption: string | null) =>
     post<{ok: boolean}>(`/api/admin/liked-outfits/${encodeURIComponent(look.id)}`, {selection: look.selection, caption}),
+  adminAllowances: () => req<Record<string, {limit: number; used: number; active: number; at_limit: number}>>(
+    "/api/admin/allowances", { cache: "no-store" }),
   adminTestOrders: () => req<{ orders: TestOrder[] }>("/api/admin/test-orders", { cache: "no-store" }),
   updateTestOrder: (id: string, request: StaffRequest) =>
     post<TestOrder>(`/api/admin/test-orders/${encodeURIComponent(id)}/actions`, request),

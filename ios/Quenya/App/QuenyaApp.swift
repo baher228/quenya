@@ -80,6 +80,16 @@ struct QuenyaApp: App {
             if screen == "item", let item = appState.deck.first {
                 appState.presentedSheet = .item(item)
             }
+        case "assembly", "assembly-result":
+            appState.setTab(.outfits)
+            appState.outfitLoading = true
+            if screen == "assembly-result" {
+                // Give the simulator fixture time to demonstrate several changes.
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled, appState.outfitLoading else { return }
+                await appState.buildOutfits()
+                appState.outfitLoading = false
+            }
         case "outfits", "reject":
             await appState.buildOutfits()
             if screen == "reject", let outfit = appState.outfits.first, let board = appState.activeBoard {

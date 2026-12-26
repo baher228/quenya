@@ -39,7 +39,15 @@ CREATE TABLE IF NOT EXISTS featured_outfits (
 );
 """
 
-SCHEMA = ORDER_SCHEMA + GALLERY_SCHEMA + """
+USAGE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS beta_usage (
+    owner_id TEXT NOT NULL, kind TEXT NOT NULL, period TEXT NOT NULL,
+    action_key TEXT NOT NULL, job_id TEXT, created_at TEXT NOT NULL, image BYTEA,
+    PRIMARY KEY(owner_id,kind,period,action_key)
+);
+"""
+
+SCHEMA = ORDER_SCHEMA + GALLERY_SCHEMA + USAGE_SCHEMA + """
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
     source TEXT NOT NULL,
@@ -2485,14 +2493,18 @@ def save_taste_version(
 
 def insert_swipe(profile_id: str, item_id: str, liked: bool) -> None:
     with db_connection() as connection:
-        connection.execute(
-            """INSERT INTO swipes (id, profile_id, item_id, liked, created_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (uuid.uuid4().hex, profile_id, item_id, int(liked), now_iso()),
-        )
-        connection.execute(
-            "UPDATE profiles SET updated_at=? WHERE id=?", (now_iso(), profile_id)
-        )
+        write_swipe(connection, profile_id, item_id, liked)
+
+
+def write_swipe(connection, profile_id, item_id, liked):
+    connection.execute(
+        """INSERT INTO swipes (id, profile_id, item_id, liked, created_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        (uuid.uuid4().hex, profile_id, item_id, int(liked), now_iso()),
+    )
+    connection.execute(
+        "UPDATE profiles SET updated_at=? WHERE id=?", (now_iso(), profile_id)
+    )
 
 
 def swipe_history(profile_id: str) -> dict[str, Any]:

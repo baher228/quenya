@@ -97,7 +97,7 @@ and a separate temporary style cache. It is excluded from device and Release bui
 
 Under Edit Scheme → Run → Arguments, change `-QuenyaScreen brief` to select
 a starting screen. Options are `brief`, `new`, `picker`, `swipe`, `item`,
-`outfits`, `reject`, `find`, `photo` and `taste`. For an outfit preview, use `-QuenyaScreen outfits` with `-QuenyaOutfitView Look`, `-QuenyaOutfitView "Flat lay"` or `-QuenyaOutfitView Items`. For checkout, scroll to
+`outfits`, `assembly` (loop the outfit loading animation), `assembly-result` (ten seconds of animation followed by a demo outfit), `reject`, `find`, `photo` and `taste`. For an outfit preview, use `-QuenyaScreen outfits` with `-QuenyaOutfitView Look`, `-QuenyaOutfitView "Flat lay"` or `-QuenyaOutfitView Items`. For checkout, scroll to
 **Shop the look** in Outfits. Check sizes and totals, then choose **Confirm test order**.
 Open **… → Test orders** for the saved order. See the [cross-client rehearsal](../docs/private-beta.md) for the staff workflow. Search for `jacket` to see local results.
 

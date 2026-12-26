@@ -47,20 +47,24 @@ def enqueue(
     db.init_db()
     job_id = uuid.uuid4().hex
     with db.db_connection() as connection:
-        connection.execute(
-            """INSERT INTO jobs
-               (id, kind, owner_id, profile_id, status, payload_json, created_at)
-               VALUES (?, ?, ?, ?, 'queued', ?, ?)""",
-            (
-                job_id,
-                kind,
-                owner_id,
-                profile_id,
-                json.dumps(payload, ensure_ascii=False),
-                db.now_iso(),
-            ),
-        )
+        write_job(connection, job_id, kind, owner_id, profile_id, payload)
     return job_id
+
+
+def write_job(connection, job_id, kind, owner_id, profile_id, payload):
+    connection.execute(
+        """INSERT INTO jobs
+           (id, kind, owner_id, profile_id, status, payload_json, created_at)
+           VALUES (?, ?, ?, ?, 'queued', ?, ?)""",
+        (
+            job_id,
+            kind,
+            owner_id,
+            profile_id,
+            json.dumps(payload, ensure_ascii=False),
+            db.now_iso(),
+        ),
+    )
 
 
 def _profile_lock_key(profile_id: str) -> int:
@@ -447,6 +451,8 @@ def complete(job: dict[str, Any] | str, result: dict[str, Any]) -> bool:
                 *lease_params,
             ),
         )
+        if updated.rowcount > 0 and result.get("outfits") == []:
+            connection.execute("DELETE FROM beta_usage WHERE job_id=?", (job_id,))
     if updated.rowcount > 0:
         return True
     logger.warning("Job lease lost before completion id=%s", job_id)

@@ -16,14 +16,74 @@ This is a sizing hypothesis from the repository and public prices. No live traff
 
 Measure app timings separately from server timings. Track cold vs warm, device, network and source CDN. Gate changes on outfit saves, repeated pieces, unavailable items and size uncertainty too. A faster feed full of stale listings fails the release.
 
-## Where work runs
+## End-to-end architecture
 
-    iOS / admin / landing → existing HTTPS routes → London ALB → 2 FastAPI tasks
-                                                               ↕
-                                                    private RDS PostgreSQL
-                                                               ↕
-    shop batches → scraper → importer               warm ECS worker → AI / search
-    permitted photos → private S3                   Vinted photos → source CDN directly
+[Download both diagrams and the migration runbook](architecture.pdf)
+
+### Current deployment model
+
+![Current Quenya architecture, including the VPS worker, shop collector and external AI services](architecture-current.png)
+
+The map follows the beta branch at 2c69928. Arrows show the main request and data paths. The app reads responses back over the same HTTPS connections. The four numbered steps show the interactive path. The other rows show media, jobs and catalogue ingestion.
+
+Evidence comes from [iOS configuration](../ios/Quenya/Config/AppConfig.swift), [app routing](../frontend/vercel.json), [marketing routing](../marketing/vercel.json), [VPS deployment](../deploy/vps/README.md), [containers](../deploy/vps/docker-compose.yml), [shop collection](../scraper/README.md) and [gallery publication](../backend/app/gallery.py). Check deployed settings before copying any data. R2, model providers and persistence depend on environment settings. The UK scraper is a supported workflow with no confirmed production schedule.
+
+### Proposed first AWS deployment
+
+![AWS London with separate API, background worker, scraper tasks, private storage and Multi-AZ PostgreSQL](architecture-aws.png)
+
+Use an [Application Load Balancer for ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/alb.html), [EventBridge Scheduler for batch tasks](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/tasks-scheduled-eventbridge-scheduler.html) and [RDS with a single standby](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html). The Vercel web origins and third-party AI providers stay in place during the first migration. The API authorises private uploads and reads. Keep all private images outside public site assets.
+
+### From a swipe to the landing page
+
+The diagram below describes the target contract. The API participant includes routing through Vercel and the load balancer. Outfit jobs already exist. Moving the optional image preview into a job and preparing decks ahead of time are proposed changes.
+
+```mermaid
+sequenceDiagram
+    participant Phone as iOS
+    participant API as FastAPI
+    participant DB as RDS
+    participant Worker as ECS worker
+    participant AI as AI provider
+    participant Web as Admin and website
+    Phone->>API: Open a style
+    API->>DB: Read prepared deck and exclude seen items
+    API-->>Phone: Cards and permitted image URLs
+    Note over Phone: Prefetch and cut out garments locally
+    Phone->>API: Keep or pass with unique action ID
+    API->>DB: Persist swipe and queue refill when low
+    API-->>Phone: Acknowledge swipe
+    Phone->>API: Request one outfit
+    API->>DB: Claim matching result or create a job
+    API-->>Phone: Job ID
+    Worker->>DB: Lease job and read style, budget, brands and sizes
+    Worker->>AI: Request styling if needed
+    AI-->>Worker: Candidate selection
+    Note over Worker: Verify stock and flag unconfirmed sizes
+    Worker->>DB: Save outfit and history
+    Phone->>API: Read authorised job result
+    API-->>Phone: Outfit and flat lay
+    opt User requests a model preview
+        Phone->>API: Request preview
+        API->>DB: Check quota and enqueue once
+        API-->>Phone: Job ID, continue browsing
+        Worker->>AI: Submit permitted garment references
+        AI-->>Worker: Preview image
+        Worker->>DB: Record private S3 key and status
+        Phone->>API: Check preview status
+        API-->>Phone: Short-lived authorised image URL
+    end
+    Phone->>API: Like outfit
+    API->>DB: Save verdict for staff review
+    Web->>API: Staff selects an outfit for publication
+    API->>DB: Save approved selection and caption
+    Web->>API: Public site requests featured outfits
+    API-->>Web: Approved product details only
+```
+
+**Checkout stays simulated.** The app submits a test order to the API. Staff manage fulfilment in the dashboard. Production payment processing and retailer purchases are outside this migration.
+
+## Where work runs
 
 1. **ECS Fargate + ECR.** Start with two 1 vCPU / 4 GiB Linux x86 API tasks across zones, one Uvicorn process each, and one warm 1 / 4 worker. Test peak RSS before increasing concurrency. Split API, worker and importer builds to keep Torch, model weights and the Cursor CLI off paths that do not need them. Pin versions and verify checksums. Replace the VPS shared cache with versioned model artifacts and bounded per-task scratch space. Warm before readiness. Benchmark ARM compatibility later.
 2. **Application Load Balancer + ACM + VPC.** Terminate HTTPS, use /api/ready for target health and a separate liveness check. Preserve app.quenya.co.uk, /api, /img, /open, /admin, waitlist and featured outfits. Validate invite links, proxy headers, cookies, rate limiting and CORS. If Vercel proxies requests, protect the origin against direct bypass with a rotated origin header injected server-side. Never cache authenticated responses.

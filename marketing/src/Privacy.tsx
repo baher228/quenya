@@ -31,6 +31,7 @@ export function Privacy() {
           <li>Style briefs, swipe history, taste profiles, outfits, uploads, and routing corrections.</li>
           <li>Staff can review outfits testers like and feature the product combinations on our website. Your name, brief and feedback stay off the public page.</li>
           <li>Test orders, sample delivery details and their status history, visible to staff during the private beta.</li>
+          <li>Account usage counts for daily and weekly limits. We cache requested model previews privately so you can reopen them without another generation. The daily cleanup removes these records after 14 days by default.</li>
           <li>Technical logs needed to run the service (for example request timing and AI task stats).</li>
         </ul>
         <p>

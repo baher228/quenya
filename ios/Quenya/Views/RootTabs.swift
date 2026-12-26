@@ -96,6 +96,15 @@ struct RootTabs: View {
         .task(id: [state.user?.id, state.activeBoard?.id] + state.deck.prefix(8).map(\.imagePath)) {
             await state.preloadSwipeImages()
         }
+        .task(id: state.user?.id) { await state.refreshAllowances() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await state.refreshAllowances() }
+        }
+        .task(id: state.allowances?.swipes.resetsAt) {
+            guard let reset = state.allowances?.swipes.date else { return }
+            try? await Task.sleep(for: .seconds(max(1, reset.timeIntervalSinceNow + 1)))
+            if !Task.isCancelled { await state.refreshAllowances() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
         }

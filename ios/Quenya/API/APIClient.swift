@@ -60,6 +60,8 @@ final class APIClient {
         try await put("/api/boards/\(escaped(boardId))/brief", body: BriefBody(brief: brief))
     }
 
+    func allowances() async throws -> BetaAllowances { try await get("/api/allowances") }
+
     func boards() async throws -> [Board] { try await get("/api/boards") }
     func activate(_ id: String) async throws -> BoardEnvelope {
         try await postEmpty("/api/boards/\(escaped(id))/activate")
@@ -442,6 +444,7 @@ private struct BriefBody: Encodable { var brief: Brief }
 private struct SwipeBody: Encodable { var itemId: String; var liked: Bool; var boardId: String? }
 private struct TasteUpdateBody: Encodable { var boardId: String }
 private struct OutfitRequestBody: Encodable {
+    var actionId = UUID().uuidString
     var count: Int
     var lockedIds: [String]
     var excludeIds: [String]
@@ -483,7 +486,29 @@ private struct CorrectRouteBody: Encodable {
 private struct ItemList: Decodable { var items: [Item] }
 private struct OutfitEnvelope: Decodable { var outfit: Outfit }
 struct BoardEnvelope: Decodable { var board: Board }
-struct SwipeResult: Decodable { var swipesSinceUpdate: Int; var updateDue: Bool }
+struct BetaAllowance: Decodable {
+    var remaining: Int
+    let limit: Int
+    let resetsAt: String
+
+    var date: Date? { ISO8601DateFormatter().date(from: resetsAt) }
+    var resetLabel: String {
+        date?.formatted(.dateTime.weekday(.wide).hour().minute()) ?? "the next reset"
+    }
+}
+
+struct BetaAllowances: Decodable {
+    var swipes: BetaAllowance
+    var outfits: BetaAllowance
+    var previews: BetaAllowance
+    var cachedPreviews: [[String]]?
+}
+
+struct SwipeResult: Decodable {
+    var swipesSinceUpdate: Int
+    var updateDue: Bool
+    var swipes: BetaAllowance?
+}
 struct VerdictResult: Decodable { var outfit: Outfit; var taste: TasteVersion? }
 struct TagCorrectionResult: Decodable { var tags: ItemTags?; var requestId: String?; var taste: TasteVersion? }
 struct AssignmentResult: Decodable { var board: Board; var taste: TasteVersion? }

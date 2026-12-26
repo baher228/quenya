@@ -130,6 +130,7 @@ class TasteUpdateRequest(StrictModel):
 
 
 class OutfitRequest(StrictModel):
+    action_id: str | None = Field(default=None, min_length=1, max_length=80)
     count: int = Field(default=1, ge=1, le=5)
     locked_ids: list[str] = Field(default_factory=list)
     exclude_ids: list[str] = Field(default_factory=list)

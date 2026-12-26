@@ -16,3 +16,4 @@ onnxruntime>=1.18
 ftfy>=6.2
 regex>=2024.0
 sentry-sdk[fastapi]>=2
+tzdata>=2024.1

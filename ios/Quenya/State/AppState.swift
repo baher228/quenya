@@ -120,6 +120,25 @@ final class AppState {
             cache.update(styleId) { $0.deck = newValue }
         }
     }
+    var allowances: BetaAllowances?
+    var canBuild: Bool { allowances?.outfits.remaining != 0 }
+    var buildTitle: String {
+        allowances?.outfits.remaining == 1 ? "Build last outfit" : "Build outfit"
+    }
+    var swipeLimitReached: Bool { allowances?.swipes.remaining == 0 }
+    @ObservationIgnored private var allowanceRequest = UUID()
+
+    func refreshAllowances() async {
+        guard let owner = user?.id else { return }
+        let request = UUID()
+        allowanceRequest = request
+        guard let next = try? await api.allowances(), user?.id == owner,
+              allowanceRequest == request else { return }
+        let wasEmpty = swipeLimitReached
+        allowances = next
+        if wasEmpty && !swipeLimitReached { await ensureDeck() }
+    }
+
     var swipedCount: Int {
         guard let styleId = activeBoard?.id else { return 0 }
         return cache.snapshot(for: styleId).swiped
@@ -514,6 +533,8 @@ final class AppState {
             cancelDeckFetch()
         }
         let snapshot = cache.snapshot(for: styleId)
+        if let left = allowances?.swipes.remaining, left <= snapshot.deck.count && !force { return nil }
+        guard !swipeLimitReached else { return nil }
         guard force || snapshot.deck.count <= Self.deckRefillThreshold else { return nil }
         let excluded = snapshot.deck.map(\.id) + Array(snapshot.sentSwipeIds.suffix(24))
         let requestID = UUID()
@@ -538,7 +559,9 @@ final class AppState {
 
         do {
             guard !Task.isCancelled, cache.userId == userId else { return }
-            let result = try await api.deck(n: Self.deckPageSize, boardId: styleId, excludeIds: excluded)
+            let available = (allowances?.swipes.remaining ?? 100) - cache.snapshot(for: styleId).deck.count
+            guard available > 0 else { return }
+            let result = try await api.deck(n: min(Self.deckPageSize, available), boardId: styleId, excludeIds: excluded)
             guard !Task.isCancelled,
                   deckLoadID == requestID,
                   cache.userId == userId,
@@ -573,8 +596,10 @@ final class AppState {
     }
 
     func commitSwipe(_ item: Item, liked: Bool) {
-        guard let styleId = activeBoard?.id, let userId = cache.userId,
+        guard !swipeLimitReached, let styleId = activeBoard?.id, let userId = cache.userId,
               cache.snapshot(for: styleId).deck.contains(where: { $0.id == item.id }) else { return }
+        allowanceRequest = UUID()
+        if let left = allowances?.swipes.remaining { allowances?.swipes.remaining = max(0, left - 1) }
         recordSwipe(item, styleId: styleId)
         startDeckFetch(for: styleId)
         let id = UUID()
@@ -605,6 +630,10 @@ final class AppState {
                 updatedTaste.counts["swipes_since_update"] = result.swipesSinceUpdate
                 taste = updatedTaste
             }
+            if let returned = result.swipes, let local = allowances?.swipes,
+               local.resetsAt != returned.resetsAt || returned.remaining < local.remaining {
+                allowances?.swipes = returned
+            }
             if result.updateDue && !updating { await runUpdate(styleId: styleId) }
         } catch {
             guard cache.userId == userId else { return }
@@ -615,6 +644,7 @@ final class AppState {
                 }
                 snapshot.swiped = max(0, snapshot.swiped - 1)
             }
+            await refreshAllowances()
             showToast("Swipe not saved", lines: [error.localizedDescription])
         }
     }
@@ -639,9 +669,16 @@ final class AppState {
         guard let styleId = activeBoard?.id else { return }
         await finishSwipes(styleId)
         guard activeBoard?.id == styleId else { return }
-        async let tasteUpdate: Void = runUpdate(styleId: styleId)
+        if allowances == nil {
+            await refreshAllowances()
+        }
+        if allowances == nil {
+            async let legacyRefresh: Void = runUpdate(styleId: styleId)
+            await buildOutfits()
+            await legacyRefresh
+            return
+        }
         await buildOutfits()
-        await tasteUpdate
     }
 
     func dismissTasteUpdateError() { tasteUpdateError = nil }
@@ -722,6 +759,7 @@ final class AppState {
     var stockWarnings: [String: String] = [:]
 
     func buildOutfits() async {
+        guard canBuild else { setTab(.outfits); return }
         guard let styleId = activeBoard?.id else { return }
         await finishSwipes(styleId)
         guard activeBoard?.id == styleId, !busy.isBusy("outfits.build") else { return }
@@ -744,7 +782,9 @@ final class AppState {
                 self.cache.update(styleId) { $0.outfits = [next] }
             }
         }
-        if !completed { outfitError = busy.error("outfits.build") }
+        await refreshAllowances()
+        guard outfitBuildID == requestID else { return }
+        if !completed && canBuild { outfitError = busy.error("outfits.build") }
     }
 
     func runOutfitGeneration(
@@ -797,8 +837,13 @@ final class AppState {
 
     @discardableResult
     func rebuildOutfit(_ outfit: Outfit, styleId: String) async -> Bool {
+        guard canBuild else { return false }
         let key = "outfit.\(outfit.id).rebuild"
-        return await busy.run(key) {
+        let buildID = UUID()
+        outfitBuildID = buildID
+        outfitLoading = true
+        defer { if outfitBuildID == buildID { outfitLoading = false } }
+        let completed = await busy.run(key) {
             let snapshot = self.cache.snapshot(for: styleId)
             let keep = snapshot.locked[outfit.id] ?? []
             let otherPieces = snapshot.outfits.filter { $0.id != outfit.id }.flatMap { $0.pieces.map(\.id) }
@@ -823,6 +868,8 @@ final class AppState {
                 }
             }
         }
+        await refreshAllowances()
+        return completed
     }
 
     func replace(_ old: Outfit, with next: Outfit, styleId: String) {
@@ -969,6 +1016,7 @@ final class AppState {
         boardsRefreshID = UUID()
         tasteRefreshID = UUID()
         cancelDeckFetch()
+        allowances = nil
         user = nil
         boards = []
         taste = nil

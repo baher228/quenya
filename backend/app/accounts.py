@@ -242,6 +242,7 @@ def user_for_session(token: str) -> dict[str, Any] | None:
 def revoke_user(user_id: str) -> None:
     db.init_db()
     with db.db_connection() as connection:
+        connection.execute("DELETE FROM beta_usage WHERE owner_id=?", (user_id,))
         connection.execute("UPDATE users SET revoked_at=? WHERE id=?", (db.now_iso(), user_id))
         connection.execute(
             "UPDATE auth_sessions SET revoked_at=? WHERE user_id=?",

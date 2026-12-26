@@ -370,9 +370,18 @@ actor GarmentCutouts {
     }
 }
 
+// Report completion (including missing photos) from the actual rendered cutouts.
+struct ResolvedGarments: PreferenceKey {
+    static let defaultValue: Set<String> = []
+    static func reduce(value: inout Set<String>, nextValue: () -> Set<String>) {
+        value.formUnion(nextValue())
+    }
+}
+
 struct GarmentImage: View {
     let item: Item
     var pixelBucket = 800
+    var inOutfit = false
     @Environment(AppState.self) private var state
     @State private var result: UIImage?
     @State private var loadedKey: String?
@@ -390,6 +399,13 @@ struct GarmentImage: View {
                         .foregroundStyle(QuenyaTheme.muted)
                         .accessibilityLabel("Photo unavailable")
                 }
+            } else if inOutfit {
+                if let preview = ImageCache.shared.preview(for: item.imagePreview) {
+                    Image(uiImage: preview).resizable().scaledToFit()
+                } else {
+                    Text(item.title).font(.caption).lineLimit(2)
+                        .multilineTextAlignment(.center).foregroundStyle(QuenyaTheme.muted)
+                }
             } else if url != nil {
                 RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
             } else {
@@ -397,6 +413,8 @@ struct GarmentImage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .preference(key: ResolvedGarments.self,
+                    value: inOutfit && (loadedKey == key || url == nil) ? [item.id] : [])
         .task(id: key) {
             guard let url, loadedKey != key else { return }
             let image = await ImageCache.shared.load(url, pixelBucket: pixelBucket)

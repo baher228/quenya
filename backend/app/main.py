@@ -132,6 +132,9 @@ async def request_timing(request: Request, call_next):
 @app.exception_handler(HTTPException)
 async def http_error_handler(_request: Request, exc: HTTPException) -> JSONResponse:
     detail = exc.detail
+    if (exc.status_code == 429 and isinstance(detail, dict)
+            and detail.get("code") == "allowance_exhausted"):
+        return JSONResponse(status_code=429, content={"detail": detail}, headers=exc.headers)
     if (
         exc.status_code in {400, 401, 429, 502, 503}
         and isinstance(detail, str)

@@ -3,6 +3,14 @@ import XCTest
 @testable import Quenya
 
 final class APIClientTests: XCTestCase {
+    func testCalendarAllowances() async throws {
+        let slot = #"{"remaining":1,"limit":3,"resets_at":"2026-03-29T23:00:00+00:00"}"#
+        StubURLProtocol.setResponse(json: "{\"swipes\":\(slot),\"outfits\":\(slot),\"previews\":\(slot)}")
+        let usage = try await client.allowances()
+        XCTAssertEqual(usage.outfits.remaining, 1)
+        XCTAssertNotNil(usage.outfits.date)
+    }
+
     private let baseURL = URL(string: "https://api.example.test")!
     private var store: InMemoryTokenStore!
     private var client: APIClient!

@@ -23,18 +23,23 @@ struct DeckView: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Change style board")
                 Spacer()
-                if state.swipedCount > 0 && !state.deck.isEmpty {
+                if state.swipedCount > 0 && !state.deck.isEmpty && state.canBuild && !state.swipeLimitReached {
                     Button { Task { await state.deckDone() } } label: {
-                        Label("Build outfit", systemImage: "hanger")
+                        Label(state.buildTitle, systemImage: "hanger")
                             .font(.footnote.weight(.medium))
                             .padding(.horizontal, 13).frame(minHeight: 44)
                             .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                     }
-                    .accessibilityLabel("Build outfit")
+                    .accessibilityLabel(state.buildTitle)
                 }
             }
             .padding(.bottom, 10)
 
+            if let count = state.allowances?.swipes.remaining, (1...10).contains(count) {
+                Text(count == 1 ? "1 swipe left today" : "\(count) swipes left today")
+                    .font(.footnote.monospacedDigit()).foregroundStyle(QuenyaTheme.webMuted)
+                    .padding(.bottom, 6)
+            }
             if let error = state.tasteUpdateError {
                 ErrorPanel(
                     message: error,
@@ -48,7 +53,21 @@ struct DeckView: View {
                 let bucket = ImageCache.pixelBucket(for: geometry.size, scale: displayScale)
                 let ahead = state.deck.dropFirst(3).prefix(3).compactMap(\.imagePath)
                 ZStack {
-                    if state.deck.isEmpty && state.deckLoading {
+                    if let quota = state.allowances?.swipes, quota.remaining == 0 {
+                        VStack(spacing: 18) {
+                            Text("That’s today’s edit.")
+                                .font(.custom("Baskerville", size: 34, relativeTo: .title))
+                            Text("More pieces on \(quota.resetLabel).")
+                                .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
+                            if state.canBuild {
+                                PillButton(title: state.buildTitle, primary: true, dark: true) {
+                                    Task { await state.deckDone() }
+                                }
+                            }
+                            Button("View outfits") { state.setTab(.outfits) }.frame(minHeight: 44)
+                        }
+                        .multilineTextAlignment(.center)
+                    } else if state.deck.isEmpty && state.deckLoading {
                         LoadingLabel(title: "Picking pieces for you", dark: true)
                     } else if state.deck.isEmpty, let error = state.deckError {
                         ErrorPanel(message: error) { Task { await state.reloadDeck() } }
@@ -63,7 +82,7 @@ struct DeckView: View {
                                     .font(.system(size: 14))
                                     .foregroundStyle(QuenyaTheme.webMuted)
                                     .multilineTextAlignment(.center)
-                                PillButton(title: "Build outfit", primary: true, dark: true) {
+                                PillButton(title: state.canBuild ? state.buildTitle : "View outfits", primary: true, dark: true) {
                                     Task { await state.deckDone() }
                                 }
                                 PillButton(title: "More cards", dark: true) { Task { await state.reloadDeck() } }
