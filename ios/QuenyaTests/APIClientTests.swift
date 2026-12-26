@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Quenya
 
@@ -381,5 +382,74 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(InviteLink.token(from: "https://app.quenya.co.uk/?invite=abc"), "abc")
         XCTAssertEqual(InviteLink.token(from: "quenya://invite?token=def"), "def")
         XCTAssertEqual(InviteLink.token(from: "  bare-token  "), "bare-token")
+    }
+}
+
+final class ShoppingPresentationTests: XCTestCase {
+    func testProductCaptionKeepsCollaborationsAndSizeUncertainty() {
+        var item = Item(id: "1", title: "Aries x Sorel Horizon", brand: "Aries", size: "9")
+        XCTAssertEqual(item.productName, "Aries x Sorel Horizon")
+        XCTAssertEqual(item.sizeLabel, "Check 9")
+        item.title = "ARIES Graphic tee"
+        item.sizeConfirmed = true
+        XCTAssertEqual(item.productName, "Graphic tee")
+        XCTAssertEqual(item.sizeLabel, "Size 9")
+        item.size = nil
+        XCTAssertEqual(item.sizeLabel, "Check size")
+        item.brand = "  "
+        XCTAssertEqual(item.displayBrand, "Unbranded")
+    }
+
+    func testPaletteTextContrast() {
+        func luminance(_ rgb: UInt32) -> Double {
+            func channel(_ shift: Int) -> Double {
+                let value = Double((rgb >> shift) & 255) / 255
+                return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        for palette in AppPalette.allCases {
+            let c = palette.colours
+            for paper in [c.paper, c.card, c.inset] {
+                for text in [c.ink, c.body, c.muted, c.accent] {
+                    let contrast = (luminance(paper) + 0.05) / (luminance(text) + 0.05)
+                    XCTAssertGreaterThanOrEqual(contrast, 4.5, palette.rawValue)
+                }
+            }
+        }
+    }
+}
+
+final class GarmentCutoutTests: XCTestCase {
+    func testStudioAndTransparentBackgroundsKeepDetailAtBothCardSizes() async {
+        let processor = GarmentCutouts()
+        for transparent in [false, true] {
+            let url = URL(string: "https://example.test/item-\(transparent)")!
+            for side in [100, 200] {
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let size = CGSize(width: side, height: side)
+                let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                    let canvas = CGRect(origin: .zero, size: size)
+                    if !transparent {
+                        UIColor.white.setFill()
+                        context.fill(canvas)
+                    }
+                    UIColor.black.setFill()
+                    context.fill(canvas.insetBy(dx: size.width / 5, dy: size.height / 10))
+                    UIColor.white.setFill()
+                    context.fill(canvas.insetBy(dx: size.width * 0.4, dy: size.height * 0.4))
+                }
+                let cutout = await processor.extract(image, url: url)
+                XCTAssertEqual(cutout.cgImage?.width, side * 3 / 5)
+                XCTAssertEqual(cutout.cgImage?.height, side * 4 / 5)
+                let pixel = cutout.cgImage?.cropping(to: CGRect(x: side * 3 / 10, y: side * 2 / 5, width: 1, height: 1))
+                if let bytes = pixel?.dataProvider?.data {
+                    XCTAssertEqual(CFDataGetBytePtr(bytes)[3], 255)
+                } else {
+                    XCTFail("Interior detail missing")
+                }
+            }
+        }
     }
 }

@@ -209,8 +209,8 @@ struct OutfitsView: View {
                 ErrorPanel(message: message) { Task { await state.retryVerdict(outfit) } }
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text("WHY THIS").font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(QuenyaTheme.sage)
-                Text(outfit.why).font(.system(size: 13)).foregroundStyle(QuenyaTheme.webSoft)
+                Text("Why it works").font(.headline).padding(.top, 18)
+                Text(outfit.why).font(.subheadline).foregroundStyle(QuenyaTheme.webSoft)
             }
             HStack(spacing: 7) {
                 if outfit.verdict == "reject" {
@@ -231,7 +231,7 @@ struct OutfitsView: View {
                 }
             }
             if outfit.verdict == "reject", let reason = outfit.reason {
-                Text("Correction recorded: \(reason). Your taste was updated and the next outfits use it.")
+                Text("We’ll use your feedback on the next outfit. \(reason)")
                     .font(.system(size: 12))
                     .foregroundStyle(QuenyaTheme.webMuted)
             }
@@ -275,7 +275,7 @@ struct OutfitsView: View {
         } label: {
             ZStack {
                 Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(primary ? QuenyaTheme.webPhone : QuenyaTheme.webText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -378,7 +378,7 @@ private struct CheckoutSheetView: View {
                                             .frame(width: 60, height: 78).clipShape(RoundedRectangle(cornerRadius: 8))
                                     }
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(line.title).font(.custom("Baskerville", size: 20))
+                                        Text(line.title).font(.subheadline.weight(.medium))
                                         Text(line.source).font(.caption).foregroundStyle(QuenyaTheme.muted)
                                         if let approved = line.confirmation {
                                             Text("Size \(approved.size)").font(.footnote)
@@ -594,19 +594,11 @@ private struct OutfitSkeletonCard: View {
             }
             .frame(height: 34)
 
-            piecesGrid(count: 4) { _, wide in
-                VStack(alignment: .leading, spacing: 6) {
-                    SkeletonBlock(cornerRadius: 16)
-                        .aspectRatio(wide ? 4.0 / 3.0 : 3.0 / 4.0, contentMode: .fit)
-                    SkeletonBlock(cornerRadius: 3)
-                        .frame(width: 72, height: 6)
-                }
-            }
-            .padding(.horizontal, -5)
+            SkeletonBlock(cornerRadius: 14)
+                .aspectRatio(0.84, contentMode: .fit)
+            SkeletonBlock(cornerRadius: 24).frame(height: 48)
         }
-        .padding(15)
-        .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(QuenyaTheme.webLine, lineWidth: 1))
+        .padding(.horizontal, 6)
         .skeletonPulse()
         .accessibilityHidden(true)
     }
@@ -615,40 +607,6 @@ private struct OutfitSkeletonCard: View {
         SkeletonBlock(cornerRadius: height / 2)
             .frame(width: width, height: height)
     }
-}
-
-@ViewBuilder
-private func piecesGrid<Content: View>(
-    count: Int,
-    @ViewBuilder tile: @escaping (Int, Bool) -> Content
-) -> some View {
-    let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
-    if count > 0 && count.isMultiple(of: 2) == false {
-        VStack(spacing: 8) {
-            tile(0, true)
-            if count > 1 {
-                LazyVGrid(columns: columns, spacing: 18) {
-                    ForEach(1..<count, id: \.self) { index in
-                        tile(index, false)
-                    }
-                }
-            }
-        }
-    } else {
-        LazyVGrid(columns: columns, spacing: 18) {
-            ForEach(0..<count, id: \.self) { index in
-                tile(index, false)
-            }
-        }
-    }
-}
-
-private func uniqueOrdered(_ values: [String]) -> [String] {
-    var seen = Set<String>()
-    return values.filter { seen.insert($0).inserted }
 }
 
 private struct OutfitLayout: View {
@@ -778,7 +736,7 @@ private struct OutfitLayout: View {
                             let w = geo.size.width
                             let h = geo.size.height
                             garment(leg)
-                                .frame(width: w * 0.54, height: h * 0.52)
+                                .frame(width: w * 0.59, height: h * 0.56)
                                 .position(x: w * 0.5, y: h * 0.63)
                             ForEach(Array(tops.enumerated()), id: \.element.id) { index, piece in
                                 let shift = CGFloat(index) - CGFloat(tops.count - 1) / 2
@@ -789,7 +747,7 @@ private struct OutfitLayout: View {
                             }
                             if let shoes {
                                 garment(shoes)
-                                    .frame(width: w * 0.46, height: h * 0.17)
+                                    .frame(width: w * 0.39, height: h * 0.15)
                                     .position(x: w * 0.49, y: h * 0.91)
                             }
                         }
@@ -808,7 +766,7 @@ private struct OutfitLayout: View {
                 Color.clear.aspectRatio(0.86, contentMode: .fit)
                     .overlay {
                         garment(item)
-                            .padding(6)
+                            .padding(item.tags?.slot == "shoes" ? 19 : 4)
                             .rotationEffect(.degrees(index.isMultiple(of: 2) ? -6 : 5))
                     }
             }
@@ -817,16 +775,27 @@ private struct OutfitLayout: View {
 
     private func itemGrid(_ pieces: [Item]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 136),
-                                     spacing: 18, alignment: .topLeading)], spacing: 16) {
+                                     spacing: 16, alignment: .topLeading)], spacing: 20) {
             ForEach(pieces) { item in
                 VStack(alignment: .leading, spacing: 3) {
-                    Color.clear.aspectRatio(1.13, contentMode: .fit)
-                        .overlay { garment(item).padding(.top, 10) }
+                    Color.clear
+                        // Reserve room for two captions, the tabs and the shopping controls.
+                        // When type grows or space runs out the page still scrolls.
+                        .containerRelativeFrame(.vertical) { height, _ in
+                            min(210, max(134, (height - 404) / 2))
+                        }
+                        .overlay {
+                            garment(item)
+                                .padding(.top, item.tags?.slot == "bottom" ? 0 : 10)
+                                .padding(.horizontal, item.tags?.slot == "shoes" ? 15 : 0)
+                        }
                         .overlay(alignment: .topTrailing) {
                             let pinned = locked.contains(item.id)
                             Button { swap(item) } label: {
                                 Image(systemName: pinned ? "lock.fill" : "arrow.left.arrow.right")
                                     .font(.subheadline)
+                                    .padding(5)
+                                    .background(QuenyaTheme.cream.opacity(0.92), in: Circle())
                                     .frame(width: 44, height: 44, alignment: .topTrailing)
                                     .contentShape(Rectangle())
                             }
@@ -835,37 +804,12 @@ private struct OutfitLayout: View {
                             .accessibilityLabel((pinned ? "Locked " : "Swap ") + item.title)
                         }
                     Button { open(item) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.brand.flatMap { $0.isEmpty ? nil : $0 } ?? "Unbranded")
-                                .fontWeight(.semibold)
-                            Text(item.title)
-                        }
-                        .font(.subheadline)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                        .multilineTextAlignment(.leading)
+                        ProductCaption(item: item)
                     }
                     .buttonStyle(.plain)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { priceAndSize(item) }.fixedSize(horizontal: true, vertical: false)
-                        VStack(alignment: .leading) { priceAndSize(item) }
-                    }
+                    .accessibilityHint("View listing and size details")
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func priceAndSize(_ item: Item) -> some View {
-        Text(gbp(item.priceGbp)).font(.body.bold())
-        if let warning = item.sizeWarning {
-            Button { open(item) } label: {
-                Text("Check " + (item.size.flatMap { $0.isEmpty ? nil : $0 } ?? "size"))
-                    .underline().font(.footnote)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(warning + ". View details")
-        } else if let size = item.size {
-            Text("Size " + size).font(.footnote)
         }
     }
 }
