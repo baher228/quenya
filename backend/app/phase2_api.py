@@ -87,6 +87,7 @@ from app.security import (
     enforce_user_rate_limit,
     outfits_rate_limit,
     search_rate_limit,
+    uploads_rate_limit,
 )
 from app.sizes import fits_brief
 from app.sources import catalog, retail, sport, vinted
@@ -2149,6 +2150,7 @@ def keyword_search(q: str, slot: str | None = None, limit: int = 20) -> list[dic
 
 @router.post("/api/uploads")
 async def upload_inspiration(file: Annotated[UploadFile, File()]) -> dict[str, Any]:
+    enforce_user_rate_limit(_owner_id(), "uploads", limit=uploads_rate_limit())
     data = await _read_bounded_upload(file)
     active = _user_profile()
     try:

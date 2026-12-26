@@ -177,3 +177,19 @@ def test_export_writes_header_and_rows(capsys):
     ]
     assert len(rows) == 3
     assert {row[1] for row in rows[1:]} == {"ada@example.com", "grace@example.com"}
+
+def test_rate_limit_ignores_a_forged_first_forwarded_hop(client):
+    payload = {"email": "ada@example.com", "consent": True}
+    for _ in range(5):
+        client.post(
+            "/api/waitlist",
+            json=payload,
+            headers={"X-Forwarded-For": "198.51.100.1, 10.0.0.1"},
+        )
+    # Spoofing a fresh first X-Forwarded-For entry must not change the bucket.
+    limited = client.post(
+        "/api/waitlist",
+        json=payload,
+        headers={"X-Forwarded-For": "203.0.113.99, 10.0.0.1"},
+    )
+    assert limited.status_code == 429

@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.requests import Request
 
-from app import accounts, db, mailer, rate_limit
+from app import accounts, db, mailer, rate_limit, security
 from app.accounts import AdminUser
 from app.config import QUENYA_APP_URL, QUENYA_TESTFLIGHT_URL
 
@@ -95,12 +95,9 @@ def reset_rate_limit() -> None:
 
 
 def _check_rate_limit(request: Request) -> None:
-    forwarded_for = request.headers.get("x-forwarded-for")
-    client_ip = (
-        forwarded_for.split(",", 1)[0].strip()
-        if forwarded_for
-        else request.client.host if request.client else "unknown"
-    )
+    # Same client-address rule as every other limiter: the first
+    # X-Forwarded-For entry is written by the client and must not pick the bucket.
+    client_ip = security.client_ip(request)
     limited = rate_limit.check_and_hit(
         f"waitlist:{client_ip}",
         limit=RATE_LIMIT_REQUESTS,
@@ -278,7 +275,7 @@ def email_waitlist_invite(
 
     with db.db_connection() as connection:
         user = connection.execute(
-            "SELECT invite_hash, revoked_at FROM users WHERE id=?",
+            "SELECT invite_hash, revoked_at, invite_expires_at FROM users WHERE id=?",
             (entry["user_id"],),
         ).fetchone()
     if (
@@ -289,6 +286,12 @@ def email_waitlist_invite(
         raise HTTPException(
             status_code=400,
             detail="Invite link doesn't belong to this tester",
+        )
+    expires_at = user["invite_expires_at"]
+    if expires_at and expires_at <= db.now_iso():
+        raise HTTPException(
+            status_code=409,
+            detail="This invite link has expired; rotate the invite and send the new one",
         )
 
     try:

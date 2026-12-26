@@ -323,3 +323,27 @@ def test_invite_email_escapes_name_in_html():
         in html_body
     )
     assert 'href="https://app.quenya.co.uk/open?invite=abc123"' in html_body
+
+def test_expired_invite_link_is_rejected_before_emailing(isolated_invite_email_db, monkeypatch):
+    headers = _admin_headers()
+    events = _install_smtp(monkeypatch)
+
+    with TestClient(main.app) as client:
+        waitlist_id, invite_url = _approve(client, headers)
+        with db.db_connection() as connection:
+            user_id = connection.execute(
+                "SELECT user_id FROM waitlist WHERE id=?", (waitlist_id,)
+            ).fetchone()["user_id"]
+            connection.execute(
+                "UPDATE users SET invite_expires_at=? WHERE id=?",
+                ("2000-01-01T00:00:00+00:00", user_id),
+            )
+        response = client.post(
+            f"/api/admin/waitlist/{waitlist_id}/email-invite",
+            headers=headers,
+            json={"invite_url": invite_url},
+        )
+
+    assert response.status_code == 409
+    assert "expired" in response.json()["detail"]["error"]
+    assert events == []
