@@ -9,7 +9,7 @@
 <main>
 <header>Quenya &nbsp; / &nbsp; London · eu-west-2 &nbsp; / &nbsp; USD
 <h1>How far will $10,000 go?</h1>
-<p>Choose a starting point, then adjust the inputs. Presets only change infrastructure. No data leaves this page.</p>
+<p>Choose a starting point, then adjust the inputs. Presets change infrastructure and scraping frequency. All calculations run locally.</p>
 <button onclick="preset(0)">Lean beta</button><button onclick="preset(1)">Resilient beta</button><button onclick="preset(2)">Growth test</button>
 </header>
 <div class="stats" aria-live="polite"><div>AWS per month<strong id="gross"></strong></div><div>Planned coverage<strong id="runway"></strong></div><div>Monthly after credits end<strong id="total"></strong></div></div>
@@ -19,11 +19,21 @@
 <div class="fields" id="infra"></div>
 <small>Each warm task uses 1 vCPU and 4 GB. Imports use 2 vCPUs and 4 GB. Include logs, backups, transfer, S3 and any additional networking in the allowance.</small>
 </section>
+<section><h2>Shop collection</h2>
+<div class="fields" id="scrapers"></div>
+<p id="scrapeReport"></p>
+<small>Separate from ingestion. One 0.5 vCPU / 2 GB task handles up to four different hosts at once. A pass covers one shop and category. Allow 20% extra task time for startup, retries and uneven batches. Check permissions and access before scheduling.</small></section>
 <section><h2>Monthly cost</h2>
 <table><thead><tr><th>Service</th><th>USD</th></tr></thead><tbody id="lines"></tbody></table>
 <p id="cash"></p></section>
+<section><h2>Daily activity</h2>
+<div class="fields" id="usage"></div>
+<small>One active user makes two 3-minute visits and 60 API requests per day. Assume 20% in the busiest hour and a 3× burst. Worker time includes all queued user jobs. Rate inputs are test hypotheses.</small></section>
+<section><h2>Capacity estimate</h2>
+<div id="limits" aria-live="polite"></div>
+<small>These are modelled ceilings at 60% API and worker utilisation. Database, source access and provider rate limits still need load testing. Increasing the call cap can increase real bills.</small></section>
 <section><h2>Credit assumptions</h2><div class="fields" id="terms"></div>
-<small>Leave expiry blank if unknown. Eligibility defaults to an optimistic 100%. Confirm both in AWS Billing. External services include AI, search, proxies and legacy hosting.</small></section>
+<small>Leave expiry blank if unknown. Eligibility defaults to an optimistic 100%. Confirm both in AWS Billing. Include search, previews, proxies and legacy hosting. Avoid counting AI charges twice.</small></section>
 <section><h2>Planning margin</h2><p id="margin"></p><p id="expiry"></p>
 <small>The reserve is a budgeting choice. AWS applies eligible credits automatically. Estimates assume constant usage, a single expiry and no other accounts drawing on this balance.</small></section>
 </div>
@@ -37,6 +47,18 @@ function field(group,id,label,value='',max=10000000){
 }
 const names=['api','worker','imports','storage','lcu','allowance']
 ;['Avg API tasks','Avg workers','Import hours','GP3 storage (GB)','Average LCU','Allowance ($)'].forEach((label,i)=>field('infra',names[i],label))
+field('scrapers','shops','Daily shop passes',160)
+field('scrapers','hot','Priority passes within daily set',20)
+field('scrapers','extra','Extra rounds per priority pass',3)
+field('scrapers','minutes','Mean minutes per pass',6)
+field('usage','dau','Daily active users',100)
+field('usage','rps','Requests/s per API task',20)
+field('usage','slots','Slots per worker',1)
+field('usage','busy','Worker seconds per user/day',10)
+field('usage','cap','Model calls per day',300)
+field('usage','fixed','Shared calls/day',60)
+field('usage','calls','Calls per user/day',2)
+field('usage','price','USD per model call',0)
 field('terms','balance','Credits ($)',10000)
 field('terms','reserve','Reserve (%)',20,100)
 field('terms','eligible','Eligible spend (%)',100,100)
@@ -45,20 +67,30 @@ field('terms','external','External per month ($)',0)
 field('terms','target','Target months',12)
 function preset(i){
  el('db').selectedIndex=i
+ el('extra').value=i===2?9:3
  names.forEach((id,k)=>el(id).value=(i===2?[4,2,240,200,1,120]:[2,1,90,100,.25,45])[k])
  render()
 }
 function render(){
  const n=id=>Math.max(0,Math.min(+el(id).max,Number(el(id).value)||0))
  const d=el('db').selectedIndex,h=730,tasks=n('api')+n('worker'),warm=h*(.04656+4*.00511)
- const lines={'API':warm*n('api'),'Workers':warm*n('worker'),'Imports':n('imports')*(2*.04656+4*.00511),'RDS + storage':h*[.145,.29,.3904][d]+n('storage')*(d?.266:.133),'Load balancer':h*(.02646+.0084*n('lcu')),'Public IPv4 (minimum)':.005*((2+tasks)*h+n('imports')),'Allowance':n('allowance')}
- const aws=Object.values(lines).reduce((a,b)=>a+b,0),burn=aws*n('eligible')/100,net=aws+n('external')
+ const passes=n('shops')+Math.min(n('hot'),n('shops'))*n('extra')
+ const hours=passes*n('minutes')*30*1.2/60/4
+ const scraper=hours*(.5*.04656+2*.00511+.005)
+ el('scrapeReport').textContent=passes+' passes/day · '+hours.toFixed(1)+' task hours/month · '+money(scraper)+' including task IPs.'
+ const lines={'API':warm*n('api'),'Workers':warm*n('worker'),'Shop collection incl. IP':scraper,'Imports':n('imports')*(2*.04656+4*.00511),'RDS + storage':h*[.145,.29,.3904][d]+n('storage')*(d?.266:.133),'Load balancer':h*(.02646+.0084*n('lcu')),'Public IPv4 (minimum)':.005*((2+tasks)*h+n('imports')),'Allowance':n('allowance')}
+ const aws=Object.values(lines).reduce((a,b)=>a+b,0),burn=aws*n('eligible')/100,daily=n('dau')*n('calls')+n('fixed'),model=Math.min(daily,n('cap'))*30*n('price'),net=aws+n('external')+model
+ const peak=.2*3/3600
+ const ceilings={'API':n('api')*n('rps')*.6/(60*peak),'Worker':n('busy')?n('worker')*n('slots')*.6/(n('busy')*peak):Infinity,'Model quota':n('calls')?Math.max(0,n('cap')-n('fixed'))/n('calls'):Infinity}
+ const limit=Math.floor(Math.min(...Object.values(ceilings)))
+ const people=n('dau')
+ el('limits').innerHTML='<strong>'+limit.toLocaleString('en-US')+' daily users</strong><table>'+Object.entries(ceilings).map(([k,v])=>'<tr><td>'+k+'</td><td>'+(isFinite(v)?Math.floor(v).toLocaleString('en-US'):'Unused')+'</td></tr>').join('')+'</table><p>At '+people+' daily users, expect about '+Math.ceil(people*peak*360)+' simultaneous users, '+(people*60*peak).toFixed(1)+' peak requests/s and '+Math.ceil(daily)+' calls/day.</p><p>'+(people>limit||daily>n('cap')?'Over at least one planning limit.':'Within the modelled limits.')+' '+(n('price')?'Model spend capped at the daily quota.':'Model usage unpriced. Enter a rate or include it in external costs.')+'</p>'
  const budget=n('balance')*(1-n('reserve')/100),expiry=el('months').value===''?Infinity:n('months')
  const duration=burn?Math.min(budget/burn,expiry):0
  el('gross').textContent=money(aws)
  el('total').textContent=money(net)
  el('runway').textContent=duration.toFixed(1)+' mo'
- el('lines').innerHTML=Object.entries({...lines,'AWS gross':aws,'External':n('external')}).map(([label,value])=>'<tr><td>'+label+'</td><td>'+money(value)+'</td></tr>').join('')
+ el('lines').innerHTML=Object.entries({...lines,'AWS gross':aws,'External':n('external'),'Model usage':model}).map(([label,value])=>'<tr><td>'+label+'</td><td>'+money(value)+'</td></tr>').join('')
  el('cash').textContent='Estimated first month out of pocket including vendors, assuming uniform usage and credits available from day one, is '+money(net-Math.min(burn*Math.min(1,expiry),n('balance')))+'.'
  el('margin').textContent=money(budget)+' planned credit use at '+money(burn)+' eligible spend per month. '+(n('target')?'For '+n('target')+' months, the eligible spend target is '+money(budget/n('target'))+'/month. '+(expiry<n('target')?'Credits expire before this target.':''):'')
  el('expiry').textContent=Number.isFinite(expiry)?money(Math.max(0,n('balance')-burn*expiry))+' could expire unused at this pace, including any reserve.':'Expiry unknown. Coverage shows a theoretical upper bound with the reserve set aside.'
