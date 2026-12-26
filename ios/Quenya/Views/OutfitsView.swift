@@ -26,6 +26,16 @@ struct OutfitsView: View {
         }
         .safeAreaPadding(.top, 8)
         .background(QuenyaTheme.webPhone)
+        .overlay {
+            GeometryReader { geometry in
+                let inset = geometry.safeAreaInsets.top
+                QuenyaTheme.webPhone
+                    .frame(height: inset)
+                    .offset(y: -inset)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 
     private var sectionTitle: some View {
