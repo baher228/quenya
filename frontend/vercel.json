@@ -5,5 +5,16 @@
     { "source": "/api/:path*", "destination": "https://srv948389.hstgr.cloud/api/:path*" },
     { "source": "/img/:path*", "destination": "https://srv948389.hstgr.cloud/img/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"
+        }
+      ]
+    }
   ]
 }
