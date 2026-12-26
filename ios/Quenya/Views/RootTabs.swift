@@ -67,23 +67,10 @@ struct RootTabs: View {
 
     private var signedInContent: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if let fetchNote = state.fetchNote, !fetchNote.isEmpty {
-                    Text(fetchNote)
-                        .font(.system(size: 11))
-                        .foregroundStyle(QuenyaTheme.webMuted)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                        .padding(.top, 10)
-                        .padding(.bottom, 8)
-                }
-
-                if state.selectedTab == .brief || state.selectedTab == .find {
-                    BoardStrip()
-                }
+            if state.selectedTab == .brief || state.selectedTab == .find {
+                BoardStrip()
+                    .background(chromeBackground)
             }
-            .background(chromeBackground)
 
             TabView(selection: selection) {
                 BriefView().tag(AppTab.brief)

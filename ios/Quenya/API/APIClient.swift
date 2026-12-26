@@ -60,10 +60,6 @@ final class APIClient {
         try await put("/api/boards/\(escaped(boardId))/brief", body: BriefBody(brief: brief))
     }
 
-    func fetchJob(_ id: String) async throws -> FetchJob {
-        try await get("/api/fetch/\(escaped(id))")
-    }
-
     func boards() async throws -> [Board] { try await get("/api/boards") }
     func activate(_ id: String) async throws -> BoardEnvelope {
         try await postEmpty("/api/boards/\(escaped(id))/activate")
