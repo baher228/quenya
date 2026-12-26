@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from threading import Thread
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import main, rate_limit, security
+from app import db, main, rate_limit, security
 from app.security import enforce_user_rate_limit
 
 
@@ -106,6 +108,40 @@ def test_rate_limit_locks_postgres_bucket_before_admission(monkeypatch):
     )
     assert events[0][0] == "lock"
     assert events[1] == ("admit", "look:owner-1")
+
+
+def test_postgres_rate_limit_admits_exactly_the_limit_under_concurrency(monkeypatch):
+    if not os.getenv("QUENYA_TEST_PG_URL"):
+        pytest.skip("Postgres concurrency check runs in the CI Postgres job")
+    monkeypatch.setattr(rate_limit, "PRUNE_PROBABILITY", 0.0)
+    bucket = f"race-pg:{uuid4().hex}"
+    now = db.now_iso()
+    admitted = []
+    errors = []
+
+    def attempt():
+        try:
+            limited = rate_limit.check_and_hit(
+                bucket, limit=5, window_seconds=60, now_iso=now
+            )
+            admitted.append(not limited)
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [Thread(target=attempt) for _ in range(12)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors, errors
+    assert sum(admitted) == 5
+    with db.db_connection() as connection:
+        total = connection.execute(
+            "SELECT COUNT(*) AS total FROM rate_limit_events WHERE bucket=?",
+            (bucket,),
+        ).fetchone()["total"]
+    assert total == 5
 
 
 def test_security_header_defaults_stable():

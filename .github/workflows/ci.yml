@@ -110,7 +110,7 @@ jobs:
           printf '%s\n' "$second_run" | grep -qi "up to date"
         working-directory: backend
       - name: Run PostgreSQL-backed tests
-        run: pytest -q tests/test_waitlist.py tests/test_deck_catalogue_sql.py
+        run: pytest -q tests/test_waitlist.py tests/test_deck_catalogue_sql.py tests/test_security.py::test_postgres_rate_limit_admits_exactly_the_limit_under_concurrency
         working-directory: backend
       - name: Run the full suite against PostgreSQL (non-blocking)
         # QUENYA_TEST_PG_URL switches every pg-aware fixture to Postgres. This
