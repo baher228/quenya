@@ -21,15 +21,49 @@ struct TasteView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
-                    Text("Taste").font(.custom("Baskerville", size: 42))
+                    H1(text: "Taste")
                     Spacer()
+                    Menu {
+                        Picker("App colours", selection: Bindable(AppAppearance.shared).palette) {
+                            ForEach(AppPalette.allCases, id: \.self) { palette in
+                                Text(palette.rawValue).tag(palette)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "paintpalette").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("App colours")
+                    .accessibilityValue(AppAppearance.shared.palette.rawValue)
                     Button("Edit") { state.setTab(.brief) }
-                        .font(.custom("Baskerville", size: 19))
+                        .font(.subheadline.weight(.medium))
                         .padding(.horizontal, 18).frame(minHeight: 44)
                         .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                         .accessibilityHint("Edit your style brief")
                 }
-                styleHeader
+                ZStack {
+                    ForEach(0..<3) { i in
+                        Ellipse()
+                            .fill(LinearGradient(colors: [.orange, .red, Color(hex: 0x502755)],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(height: [56, 22, 6][i])
+                            .blur(radius: [24, 13, 5][i])
+                            .opacity([0.43, 0.7, 0.8][i])
+                            .rotationEffect(.degrees(-2))
+                    }
+                }
+                .padding(.horizontal, -24)
+                .frame(height: 82)
+                .accessibilityHidden(true)
+                Menu {
+                    ForEach(state.boards) { board in
+                        Button(board.label) { Task { _ = await state.activateFromStrip(board) } }
+                    }
+                    if state.canCreateStyle { Button("New style") { state.startNewStyle() } }
+                } label: {
+                    Text(state.activeBoard?.label ?? "Your style")
+                        .font(.custom("Baskerville", size: 30, relativeTo: .title))
+                    Image(systemName: "chevron.down").font(.caption.bold())
+                }
                 if let error = state.tasteUpdateError {
                     ErrorPanel(
                         message: error,
@@ -44,14 +78,21 @@ struct TasteView: View {
                     PillButton(title: "Write your first brief", primary: true) { state.setTab(.brief) }
                 }
                 if let profile {
+                    Text(gbpText(profile.summary))
+                        .font(.body)
+                        .foregroundStyle(QuenyaTheme.softInk)
+                        .lineSpacing(3)
+
                     if !profile.palette.isEmpty {
                         HStack(spacing: 0) {
                             ForEach(Array(profile.palette.enumerated()), id: \.offset) { _, name in
                                 FabricSample(name: name)
                             }
                         }
-                        .frame(height: 122)
-                        .padding(.vertical, 8)
+                        .frame(height: 110)
+                        Text(profile.palette.map { pretty($0) }.joined(separator: ", "))
+                            .font(.footnote)
+                            .foregroundStyle(QuenyaTheme.muted)
                     }
                     VStack(spacing: 0) {
                         if let fit = shownBars.first(where: { $0.0.lowercased().contains("fit") && $0.1 > 0 }) {
@@ -78,28 +119,34 @@ struct TasteView: View {
                             }
                             FlowLayout(spacing: 7) {
                                 ForEach(uniqueTasteEntries(Array(core.likes) + core.avoids.mapValues { -$0 }, limit: 8), id: \.0) { key, value in
-                                    ChoicePill(title: "\(value > 0 ? "+" : "−") \(pretty(key))", selected: false) {}
+                                    Text("\(value > 0 ? "+" : "−") \(pretty(key))").font(.footnote)
                                 }
                                 ForEach(core.palette, id: \.self) { colour in
-                                    ChoicePill(title: colour, selected: false) {}
+                                    Text(colour).font(.footnote)
                                 }
                             }
                         }
                     }
 
-                    panel("This board") {
-                        ForEach(Array(shownBars.enumerated()), id: \.offset) { _, entry in
-                            TasteBar(name: pretty(entry.0), value: entry.1)
+                    if !shownBars.isEmpty {
+                        panel("Style preferences") {
+                            ForEach([true, false], id: \.self) { positive in
+                                let names = shownBars.filter { positive ? $0.1 > 0 : $0.1 < 0 }
+                                if !names.isEmpty {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(positive ? "More of" : "Less of")
+                                            .font(.footnote.weight(.medium)).foregroundStyle(QuenyaTheme.muted)
+                                        Text(names.map { pretty($0.0) }.joined(separator: ", "))
+                                            .font(.subheadline).foregroundStyle(QuenyaTheme.ink)
+                                    }
+                                }
+                            }
                         }
                     }
-
-                    panel("Rules & palette") {
-                        ForEach(profile.rules, id: \.self) { rule in
-                            Text(gbpText(rule)).font(.system(size: 13)).foregroundStyle(QuenyaTheme.softInk)
-                        }
-                        FlowLayout(spacing: 7) {
-                            ForEach(profile.palette, id: \.self) { colour in
-                                ChoicePill(title: colour, selected: false) {}
+                    if !profile.rules.isEmpty {
+                        panel("Styling notes") {
+                            ForEach(profile.rules, id: \.self) { rule in
+                                Text(gbpText(rule)).font(.subheadline).foregroundStyle(QuenyaTheme.softInk)
                             }
                         }
                     }
@@ -109,16 +156,10 @@ struct TasteView: View {
                 }
 
                 if let history = state.taste?.history, !history.isEmpty {
-                    panel("Model updates") {
+                    panel("How your style has changed") {
                         ForEach(history.reversed()) { entry in
                             VStack(alignment: .leading, spacing: 7) {
-                                HStack {
-                                    Text("v\(entry.version)").font(.system(size: 14, weight: .semibold))
-                                    Spacer()
-                                    Text(entry.requestId ?? "")
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .foregroundStyle(QuenyaTheme.muted)
-                                }
+                                Text("Update \(entry.version)").font(.subheadline.weight(.medium))
                                 let changes = entry.changes ?? entry.profile?.changes ?? []
                                 if changes.isEmpty {
                                     Text("First read of your brief.")
@@ -164,55 +205,15 @@ struct TasteView: View {
         }
     }
 
-    private var styleHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Menu {
-                ForEach(state.boards) { board in
-                    Button(board.label) { Task { _ = await state.activateFromStrip(board) } }
-                }
-                if state.canCreateStyle { Button("New style") { state.startNewStyle() } }
-            } label: {
-                Text(state.activeBoard?.label ?? "Your style")
-                    .font(.custom("Baskerville", size: 46, relativeTo: .largeTitle))
-                    .tracking(-1.8)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Choose a style")
-
-            if let profile {
-                Text(gbpText(profile.summary))
-                    .font(.custom("Baskerville", size: 23, relativeTo: .title2))
-                    .tracking(-0.55)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .foregroundStyle(.black)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 23)
-        .padding(.top, 74)
-        .padding(.bottom, 20)
-        .background(alignment: .top) {
-            Image("TasteWash")
-                .resizable()
-                .frame(height: 188)
-                .offset(y: -36)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, -18)
-    }
-
     private func detail(_ name: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(name)
+            Text(name).foregroundStyle(QuenyaTheme.muted)
             Spacer()
             Text(value)
-                .font(.custom(value.contains("£") ? "TimesNewRomanPSMT" : "Baskerville", size: 21))
+                .font(.body.weight(.medium))
                 .multilineTextAlignment(.trailing)
         }
-        .font(.custom("Baskerville", size: 21))
+        .font(.subheadline)
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) { Divider() }
     }
@@ -232,30 +233,6 @@ struct TasteView: View {
         await state.refreshTaste()
         guard !Task.isCancelled else { return }
         loading = false
-    }
-}
-
-private struct TasteBar: View {
-    let name: String
-    let value: Double
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(name).font(.system(size: 12)).frame(width: 100, alignment: .leading).lineLimit(1)
-            GeometryReader { geometry in
-                ZStack(alignment: value < 0 ? .trailing : .leading) {
-                    Rectangle().fill(QuenyaTheme.cream)
-                    Rectangle()
-                        .fill(value < 0 ? QuenyaTheme.rust : QuenyaTheme.ink)
-                        .frame(width: geometry.size.width * min(1, abs(value)))
-                }
-            }
-            .frame(height: 6)
-            Text("\(value > 0 ? "+" : "−")\(abs(value), specifier: "%.1f")")
-                .font(.system(size: 10, design: .monospaced))
-                .frame(width: 36, alignment: .trailing)
-        }
-        .foregroundStyle(QuenyaTheme.softInk)
     }
 }
 

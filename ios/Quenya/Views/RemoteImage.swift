@@ -2,8 +2,7 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-// URLSession delivers chunks on a serial delegate queue. Decode just one small
-// intermediate frame for progressive JPEGs, sharing it with any prefetch caller.
+// Publish a small JPEG scan while the full card image is still downloading.
 private final class ImageDownloads: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static let shared = ImageDownloads()
     static let previewReady = Notification.Name("QuenyaImagePreviewReady")
@@ -58,7 +57,8 @@ private final class ImageDownloads: NSObject, URLSessionDataDelegate, @unchecked
               let frame = ImageCache.downsample(source, maxPixelSize: 240) else { return }
         transfer.nextScan = Int.max
         DispatchQueue.main.async {
-            NotificationCenter.default.post(name: Self.previewReady, object: url, userInfo: ["frame": frame])
+            NotificationCenter.default.post(name: Self.previewReady, object: url,
+                                            userInfo: ["frame": frame])
         }
     }
 
@@ -137,6 +137,15 @@ final class ImageCache: @unchecked Sendable {
         return Self.downsample(data, maxPixelSize: pixelBucket)
     }
 
+    func prefetch(_ paths: [String], pixelBucket: Int) async {
+        let urls = paths.compactMap { URL(string: $0, relativeTo: AppConfig.baseURL)?.absoluteURL }
+        await withTaskGroup(of: Void.self) { group in
+            for url in urls {
+                _ = group.addTaskUnlessCancelled { _ = await self.load(url, pixelBucket: pixelBucket) }
+            }
+        }
+    }
+
     func prefetch(_ items: [Item], baseURL: URL) async -> [String: String] {
         var previews: [String: String] = [:]
         await withTaskGroup(of: (String, String?).self) { group in
@@ -166,6 +175,7 @@ final class ImageCache: @unchecked Sendable {
     fileprivate static func downsample(_ source: CGImageSource, maxPixelSize: Int) -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
         ]
@@ -203,9 +213,9 @@ struct RemoteImage: View {
             let displayedImage = (loadedPath == path ? image : nil) ?? cachedImage
             let intermediate = partialURL == resolvedURL ? partial : nil
             let previewImage = intermediate ?? ImageCache.shared.preview(for: preview)
-            let didFail = failedPath != nil && failedPath == path
+            let didFail = resolvedURL == nil || (failedPath != nil && failedPath == path)
             ZStack {
-                if let previewImage, displayedImage == nil {
+                if let previewImage, displayedImage == nil, !didFail {
                     Image(uiImage: previewImage)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
@@ -213,7 +223,7 @@ struct RemoteImage: View {
                         .scaleEffect(contentMode == .fit ? 1 : 1.03)
                         .clipped()
                 } else {
-                    Rectangle().fill(contentMode == .fit ? QuenyaTheme.webSurface : QuenyaTheme.line)
+                    Rectangle().fill(QuenyaTheme.surface)
                 }
                 if let displayedImage {
                     Image(uiImage: displayedImage)
@@ -221,8 +231,12 @@ struct RemoteImage: View {
                         .aspectRatio(contentMode: contentMode)
                         .transition(.opacity)
                 }
-                if displayedImage == nil && previewImage == nil && !didFail {
-                    ProgressView().tint(.white.opacity(0.8))
+                if displayedImage == nil && didFail {
+                    Image(systemName: "photo.badge.exclamationmark")
+                        .foregroundStyle(QuenyaTheme.muted)
+                        .accessibilityLabel("Photo unavailable")
+                } else if displayedImage == nil {
+                    ProgressView().tint(QuenyaTheme.muted)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -267,17 +281,19 @@ import Vision
 import CoreImage
 
 // Serialize segmentation so scrolling through a batch doesn't run several models at once.
-private actor GarmentCutouts {
+actor GarmentCutouts {
     static let shared = GarmentCutouts()
-    private let cache = NSCache<NSURL, UIImage>()
+    private let cache = NSCache<NSString, UIImage>()
     private let context = CIContext()
 
     func extract(_ image: UIImage, url: URL) -> UIImage {
-        if let cached = cache.object(forKey: url as NSURL) { return cached }
         guard let source = image.cgImage, !Task.isCancelled else { return image }
+        // Swipe uses a larger image than the same item in a two-column outfit.
+        let key = "\(url.absoluteString)|\(source.width)x\(source.height)" as NSString
+        if let cached = cache.object(forKey: key) { return cached }
         let result = studioCutout(source) ?? foreground(source) ?? image
         cache.totalCostLimit = 32 * 1024 * 1024
-        cache.setObject(result, forKey: url as NSURL, cost: source.width * source.height * 4)
+        cache.setObject(result, forKey: key, cost: source.width * source.height * 4)
         return result
     }
 
@@ -307,14 +323,20 @@ private actor GarmentCutouts {
         bitmap.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         let pixels = data.assumingMemoryBound(to: UInt8.self)
         let background = (0..<3).map { Int(pixels[$0]) }
-        guard background.allSatisfy({ $0 > 155 }) else { return nil }
+        let transparent = pixels[3] == 0
+        guard transparent || background.allSatisfy({ $0 > 155 }) else { return nil }
         func matches(_ index: Int) -> Bool {
             let offset = index * 4
             return pixels[offset + 3] != 0 && (0..<3).allSatisfy {
                 abs(Int(pixels[offset + $0]) - background[$0]) < 22
             }
         }
-        guard [w-1, w*(h-1), w*h-1].allSatisfy(matches) else { return nil }
+        let corners = [w-1, w*(h-1), w*h-1]
+        if transparent {
+            guard corners.allSatisfy({ pixels[$0 * 4 + 3] == 0 }) else { return nil }
+            return trimmed(bitmap, pixels, w, h)
+        }
+        guard corners.allSatisfy(matches) else { return nil }
         var queue = [Int]()
         func remove(_ index: Int) {
             guard matches(index) else { return }
@@ -329,6 +351,11 @@ private actor GarmentCutouts {
             if i >= w { remove(i-w) }
             if i < w*(h-1) { remove(i+w) }
         }
+        return trimmed(bitmap, pixels, w, h)
+    }
+
+    private func trimmed(_ bitmap: CGContext, _ pixels: UnsafeMutablePointer<UInt8>,
+                         _ w: Int, _ h: Int) -> UIImage? {
         var left = w, right = 0, top = h, bottom = 0, count = 0
         for i in 0..<(w*h) where pixels[i*4+3] > 0 {
             count += 1
@@ -345,24 +372,40 @@ private actor GarmentCutouts {
 
 struct GarmentImage: View {
     let item: Item
+    var pixelBucket = 800
     @Environment(AppState.self) private var state
     @State private var result: UIImage?
+    @State private var loadedKey: String?
 
     var body: some View {
         let url = state.api.resolve(item.imagePath)
-        Group {
-            if let result {
-                Image(uiImage: result).resizable().scaledToFit()
-                    .shadow(color: .black.opacity(0.18), radius: 4, y: 5)
-            } else {
+        let key = "\(url?.absoluteString ?? "")|\(pixelBucket)"
+        ZStack {
+            if loadedKey == key || url == nil {
+                if let result, loadedKey == key {
+                    Image(uiImage: result).resizable().scaledToFit()
+                        .shadow(color: .black.opacity(0.12), radius: 3, y: 3)
+                } else {
+                    Image(systemName: "photo.badge.exclamationmark")
+                        .foregroundStyle(QuenyaTheme.muted)
+                        .accessibilityLabel("Photo unavailable")
+                }
+            } else if url != nil {
                 RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
+            } else {
+                ProgressView().tint(QuenyaTheme.muted)
             }
         }
-        .task(id: url) {
-            result = nil
-            guard let url, let image = await ImageCache.shared.load(url), !Task.isCancelled else { return }
-            let cutout = await GarmentCutouts.shared.extract(image, url: url)
-            if !Task.isCancelled { result = cutout }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: key) {
+            guard let url, loadedKey != key else { return }
+            let image = await ImageCache.shared.load(url, pixelBucket: pixelBucket)
+            guard !Task.isCancelled else { return }
+            var processed: UIImage?
+            if let image { processed = await GarmentCutouts.shared.extract(image, url: url) }
+            guard !Task.isCancelled else { return }
+            result = processed
+            loadedKey = key
         }
     }
 }

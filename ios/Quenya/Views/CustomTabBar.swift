@@ -8,26 +8,27 @@ struct CustomTabBar: View {
     @Namespace private var namespace
 
     var body: some View {
+        mono
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+
+    private var mono: some View {
         HStack(spacing: 0) {
             ForEach(AppTab.allCases) { tab in
                 let active = tab == selection
                 Button { choose(tab) } label: {
-                    VStack(spacing: 2) {
+                    VStack(spacing: 4) {
                         Image(systemName: tab.symbol)
-                            .symbolVariant(active ? .fill : .none)
-                            .font(.system(size: 22, weight: active ? .semibold : .regular))
-                            .frame(height: 25)
-                        Text(tab.title)
-                            .font(.caption2.weight(active ? .semibold : .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .font(.system(size: 21, weight: .light))
+                        Text(tab.title).font(.caption)
                     }
-                    .foregroundStyle(active ? QuenyaTheme.ink : QuenyaTheme.webMuted)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(active ? QuenyaTheme.ink : QuenyaTheme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 54)
                     .contentShape(Rectangle())
                     .background {
                         if active {
-                            Capsule().fill(QuenyaTheme.softFlax)
+                            Capsule().fill(QuenyaTheme.webSegmentSelected)
                                 .matchedGeometryEffect(id: "tab", in: namespace)
                         }
                     }
@@ -37,18 +38,14 @@ struct CustomTabBar: View {
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .sensoryFeedback(.selection, trigger: selection)
-        .padding(4)
-        .background {
-            Capsule()
-                .fill(QuenyaTheme.webSurface)
-                .shadow(color: QuenyaTheme.ink.opacity(0.10), radius: 10, y: 4)
-        }
-        .overlay(Capsule().strokeBorder(QuenyaTheme.webLine.opacity(0.6), lineWidth: 0.5))
-        .frame(maxWidth: 480)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        .foregroundStyle(QuenyaTheme.ink)
+        .padding(6)
+        .background(QuenyaTheme.webSurface, in: Capsule())
+        .overlay(Capsule().stroke(QuenyaTheme.line, lineWidth: 0.5))
+        .shadow(color: QuenyaTheme.ink.opacity(0.08), radius: 8, y: 3)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(QuenyaTheme.webPhone.ignoresSafeArea(edges: .bottom))
     }
 
     private func choose(_ tab: AppTab) {

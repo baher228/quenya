@@ -21,17 +21,35 @@ struct ItemDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
-                        .frame(height: 310)
-                        .clipShape(RoundedRectangle(cornerRadius: 22))
-                    Text(item.brand ?? "Unbranded")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(QuenyaTheme.rust)
-                    H3(text: item.title)
-                    Text("\(gbp(item.priceGbp))\(item.size.map { " · size \($0)" } ?? "")")
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(QuenyaTheme.ink)
-                    if let warning = item.sizeWarning { Text(warning).font(.caption).foregroundStyle(QuenyaTheme.rust) }
-                    Text(provenance).font(.system(size: 12)).foregroundStyle(QuenyaTheme.muted)
-
+                        .frame(height: 312)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(item.displayBrand).font(.headline)
+                            Spacer()
+                            Text(gbp(item.priceGbp)).font(.headline).monospacedDigit()
+                        }
+                        Text(item.title).font(.body)
+                        Text(provenance).font(.subheadline).foregroundStyle(QuenyaTheme.muted)
+                        if let warning = item.sizeWarning {
+                            Label(warning, systemImage: "ruler")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(QuenyaTheme.rust)
+                            Text("Check the size and measurements on the original listing.")
+                                .font(.footnote).foregroundStyle(QuenyaTheme.muted)
+                        } else if let size = item.size, !size.isEmpty {
+                            Label("Size " + size, systemImage: "ruler").font(.subheadline)
+                        }
+                    }
+                    if let url = URL(string: item.sourceUrl), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil {
+                        Button { safari = SafariTarget(url: url) } label: {
+                            Label(listingTitle, systemImage: "arrow.up.right")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(QuenyaTheme.ink, in: Capsule())
+                                .foregroundStyle(QuenyaTheme.cream)
+                        }
+                    }
                     if let tags {
                         VStack(spacing: 0) {
                             tagRow("Read as", tags.oneLine)
@@ -44,9 +62,9 @@ struct ItemDetailSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 9) {
-                        FieldLabel(text: "Fix a tag")
+                        FieldLabel(text: "Suggest a correction")
                         HStack(spacing: 8) {
-                            TextField("“this is 90s, not y2k”", text: $note)
+                            TextField("e.g. This is a 90s cut", text: $note)
                                 .font(.system(size: 16))
                                 .focused($noteFocused)
                                 .submitLabel(.done)
@@ -60,8 +78,8 @@ struct ItemDetailSheet: View {
                                 Task { await correct() }
                             }
                         }
-                        if let requestId {
-                            Text("Re-tagged with your correction · \(requestId)")
+                        if requestId != nil {
+                            Text("Tags updated")
                                 .font(.system(size: 11, design: .monospaced)).foregroundStyle(QuenyaTheme.muted)
                         }
                         if let error = busy.error("item.tags") {
@@ -69,10 +87,6 @@ struct ItemDetailSheet: View {
                         }
                     }
 
-                    PillButton(title: listingTitle, primary: true) {
-                        if let url = URL(string: item.sourceUrl) { safari = SafariTarget(url: url) }
-                    }
-                    .frame(maxWidth: .infinity)
                 }
                 .quenyaPage()
                 .padding(18)
@@ -98,6 +112,7 @@ struct ItemDetailSheet: View {
 
     private var listingTitle: String {
         let host = URL(string: item.sourceUrl)?.host?.replacingOccurrences(of: "www.", with: "") ?? "listing"
+        if host == "127.0.0.1" || host == "localhost" { return "View original photo" }
         return "View listing on \(item.source == "vinted" ? "Vinted" : host)"
     }
 

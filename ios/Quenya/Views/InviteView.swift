@@ -9,15 +9,16 @@ struct InviteView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Spacer(minLength: 80)
-                Text("Welcome to Quenya")
-                    .font(.custom("Baskerville", size: 42))
+                Spacer(minLength: 42)
+                Text("Quenya")
+                    .font(.custom("Baskerville", size: 58, relativeTo: .largeTitle))
+                    .accessibilityAddTraits(.isHeader)
                     .foregroundStyle(QuenyaTheme.ink)
-                Text("Paste your private beta invite to get started.")
-                    .font(.system(size: 16))
+                Text("Welcome to the private beta. Paste your invite link to start building your style.")
+                    .font(.body)
                     .foregroundStyle(QuenyaTheme.softInk)
                 TextField("Invite link or token", text: $input, axis: .vertical)
-                    .font(.system(size: 16))
+                    .font(.body)
                     .focused($inviteFocused)
                     .submitLabel(.go)
                     .onSubmit {

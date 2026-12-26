@@ -80,6 +80,12 @@ xcrun simctl launch booted uk.co.quenya.app \
 The app's default URL is production. Always use the local override when
 launching against a local or test backend.
 
+## Appearance
+
+Open **Taste** and tap the paint palette beside **Edit**. Parchment is the default. Spruce and Porcelain change the app colours across all styles on this device. This setting does not change clothing preferences or the colours in product photos.
+
+To compare screenshots in the simulator, add a launch argument such as `-QuenyaPalette Spruce` alongside `-QuenyaScreen outfits -QuenyaOutfitView Items`. Remove the palette argument to use the saved setting on the next launch.
+
 ## Local SwiftUI demo
 
 From the repository root run `python3 ios/scripts/ui_demo.py` and leave it
@@ -91,9 +97,9 @@ and a separate temporary style cache. It is excluded from device and Release bui
 
 Under Edit Scheme → Run → Arguments, change `-QuenyaScreen brief` to select
 a starting screen. Options are `brief`, `new`, `picker`, `swipe`, `item`,
-`outfits`, `reject`, `find`, `photo` and `taste`. For checkout, scroll to
-**Review test order** in Outfits. Check sizes and totals, then choose **Confirm test order**.
-Open **Test orders** for the saved order. See the [cross-client rehearsal](../docs/private-beta.md) for the staff workflow. Search for `jacket` to see local results.
+`outfits`, `reject`, `find`, `photo` and `taste`. For an outfit preview, use `-QuenyaScreen outfits` with `-QuenyaOutfitView Look`, `-QuenyaOutfitView "Flat lay"` or `-QuenyaOutfitView Items`. For checkout, scroll to
+**Shop the look** in Outfits. Check sizes and totals, then choose **Confirm test order**.
+Open **… → Test orders** for the saved order. See the [cross-client rehearsal](../docs/private-beta.md) for the staff workflow. Search for `jacket` to see local results.
 
 The server uses the marketing catalogue. Recommendations, updates, photo
 analysis, shopping links and account actions are simulated. Images link to

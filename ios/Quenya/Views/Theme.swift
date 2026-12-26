@@ -1,29 +1,65 @@
 import SwiftUI
 import UIKit
 
+enum AppPalette: String, CaseIterable {
+    case parchment = "Parchment"
+    case spruce = "Spruce"
+    case porcelain = "Porcelain"
+
+    struct Colours {
+        let paper, card, inset, rule, border, ink, body, muted, accent, selection: UInt32
+    }
+
+    var colours: Colours {
+        switch self {
+        case .parchment:
+            Colours(paper: 0xFCF3E6, card: 0xFFF9F0, inset: 0xF4E8D7, rule: 0xDDCDBB,
+                    border: 0xBDA992, ink: 0x271C18, body: 0x463630, muted: 0x705D50,
+                    accent: 0x74462A, selection: 0xF7DEB9)
+        case .spruce:
+            Colours(paper: 0xF1F4EC, card: 0xFBFCF6, inset: 0xE4EBE0, rule: 0xCBD3C6,
+                    border: 0x98AB9C, ink: 0x12382F, body: 0x29463E, muted: 0x50655A,
+                    accent: 0x245840, selection: 0xC4DFBE)
+        case .porcelain:
+            Colours(paper: 0xF5F6FB, card: 0xFFFFFF, inset: 0xE9ECF5, rule: 0xCFD4E3,
+                    border: 0x9CA7BF, ink: 0x17294F, body: 0x35425C, muted: 0x515F7B,
+                    accent: 0x294EAA, selection: 0xCFDCFF)
+        }
+    }
+}
+
+@MainActor @Observable
+final class AppAppearance {
+    static let shared = AppAppearance()
+    var palette = AppPalette(rawValue: UserDefaults.standard.string(forKey: "QuenyaPalette") ?? "") ?? .parchment {
+        didSet { UserDefaults.standard.set(palette.rawValue, forKey: "QuenyaPalette") }
+    }
+}
+
+@MainActor
 enum QuenyaTheme {
-    // Web tokens, mapped onto the existing app-wide names.
-    static let cream = Color(hex: 0xFCF2E3)
-    static let surface = Color(hex: 0xF4E7D4)
-    static let line = Color(hex: 0xDBCDBA)
-    static let ink = Color(hex: 0x211A13)
-    static let softInk = Color(hex: 0x423329)
-    static let muted = Color(hex: 0x68594B)
-    static let rust = Color(hex: 0x57442D)
-    static let rustSoft = Color(hex: 0xA44427)
-    static let sage = Color(hex: 0x57442D)
-    static let coral = Color(hex: 0xA44427)
-    static let webPhone = Color(hex: 0xFCF2E3)
-    static let webSurface = Color(hex: 0xFBF0DF)
-    static let webSurface2 = Color(hex: 0xF4E7D4)
-    static let webLine = Color(hex: 0xDBCDBA)
-    static let webLine2 = Color(hex: 0xBBAA93)
-    static let webText = Color(hex: 0x211A13)
-    static let webSoft = Color(hex: 0x423329)
-    static let webMuted = Color(hex: 0x68594B)
-    static let webDim = Color(hex: 0x746251)
-    static let softFlax = Color(hex: 0xD9C8B3).opacity(0.22)
-    static let webSegmentMuted = Color(hex: 0x665645)
+    private static var colours: AppPalette.Colours { AppAppearance.shared.palette.colours }
+    static var cream: Color { Color(hex: colours.paper) }
+    static var surface: Color { Color(hex: colours.inset) }
+    static var line: Color { Color(hex: colours.rule) }
+    static var ink: Color { Color(hex: colours.ink) }
+    static var softInk: Color { Color(hex: colours.body) }
+    static var muted: Color { Color(hex: colours.muted) }
+    static var rust: Color { Color(hex: colours.accent) }
+    static let rustSoft = Color(hex: 0x993925)
+    static let sage = Color(hex: 0x245840)
+    static let coral = rustSoft
+    static var webPhone: Color { cream }
+    static var webSurface: Color { Color(hex: colours.card) }
+    static var webSurface2: Color { surface }
+    static var webLine: Color { line }
+    static var webLine2: Color { Color(hex: colours.border) }
+    static var webText: Color { ink }
+    static var webSoft: Color { softInk }
+    static var webMuted: Color { muted }
+    static var webDim: Color { muted }
+    static var webSegmentSelected: Color { Color(hex: colours.selection) }
+    static var webSegmentMuted: Color { muted }
 }
 
 extension Color {
@@ -33,6 +69,58 @@ extension Color {
             green: Double((hex >> 8) & 0xff) / 255,
             blue: Double(hex & 0xff) / 255
         )
+    }
+}
+
+extension Item {
+    var displayBrand: String {
+        let label = brand?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return label.isEmpty ? "Unbranded" : label
+    }
+
+    var productName: String {
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let prefix = text.range(of: displayBrand + " ", options: [.anchored, .caseInsensitive]) else {
+            return text
+        }
+        let rest = text[prefix.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard let first = rest.first, first.isLetter || first.isNumber,
+              !rest.lowercased().hasPrefix("x ") else { return text }
+        return rest
+    }
+
+    var sizeLabel: String {
+        let value = size?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !value.isEmpty else { return "Check size" }
+        return sizeConfirmed == true ? "Size " + value : "Check " + value
+    }
+}
+
+struct ProductCaption: View {
+    let item: Item
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(item.displayBrand).font(.subheadline.weight(.semibold))
+            Text(item.productName).font(.subheadline).foregroundStyle(QuenyaTheme.softInk)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 9) { priceAndSize }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 3) { priceAndSize }
+            }
+        }
+        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+        .multilineTextAlignment(.leading)
+        .foregroundStyle(QuenyaTheme.ink)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var priceAndSize: some View {
+        Text(gbp(item.priceGbp)).font(.body.weight(.semibold)).monospacedDigit()
+        Text(item.sizeLabel).font(.footnote).underline(item.sizeWarning != nil)
+            .foregroundStyle(QuenyaTheme.rust)
+            .accessibilityLabel(item.sizeWarning ?? item.sizeLabel)
     }
 }
 
@@ -147,9 +235,10 @@ struct H1: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 34, weight: .semibold, design: .serif))
+            .font(.custom("Baskerville", size: 36, relativeTo: .largeTitle))
             .foregroundStyle(QuenyaTheme.ink)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -158,9 +247,10 @@ struct H3: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 22, weight: .semibold, design: .serif))
+            .font(.custom("Baskerville", size: 25, relativeTo: .title2))
             .foregroundStyle(QuenyaTheme.ink)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -170,9 +260,8 @@ struct FieldLabel: View {
 
     var body: some View {
         HStack {
-            Text(text.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(1.2)
+            Text(text)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(QuenyaTheme.webMuted)
             Spacer(minLength: 8)
             if let detail {
@@ -194,7 +283,8 @@ struct PillButton: View {
     @State private var tapCount = 0
 
     private var foreground: Color {
-        primary ? QuenyaTheme.webPhone : QuenyaTheme.webText
+        if disabled && !busy { return QuenyaTheme.muted }
+        return primary ? QuenyaTheme.webPhone : QuenyaTheme.webText
     }
 
     var body: some View {
@@ -213,12 +303,11 @@ struct PillButton: View {
             }
                 .frame(minHeight: 44)
                 .padding(.horizontal, 20)
-                .background(primary ? QuenyaTheme.webText : QuenyaTheme.softFlax, in: Capsule())
-                .overlay(Capsule().stroke(primary ? Color.clear : QuenyaTheme.webLine, lineWidth: 1))
+                .background(primary && (!disabled || busy) ? QuenyaTheme.webText : QuenyaTheme.webSurface2, in: Capsule())
+                .overlay(Capsule().stroke(primary && !disabled ? Color.clear : QuenyaTheme.webLine, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(disabled || busy)
-        .opacity(disabled && !busy ? 0.45 : 1)
         .accessibilityLabel(busy ? "Loading" : title)
         .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
     }
@@ -228,6 +317,7 @@ struct ChoicePill: View {
     let title: String
     var selected = false
     var dark = false
+    var outlined = false
     var busy = false
     var disabled = false
     var action: () -> Void
@@ -240,19 +330,18 @@ struct ChoicePill: View {
         } label: {
             ZStack {
                 Text(title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? QuenyaTheme.webText : QuenyaTheme.webSoft)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(selected ? QuenyaTheme.webPhone : outlined ? QuenyaTheme.sage : QuenyaTheme.webSoft)
                     .opacity(busy ? 0 : 1)
                 if busy {
                     ProgressView().controlSize(.small)
-                        .tint(QuenyaTheme.webText)
+                        .tint(selected ? QuenyaTheme.webPhone : outlined ? QuenyaTheme.sage : QuenyaTheme.webSoft)
                 }
             }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(selected ? QuenyaTheme.softFlax : .clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(selected ? QuenyaTheme.webLine2 : QuenyaTheme.webLine, lineWidth: selected ? 1.5 : 1))
-                .contentShape(Capsule())
+                .frame(minHeight: 44)
+                .background(selected ? QuenyaTheme.webText : (outlined ? Color.clear : QuenyaTheme.webSurface2), in: Capsule())
+                .overlay(Capsule().stroke(outlined ? QuenyaTheme.sage.opacity(0.35) : .clear, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(disabled || busy)
