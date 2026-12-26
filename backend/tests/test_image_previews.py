@@ -3,9 +3,10 @@ import io
 import sqlite3
 from contextlib import contextmanager
 
+import httpx
 from PIL import Image
 
-from app import backfill_previews, db, images, phase2_api, tagging
+from app import backfill_previews, db, images, look_preview, phase2_api, tagging
 from app.backfill_previews import backfill
 
 
@@ -50,6 +51,28 @@ def test_uniqlo_swatch_uses_matching_product_and_discards_old_preview(monkeypatc
     assert images.uniqlo_product_photo(photo) is None
     assert images.uniqlo_product_photo(chip.replace("image.uniqlo.com", "example.org")) is None
     assert images.uniqlo_product_photo(chip.replace("01_483819", "01_999999")) is None
+
+
+def test_model_preview_uses_full_uniqlo_photo_for_legacy_chips(monkeypatch):
+    monkeypatch.setenv("QUENYA_LOOK_API_KEY", "fixture")
+    monkeypatch.setattr(look_preview.rate_limit, "check_and_hit", lambda *args, **kwargs: False)
+    base = "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/483819"
+    chip = f"{base}/chip/goods_01_483819_chip.jpg"
+    photo = f"{base}/item/goods_01_483819_3x4.jpg"
+    request = {}
+
+    def post(_target, *, json, **_kwargs):
+        request.update(json)
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", "https://api.openai.com/v1/images/edits"),
+            json={"data": [{"b64_json": "/9j/"}]},
+        )
+
+    monkeypatch.setattr(look_preview.httpx, "post", post)
+    look_preview.render("owner", [{"source": "retail", "image_url": chip}])
+
+    assert request["images"] == [{"image_url": photo}]
 
 
 def test_public_item_includes_preview_without_raw_json():

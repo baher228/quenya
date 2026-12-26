@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException, Response
 
-from app import rate_limit
+from app import images, rate_limit
 
 
 def available(pieces: list[dict]) -> bool:
@@ -31,6 +31,12 @@ def render(owner: str, pieces: list[dict]) -> Response:
         raise HTTPException(409, "Model preview unavailable for these pieces.")
     if rate_limit.check_and_hit(f"look:{owner}", limit=5, window_seconds=86400):
         raise HTTPException(429, "Daily preview limit reached. Try again tomorrow.")
+    image_references = []
+    for item in pieces:
+        image_url = item.get("image_url") or ""
+        image_references.append(
+            {"image_url": images.uniqlo_product_photo(image_url) or image_url}
+        )
     try:
         result = httpx.post(
             "https://api.openai.com/v1/images/edits",
@@ -38,7 +44,7 @@ def render(owner: str, pieces: list[dict]) -> Response:
             timeout=95,
             json={
                 "model": "gpt-image-2.6-flare",
-                "images": [{"image_url": item["image_url"]} for item in pieces],
+                "images": image_references,
                 "size": "1024x1536",
                 "quality": "medium",
                 "output_format": "jpeg",
