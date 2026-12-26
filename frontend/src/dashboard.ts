@@ -32,6 +32,20 @@ export function activity(testers: AdminUser[], now = Date.now()) {
   };
 }
 
+export function matchesTesterSearch(
+  tester: AdminUser,
+  entries: AdminWaitlistEntry[],
+  search: string,
+) {
+  const query = search.toLowerCase().trim();
+  if (!query) return true;
+  const linkedSignups = entries
+    .filter(entry => entry.user_id === tester.id)
+    .flatMap(entry => [entry.name, entry.email, entry.handle]);
+  return [tester.name, ...tester.styles.map(style => style.label), ...linkedSignups]
+    .some(field => field?.toLowerCase().includes(query));
+}
+
 // Use calendar days in the staff member's time zone, including across DST.
 export function signups(entries: AdminWaitlistEntry[], now = new Date()) {
   const days = Array.from({length: 14}, (_, i) => ({

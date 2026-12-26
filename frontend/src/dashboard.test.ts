@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AdminUser, AdminWaitlistEntry } from "./api";
-import { activity, matchesQueue, signups } from "./dashboard";
+import { activity, matchesQueue, matchesTesterSearch, signups } from "./dashboard";
 import type { TestOrder } from "./testOrders";
 
 it("counts only enabled testers and excludes old or missing sessions", () => {
@@ -22,4 +22,14 @@ it("allows one order in multiple queues and separates offers from stock problems
   expect(matchesQueue(order,"fulfilment")).toBe(true);
   expect(matchesQueue(order,"waiting")).toBe(true);
   expect(matchesQueue(order,"closed")).toBe(false);
+});
+
+it("matches tester search against the linked signup email and handle", () => {
+  const tester = {id:"user-1", name:"Mira", role:"tester", styles:[]} as AdminUser;
+  const entry = {
+    id:"request-1", user_id:"user-1", email:"mira@example.com", handle:"mira-v",
+  } as AdminWaitlistEntry;
+  expect(matchesTesterSearch(tester, [entry], "mira@example.com")).toBe(true);
+  expect(matchesTesterSearch(tester, [entry], "mira-v")).toBe(true);
+  expect(matchesTesterSearch(tester, [entry], "other@example.com")).toBe(false);
 });
