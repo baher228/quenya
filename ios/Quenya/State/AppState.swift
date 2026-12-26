@@ -80,6 +80,9 @@ final class AppState {
     var user: User?
     var boards: [Board] = []
     var taste: TasteState?
+    private(set) var switchingStyle: Board?
+    private(set) var refreshingTaste = false
+    var failedStyle: Board?
     var outfits: [Outfit] {
         get {
             guard let styleId = activeBoard?.id else { return [] }
@@ -365,6 +368,8 @@ final class AppState {
         let requestStyleId = styleId ?? activeBoard?.id
         let requestID = UUID()
         tasteRefreshID = requestID
+        refreshingTaste = true
+        defer { if tasteRefreshID == requestID { refreshingTaste = false } }
         do {
             let result = try await api.taste(boardId: requestStyleId)
             guard !Task.isCancelled,
@@ -408,21 +413,46 @@ final class AppState {
     }
 
     func activate(_ board: Board) async -> Bool {
-        let changed = activeBoard?.id != board.id
-        let key = "style.activate.\(board.id)"
-        guard !creatingBrief, !busy.active.contains(where: { $0.hasPrefix("style.activate.") }) else { return false }
-        let activated = await busy.run(key) {
-            if !board.active { _ = try await self.api.activate(board.id) }
+        guard !creatingBrief, switchingStyle == nil,
+              let target = boards.first(where: { $0.id == board.id }) else { return false }
+        failedStyle = nil
+        for key in busy.errors.keys where key.hasPrefix("style.activate.") { busy.clearError(key) }
+        guard activeBoard?.id != target.id else {
+            if briefMode == .new { currentBrief = target.brief.merged() }
+            return true
         }
-        guard activated else { return false }
+
+        let key = "style.activate.\(target.id)"
+        switchingStyle = target
+        defer { switchingStyle = nil }
+        let requestUser = user?.id
+        var selected = target
+        let activated = await busy.run(key) {
+            if !target.active {
+                selected = try await self.api.activate(target.id).board
+                guard selected.id == target.id else {
+                    throw APIError(status: 0, message: "Couldn’t switch styles.", requestIds: [])
+                }
+            }
+        }
+        guard user?.id == requestUser, boards.contains(where: { $0.id == target.id }) else { return false }
+        guard activated else {
+            if busy.error(key) != nil { failedStyle = target }
+            return false
+        }
+        // Ignore any older list response and never save the previous style's taste under this one.
+        boardsRefreshID = UUID()
         boards = boards.map { current in
-            var updated = current
-            updated.active = current.id == board.id
+            var updated = current.id == selected.id ? selected : current
+            updated.active = current.id == selected.id
             return updated
         }
-        currentBrief = board.brief.merged()
+        taste = nil
+        tasteUpdateError = nil
+        toast = nil
+        currentBrief = selected.brief.merged()
+        boardChanged(refreshList: false)
         saveSessionSnapshot()
-        if changed { boardChanged() }
         return true
     }
 
@@ -940,7 +970,7 @@ final class AppState {
         return result
     }
 
-    func boardChanged() {
+    func boardChanged(refreshList: Bool = true) {
         cancelDeckFetch()
         outfitBuildID = UUID()
         for (styleId, tasks) in outfitTasks {
@@ -959,11 +989,13 @@ final class AppState {
         outfitError = nil
         outfitLoading = false
         deckKey += 1
-        if let styleId = activeBoard?.id { startDeckFetch(for: styleId) }
+        if selectedTab == .swipe, let styleId = activeBoard?.id { startDeckFetch(for: styleId) }
+        let target = activeBoard?.id
+        refreshingTaste = true
         Task {
-            async let tasteTask = refreshTaste()
-            async let boardsTask = refreshBoards()
-            _ = await (tasteTask, boardsTask)
+            if refreshList { _ = await refreshBoards() }
+            guard refreshList || activeBoard?.id == target else { return }
+            _ = await refreshTaste()
         }
     }
 
@@ -1015,6 +1047,8 @@ final class AppState {
         stockWarnings.removeAll()
         boardsRefreshID = UUID()
         tasteRefreshID = UUID()
+        refreshingTaste = false
+        failedStyle = nil
         cancelDeckFetch()
         allowances = nil
         user = nil

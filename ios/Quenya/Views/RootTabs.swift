@@ -38,6 +38,22 @@ struct RootTabs: View {
                 .background(QuenyaTheme.cream.ignoresSafeArea())
             case .signedIn:
                 signedInContent
+                    .disabled(state.switchingStyle != nil)
+                    .overlay {
+                        if let target = state.switchingStyle,
+                           state.selectedTab == .taste || state.selectedTab == .outfits {
+                            StyleSwitchStatus(name: target.label)
+                        }
+                    }
+                    .alert("Couldn’t switch styles", isPresented: Binding(
+                        get: { state.failedStyle != nil && (state.selectedTab == .taste || state.selectedTab == .outfits) },
+                        set: { if !$0 { state.failedStyle = nil } }
+                    ), presenting: state.failedStyle) { board in
+                        Button("Retry") { Task { _ = await state.activateFromStrip(board) } }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { board in
+                        Text(state.busy.error("style.activate.\(board.id)") ?? "Please try again.")
+                    }
             }
         }
         .background(chromeBackground.ignoresSafeArea())
@@ -130,6 +146,31 @@ struct RootTabs: View {
             .padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(QuenyaTheme.cream)
+        }
+    }
+}
+
+private struct StyleSwitchStatus: View {
+    let name: String
+    @State private var visible = false
+
+    var body: some View {
+        ZStack {
+            QuenyaTheme.webPhone.opacity(0.92).ignoresSafeArea()
+            VStack(spacing: 14) {
+                ProgressView().tint(QuenyaTheme.webText)
+                Text("Switching to \(name)")
+                    .font(.custom("Baskerville", size: 23, relativeTo: .title3))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+            .accessibilityElement(children: .combine)
+        }
+        .opacity(visible ? 1 : 0)
+        .task {
+            // Avoid a flash on fast connections.
+            do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+            withAnimation(.easeOut(duration: 0.14)) { visible = true }
         }
     }
 }

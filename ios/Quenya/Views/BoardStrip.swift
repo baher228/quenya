@@ -4,7 +4,7 @@ struct BoardStrip: View {
     @Environment(AppState.self) private var state
 
     private var activating: Bool {
-        state.boards.contains { state.busy.isBusy("style.activate.\($0.id)") }
+        state.switchingStyle != nil
     }
 
     var body: some View {
@@ -45,7 +45,7 @@ struct BoardStrip: View {
                         .foregroundStyle(QuenyaTheme.webMuted)
                         .lineLimit(2)
                     Spacer(minLength: 4)
-                    Button("Retry") { Task { _ = await state.activate(board) } }
+                    Button("Retry") { Task { _ = await state.activateFromStrip(board) } }
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(QuenyaTheme.sage)
                 }

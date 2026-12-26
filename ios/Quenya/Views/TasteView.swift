@@ -2,7 +2,6 @@ import SwiftUI
 
 struct TasteView: View {
     @Environment(AppState.self) private var state
-    @State private var loading = false
     @State private var confirmingDelete = false
 
     private var profile: TasteProfile? { state.taste?.current?.profile }
@@ -58,7 +57,7 @@ struct TasteView: View {
                         dismiss: { state.dismissTasteUpdateError() }
                     )
                 }
-                if loading { LoadingLabel(title: "Loading your profile") }
+                if state.refreshingTaste && profile == nil { LoadingLabel(title: "Loading your profile") }
                 else if profile == nil, state.activeBoard != nil {
                     ErrorPanel(message: "Couldn’t load this style.") { Task { _ = await state.refreshTaste() } }
                 } else if profile == nil {
@@ -174,7 +173,7 @@ struct TasteView: View {
         }
         .background(QuenyaTheme.cream)
         .refreshable { await refresh() }
-        .task { if state.taste == nil { await refresh() } }
+        .task { if state.taste == nil && !state.refreshingTaste { await refresh() } }
         .confirmationDialog(
             "Delete your Quenya account and all boards, swipes, outfits and taste data? This cannot be undone.",
             isPresented: $confirmingDelete,
@@ -251,10 +250,7 @@ struct TasteView: View {
     }
 
     private func refresh() async {
-        loading = true
         await state.refreshTaste()
-        guard !Task.isCancelled else { return }
-        loading = false
     }
 }
 

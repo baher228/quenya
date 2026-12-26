@@ -215,6 +215,58 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.lastRequest?.url?.path, "/api/outfits/outfit-1/verdict")
     }
 
+    func testStyleSwitchTracksPendingTargetAndUsesServerBoard() async throws {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        let a = makeBoard("a", active: true)
+        let b = makeBoard("b", active: false)
+        state.boards = [a, b]
+        state.selectedTab = .taste
+        state.taste = TasteState(current: nil, history: [], counts: ["swipes": 20], core: nil)
+        let path = "/api/boards/b/activate"
+        StubURLProtocol.setResponse(json: "{}")
+        for route in [path, "/api/taste", "/api/boards"] { StubURLProtocol.holdRequests(path: route) }
+        let switching = Task { await state.activateFromStrip(b) }
+        await waitForPending(path: path, count: 1)
+        XCTAssertEqual(state.switchingStyle?.id, "b")
+        XCTAssertEqual(state.activeBoard?.id, "a")
+        let duplicate = await state.activate(b)
+        XCTAssertFalse(duplicate)
+        var fresh = makeBoard("b", active: true)
+        fresh.label = "Renamed"
+        StubURLProtocol.completeNext(path: path, status: 200, json: try json(["board": fresh]))
+        let result = await switching.value
+        XCTAssertTrue(result)
+        await waitForPending(path: "/api/taste", count: 1)
+        XCTAssertEqual(state.activeBoard?.label, "Renamed")
+        XCTAssertNil(state.switchingStyle)
+        XCTAssertNil(state.taste)
+        XCTAssertTrue(state.refreshingTaste)
+        XCTAssertEqual(StubURLProtocol.pendingCount(path: "/api/boards"), 0)
+        StubURLProtocol.completeNext(path: "/api/taste", status: 200, json: #"{"history":[],"counts":{}}"#)
+        for _ in 0..<100 where state.refreshingTaste { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(state.refreshingTaste)
+        XCTAssertEqual(state.taste?.counts, [:])
+    }
+
+    func testStyleSwitchFailureKeepsOriginalAndClearsOnReselection() async {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        let a = makeBoard("a", active: true)
+        let b = makeBoard("b", active: false)
+        state.boards = [a, b]
+        StubURLProtocol.setResponse(status: 404, json: #"{"detail":"Board not found"}"#)
+        let success = await state.activate(b)
+        XCTAssertFalse(success)
+        XCTAssertNil(state.switchingStyle)
+        XCTAssertEqual(state.failedStyle?.id, b.id)
+        XCTAssertEqual(state.activeBoard, a)
+        let reselected = await state.activate(a)
+        XCTAssertTrue(reselected)
+        XCTAssertNil(state.failedStyle)
+        XCTAssertNil(state.busy.error("style.activate.b"))
+    }
+
     func testActivatingBoardFromOutfitsKeepsTabAndShowsItsSnapshot() async {
         let (state, session) = makeState()
         let boardA = makeBoard("board-a", active: true)
