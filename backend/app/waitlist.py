@@ -275,7 +275,7 @@ def email_waitlist_invite(
 
     with db.db_connection() as connection:
         user = connection.execute(
-            "SELECT invite_hash, revoked_at FROM users WHERE id=?",
+            "SELECT invite_hash, revoked_at, invite_expires_at FROM users WHERE id=?",
             (entry["user_id"],),
         ).fetchone()
     if (
@@ -286,6 +286,12 @@ def email_waitlist_invite(
         raise HTTPException(
             status_code=400,
             detail="Invite link doesn't belong to this tester",
+        )
+    expires_at = user["invite_expires_at"]
+    if expires_at and expires_at <= db.now_iso():
+        raise HTTPException(
+            status_code=409,
+            detail="This invite link has expired; rotate the invite and send the new one",
         )
 
     try:

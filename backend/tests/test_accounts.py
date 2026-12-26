@@ -612,3 +612,22 @@ def test_client_ip_prefers_real_ip_and_uses_last_forwarded_hop():
         client = SimpleNamespace(host="127.0.0.1")
 
     assert security.client_ip(_Req2()) == "10.0.0.7"
+
+def test_client_ip_skips_trusted_proxy_hops(monkeypatch):
+    from app import security
+
+    monkeypatch.setenv("QUENYA_TRUSTED_PROXIES", "10.0.0.0/8, 192.0.2.0/24")
+
+    class _Req:
+        # nginx appended the Vercel egress (trusted) to the visitor hop.
+        headers = {"x-forwarded-for": "198.51.100.44, 192.0.2.10"}
+        client = SimpleNamespace(host="127.0.0.1")
+
+    assert security.client_ip(_Req()) == "198.51.100.44"
+
+    class _Direct:
+        # Direct to the VPS: the client-supplied first hop is ignored.
+        headers = {"x-forwarded-for": "1.1.1.1, 10.0.0.5, 203.0.113.9"}
+        client = SimpleNamespace(host="127.0.0.1")
+
+    assert security.client_ip(_Direct()) == "203.0.113.9"
