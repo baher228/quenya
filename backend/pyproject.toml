@@ -13,7 +13,7 @@ dependencies = [
     "httpx>=0.27",
     "boto3>=1.35",
     "pydantic>=2",
-    "pillow>=10",
+    "pillow>=13.0.0",
     "vinted-scraper>=5",
     "scrapling>=0.2",
     "tavily-python>=0.5",
@@ -31,7 +31,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.9"]
 scrape = ["scrapling[fetchers]>=0.2"]
-embed = ["open_clip_torch==3.3.0", "torch==2.14.1", "pillow==12.3.0"]
+embed = ["open_clip_torch==3.3.0", "torch==2.14.1", "pillow==13.0.0"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]
