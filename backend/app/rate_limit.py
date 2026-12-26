@@ -155,8 +155,8 @@ def check_and_hit(
     timestamp = now_iso or db.now_iso()
     cutoff = _cutoff_iso(window_seconds, timestamp)
     if connection is not None:
-        _ensure_table(connection)
         _lock_bucket(connection, bucket)
+        _ensure_table(connection)
         admitted = _admit(connection, bucket, limit, cutoff, timestamp)
         if admitted and random.random() < PRUNE_PROBABILITY:
             connection.execute(
@@ -167,8 +167,8 @@ def check_and_hit(
 
     db.init_db()
     with db.db_connection() as connection:
-        _ensure_table(connection)
         _lock_bucket(connection, bucket)
+        _ensure_table(connection)
         admitted = _admit(connection, bucket, limit, cutoff, timestamp)
     if admitted and random.random() < PRUNE_PROBABILITY:
         prune(bucket, window_seconds=window_seconds, now_iso=timestamp)

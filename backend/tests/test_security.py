@@ -89,7 +89,11 @@ def test_rate_limit_admits_exactly_the_limit_under_concurrency(monkeypatch, tmp_
 def test_rate_limit_locks_postgres_bucket_before_admission(monkeypatch):
     events = []
     monkeypatch.setattr(rate_limit, "PRUNE_PROBABILITY", 0.0)
-    monkeypatch.setattr(rate_limit, "_ensure_table", lambda _connection: None)
+    monkeypatch.setattr(
+        rate_limit,
+        "_ensure_table",
+        lambda _connection: events.append(("table", None)),
+    )
     monkeypatch.setattr(
         rate_limit.db._PostgresConnection,
         "acquire_advisory_xact_lock",
@@ -106,8 +110,8 @@ def test_rate_limit_locks_postgres_bucket_before_admission(monkeypatch):
     assert not rate_limit.check_and_hit(
         "look:owner-1", limit=5, window_seconds=86400, connection=connection
     )
-    assert events[0][0] == "lock"
-    assert events[1] == ("admit", "look:owner-1")
+    assert [event[0] for event in events] == ["lock", "table", "admit"]
+    assert events[2] == ("admit", "look:owner-1")
 
 
 def test_postgres_rate_limit_admits_exactly_the_limit_under_concurrency(monkeypatch):
