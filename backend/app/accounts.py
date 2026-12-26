@@ -8,7 +8,7 @@ import os
 import secrets
 import uuid
 from contextvars import ContextVar
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -16,8 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from app import db, rate_limit
-from app.config import QUENYA_APP_URL
-from app.security import enforce_user_rate_limit, invite_rate_limit
+from app.config import QUENYA_APP_URL, QUENYA_INVITE_TTL_DAYS, QUENYA_SESSION_TTL_DAYS
+from app.security import client_ip, enforce_user_rate_limit, invite_rate_limit
 
 _user_context: ContextVar[dict[str, Any] | None] = ContextVar("user_context", default=None)
 _in_request: ContextVar[bool] = ContextVar("in_request", default=False)
@@ -35,8 +35,20 @@ class TesterInviteNotAllowed(ValueError):
     pass
 
 
+class InviteExpired(ValueError):
+    pass
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _invite_expiry() -> str:
+    return (datetime.now(UTC) + timedelta(days=QUENYA_INVITE_TTL_DAYS)).isoformat()
+
+
+def _session_expiry() -> str:
+    return (datetime.now(UTC) + timedelta(days=QUENYA_SESSION_TTL_DAYS)).isoformat()
 
 
 def _password_hash(password: str) -> str:
@@ -139,12 +151,14 @@ def create_user(name: str, role: str = "tester") -> tuple[dict[str, Any], str]:
         "invite_hash": _hash(token),
         "created_at": db.now_iso(),
         "revoked_at": None,
+        "password_hash": None,
+        "invite_expires_at": _invite_expiry(),
     }
     with db.db_connection() as connection:
         connection.execute(
             """INSERT INTO users
-               (id,name,role,invite_hash,created_at,revoked_at,password_hash)
-               VALUES (?,?,?,?,?,?,NULL)""",
+               (id,name,role,invite_hash,created_at,revoked_at,password_hash,invite_expires_at)
+               VALUES (?,?,?,?,?,?,?,?)""",
             tuple(user.values()),
         )
     return user, token
@@ -157,7 +171,10 @@ def rotate_invite(user_id: str) -> str:
         row = connection.execute("SELECT id FROM users WHERE id=?", (user_id,)).fetchone()
         if not row:
             raise ValueError("user not found")
-        connection.execute("UPDATE users SET invite_hash=? WHERE id=?", (_hash(token), user_id))
+        connection.execute(
+            "UPDATE users SET invite_hash=?, invite_expires_at=? WHERE id=?",
+            (_hash(token), _invite_expiry(), user_id),
+        )
     return token
 
 
@@ -168,9 +185,9 @@ def _new_session(user_id: str) -> str:
     with db.db_connection() as connection:
         connection.execute(
             """INSERT INTO auth_sessions
-               (token_hash,user_id,created_at,last_seen_at,revoked_at)
-               VALUES (?,?,?,?,NULL)""",
-            (_hash(session), user_id, now, now),
+               (token_hash,user_id,created_at,last_seen_at,revoked_at,expires_at)
+               VALUES (?,?,?,?,NULL,?)""",
+            (_hash(session), user_id, now, now, _session_expiry()),
         )
     return session
 
@@ -185,27 +202,16 @@ def redeem_invite(token: str, *, allow_tester: bool = True) -> str:
             raise ValueError("invalid invite")
         if row["role"] == "tester" and not allow_tester:
             raise TesterInviteNotAllowed("tester invites can only be opened in the app")
+        expires_at = row["invite_expires_at"]
+        if expires_at and expires_at <= db.now_iso():
+            raise InviteExpired("invite expired")
         user_id = row["id"]
     return _new_session(user_id)
 
 
 def _client_ip(request: Request) -> str:
-    """Best-effort client address for rate limiting.
-
-    `X-Real-IP` wins because the bundled nginx overwrites it with
-    `$remote_addr` (deploy/vps/nginx-quenya-api.conf). `X-Forwarded-For` is the
-    fallback for proxies that only set it; the last hop is the closest thing to
-    the connecting client that such a chain offers.
-    """
-    real_ip = request.headers.get("x-real-ip", "").strip()
-    if real_ip:
-        return real_ip
-    forwarded_ip = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
-    if forwarded_ip:
-        return forwarded_ip
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
+    """Best-effort client address for rate limiting (see `security.client_ip`)."""
+    return client_ip(request)
 
 
 def user_for_session(token: str) -> dict[str, Any] | None:
@@ -216,8 +222,9 @@ def user_for_session(token: str) -> dict[str, Any] | None:
         row = connection.execute(
             """SELECT u.*, s.last_seen_at AS session_last_seen_at
                FROM auth_sessions s JOIN users u ON u.id=s.user_id
-               WHERE s.token_hash=? AND s.revoked_at IS NULL AND u.revoked_at IS NULL""",
-            (_hash(token),),
+               WHERE s.token_hash=? AND s.revoked_at IS NULL AND u.revoked_at IS NULL
+                 AND (s.expires_at IS NULL OR s.expires_at > ?)""",
+            (_hash(token), db.now_iso()),
         ).fetchone()
         if not row:
             return None
@@ -311,6 +318,8 @@ def redeem(
         token = redeem_invite(body.token, allow_tester=not is_browser(user_agent))
     except TesterInviteNotAllowed as exc:
         raise HTTPException(status_code=403, detail=APP_ONLY_DETAIL) from exc
+    except InviteExpired as exc:
+        raise HTTPException(status_code=401, detail="Invite expired") from exc
     except ValueError as exc:
         raise HTTPException(status_code=401, detail="Invalid invite") from exc
     user = user_for_session(token)

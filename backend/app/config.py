@@ -44,6 +44,8 @@ QUENYA_SMTP_USER = os.getenv("QUENYA_SMTP_USER") or "hello@quenya.co.uk"
 QUENYA_SMTP_PASSWORD = os.getenv("QUENYA_SMTP_PASSWORD", "")
 QUENYA_MAIL_FROM = os.getenv("QUENYA_MAIL_FROM") or "Quenya <hello@quenya.co.uk>"
 QUENYA_CATALOGUE_TTL_S = int(os.getenv("QUENYA_CATALOGUE_TTL_S", "300"))
+QUENYA_INVITE_TTL_DAYS = int(os.getenv("QUENYA_INVITE_TTL_DAYS", "30"))
+QUENYA_SESSION_TTL_DAYS = int(os.getenv("QUENYA_SESSION_TTL_DAYS", "90"))
 QUENYA_WARM_CACHES = os.getenv("QUENYA_WARM_CACHES", "1").strip().lower() not in {
     "0",
     "false",

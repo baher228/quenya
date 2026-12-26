@@ -46,11 +46,12 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'tester', invite_hash TEXT UNIQUE,
-    created_at TEXT NOT NULL, revoked_at TEXT, password_hash TEXT
+    created_at TEXT NOT NULL, revoked_at TEXT, password_hash TEXT,
+    invite_expires_at TEXT
 );
 CREATE TABLE IF NOT EXISTS auth_sessions (
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
-    created_at TEXT NOT NULL, last_seen_at TEXT, revoked_at TEXT
+    created_at TEXT NOT NULL, last_seen_at TEXT, revoked_at TEXT, expires_at TEXT
 );
 CREATE TABLE IF NOT EXISTS swipes (
     id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, item_id TEXT NOT NULL,
@@ -182,7 +183,8 @@ def _baseline(connection) -> None:
 
     for table, columns in {
         "items": {"image_preview": "TEXT"},
-        "users": {"password_hash": "TEXT"},
+        "users": {"password_hash": "TEXT", "invite_expires_at": "TEXT"},
+        "auth_sessions": {"expires_at": "TEXT"},
         "profiles": {
             "owner_id": "TEXT",
             "ranker_arm": "TEXT",
@@ -345,6 +347,12 @@ def _test_orders(connection) -> None:
             connection.execute(statement)
 
 
+def _session_expiry(connection) -> None:
+    """Expire invite links and bearer sessions after their TTL."""
+    _pg_add_column_if_missing(connection, "users", "invite_expires_at", "TEXT")
+    _pg_add_column_if_missing(connection, "auth_sessions", "expires_at", "TEXT")
+
+
 MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0001_baseline", _baseline),
     ("0002_jobs", _jobs),
@@ -355,6 +363,7 @@ MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0007_catalogue_filters", _catalogue_filters),
     ("0008_test_orders", _test_orders),
     ("0009_gallery", lambda connection: connection.execute(db.GALLERY_SCHEMA)),
+    ("0010_session_expiry", _session_expiry),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

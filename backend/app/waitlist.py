@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.requests import Request
 
-from app import accounts, db, mailer, rate_limit
+from app import accounts, db, mailer, rate_limit, security
 from app.accounts import AdminUser
 from app.config import QUENYA_APP_URL, QUENYA_TESTFLIGHT_URL
 
@@ -95,12 +95,9 @@ def reset_rate_limit() -> None:
 
 
 def _check_rate_limit(request: Request) -> None:
-    forwarded_for = request.headers.get("x-forwarded-for")
-    client_ip = (
-        forwarded_for.split(",", 1)[0].strip()
-        if forwarded_for
-        else request.client.host if request.client else "unknown"
-    )
+    # Same client-address rule as every other limiter: the first
+    # X-Forwarded-For entry is written by the client and must not pick the bucket.
+    client_ip = security.client_ip(request)
     limited = rate_limit.check_and_hit(
         f"waitlist:{client_ip}",
         limit=RATE_LIMIT_REQUESTS,

@@ -74,11 +74,12 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'tester', invite_hash TEXT UNIQUE,
-    created_at TEXT NOT NULL, revoked_at TEXT, password_hash TEXT
+    created_at TEXT NOT NULL, revoked_at TEXT, password_hash TEXT,
+    invite_expires_at TEXT
 );
 CREATE TABLE IF NOT EXISTS auth_sessions (
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
-    created_at TEXT NOT NULL, last_seen_at TEXT, revoked_at TEXT
+    created_at TEXT NOT NULL, last_seen_at TEXT, revoked_at TEXT, expires_at TEXT
 );
 CREATE TABLE IF NOT EXISTS swipes (
     id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, item_id TEXT NOT NULL,
@@ -553,7 +554,8 @@ def init_db() -> None:
             connection.executescript(SCHEMA)
             migrations = {
                 "items": {"image_preview": "TEXT"},
-                "users": {"password_hash": "TEXT"},
+                "users": {"password_hash": "TEXT", "invite_expires_at": "TEXT"},
+                "auth_sessions": {"expires_at": "TEXT"},
                 "profiles": {
                     "kind": "TEXT NOT NULL DEFAULT 'user'",
                     "active": "INTEGER NOT NULL DEFAULT 1",

@@ -552,3 +552,63 @@ def test_admin_user_listing_includes_styles_and_swipe_count(isolated_accounts_db
     )
     assert len(cli_tester["styles"]) == 1
     assert cli_tester["swipe_count"] == 1
+
+def test_expired_invite_is_rejected(isolated_accounts_db):
+    _user, invite = accounts.create_user("Tester")
+    with db.db_connection() as connection:
+        connection.execute(
+            "UPDATE users SET invite_expires_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+00:00", _user["id"]),
+        )
+    with pytest.raises(accounts.InviteExpired):
+        accounts.redeem_invite(invite)
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/api/auth/invite",
+            json={"token": invite},
+            headers={"User-Agent": "Quenya/2026"},
+        )
+    assert response.status_code == 401
+    assert response.json()["detail"]["error"] == "Invite expired"
+
+
+def test_expired_session_is_rejected(isolated_accounts_db):
+    user, session = _user_and_session("Tester")
+    with db.db_connection() as connection:
+        connection.execute(
+            "UPDATE auth_sessions SET expires_at=? WHERE user_id=?",
+            ("2000-01-01T00:00:00+00:00", user["id"]),
+        )
+    assert accounts.user_for_session(session) is None
+
+
+def test_session_and_invite_get_an_expiry(isolated_accounts_db):
+    user, invite = accounts.create_user("Tester")
+    session = accounts.redeem_invite(invite)
+    with db.db_connection() as connection:
+        invite_expiry = connection.execute(
+            "SELECT invite_expires_at FROM users WHERE id=?", (user["id"],)
+        ).fetchone()["invite_expires_at"]
+        session_expiry = connection.execute(
+            "SELECT expires_at FROM auth_sessions WHERE token_hash=?",
+            (accounts._hash(session),),
+        ).fetchone()["expires_at"]
+    assert invite_expiry and session_expiry
+    assert invite_expiry > db.now_iso()
+    assert session_expiry > db.now_iso()
+
+
+def test_client_ip_prefers_real_ip_and_uses_last_forwarded_hop():
+    from app import security
+
+    class _Req:
+        headers = {"x-real-ip": "198.51.100.1", "x-forwarded-for": "1.2.3.4, 10.0.0.7"}
+        client = SimpleNamespace(host="127.0.0.1")
+
+    assert security.client_ip(_Req()) == "198.51.100.1"
+
+    class _Req2:
+        headers = {"x-forwarded-for": "1.2.3.4, 10.0.0.7"}
+        client = SimpleNamespace(host="127.0.0.1")
+
+    assert security.client_ip(_Req2()) == "10.0.0.7"
