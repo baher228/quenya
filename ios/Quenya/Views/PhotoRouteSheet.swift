@@ -82,7 +82,7 @@ struct PhotoRouteSheet: View {
                 }
             }
             .padding(13)
-            .background(QuenyaTheme.softFlax, in: RoundedRectangle(cornerRadius: 13))
+            .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 13))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
