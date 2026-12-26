@@ -1933,8 +1933,13 @@ def outfit_history(board_id: str, offset: int = Query(0, ge=0)):
                 saved[look["id"]] = look
     piece_ids = {key for look in saved.values() for key in look["piece_ids"]}
     pieces = db.get_items_with_tags(list(piece_ids))
+    complete_ids = [
+        key
+        for key in ids
+        if key in saved and all(item_id in pieces for item_id in saved[key]["piece_ids"])
+    ]
     return {
-        "outfits": [_public_outfit(saved[key], pieces) for key in ids if key in saved],
+        "outfits": [_public_outfit(saved[key], pieces) for key in complete_ids],
         "next_offset": offset + 20 if len(rows) > 20 else None,
     }
 

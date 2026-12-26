@@ -308,3 +308,8 @@ def test_private_history_and_model_preview(beta, monkeypatch):
         assert result.status_code == 200
         assert result.headers["content-type"] == "image/jpeg"
     assert client.post(url, headers=tester, json=ids).status_code == 429
+
+    with db.db_connection() as connection:
+        connection.execute("DELETE FROM items WHERE id='jacket'")
+    history = client.get(path, headers=tester).json()
+    assert history["outfits"] == []
