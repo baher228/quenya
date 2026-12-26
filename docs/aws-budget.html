@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quenya · AWS budget</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf4e9;color:#281d19;font:16px/1.45 system-ui}main{max-width:1050px;margin:auto;padding:4vw}header,section,footer{border-top:1px solid #cbbba5;padding:22px 0}h1,h2,strong{font:normal 2rem Georgia;margin:0 0 16px}h1{font-size:clamp(38px,6vw,76px);letter-spacing:-.05em}small,p,footer{color:#655348}button,input,select{font:inherit;color:inherit;background:transparent;border:1px solid #af9980;padding:9px 12px;border-radius:7px;max-width:100%}button{border-radius:28px;cursor:pointer;margin:0 5px 8px 0}button:hover,button:focus-visible{background:#2e221d;color:white}label{display:block;margin-bottom:12px}input,select{display:block;width:100%;margin-top:4px;background:#fffaf1}.grid,.stats,.fields{display:grid;gap:26px;grid-template-columns:1fr 1fr}.fields{gap:0 15px}.stats{grid-template-columns:repeat(3,1fr);padding:22px;background:#30251f;color:#fff7e8;margin-bottom:28px}strong{display:block;font-size:clamp(25px,4vw,42px);margin:4px 0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:9px 0;text-align:left;border-bottom:1px solid #dfd0bc}td:last-child,th:last-child{text-align:right}a{color:inherit} @media(max-width:740px){.grid,.stats{grid-template-columns:1fr;gap:14px}.fields{grid-template-columns:1fr 1fr}label{font-size:14px}}
+</style>
+<main>
+<header>Quenya &nbsp; / &nbsp; London · eu-west-2 &nbsp; / &nbsp; USD
+<h1>How far will $10,000 go?</h1>
+<p>Choose a starting point, then adjust the inputs. Presets only change infrastructure. No data leaves this page.</p>
+<button onclick="preset(0)">Lean beta</button><button onclick="preset(1)">Resilient beta</button><button onclick="preset(2)">Growth test</button>
+</header>
+<div class="stats" aria-live="polite"><div>AWS per month<strong id="gross"></strong></div><div>Planned coverage<strong id="runway"></strong></div><div>Monthly after credits end<strong id="total"></strong></div></div>
+<div class="grid">
+<section><h2>Infrastructure</h2>
+<label>PostgreSQL deployment<select id="db"><option>t4g.large · Single-AZ</option><option>t4g.large · Multi-AZ</option><option>m7g.large · Multi-AZ</option></select></label>
+<div class="fields" id="infra"></div>
+<small>Each warm task uses 1 vCPU and 4 GB. Imports use 2 vCPUs and 4 GB. Include logs, backups, transfer, S3 and any additional networking in the allowance.</small>
+</section>
+<section><h2>Monthly cost</h2>
+<table><thead><tr><th>Service</th><th>USD</th></tr></thead><tbody id="lines"></tbody></table>
+<p id="cash"></p></section>
+<section><h2>Credit assumptions</h2><div class="fields" id="terms"></div>
+<small>Leave expiry blank if unknown. Eligibility defaults to an optimistic 100%. Confirm both in AWS Billing. External services include AI, search, proxies and legacy hosting.</small></section>
+<section><h2>Planning margin</h2><p id="margin"></p><p id="expiry"></p>
+<small>The reserve is a budgeting choice. AWS applies eligible credits automatically. Estimates assume constant usage, a single expiry and no other accounts drawing on this balance.</small></section>
+</div>
+<footer>December 2026 London on-demand rates · 730 hours/month · pre-tax · estimates only. See the <a href="aws-migration.md">migration plan and rate sources</a> and <a href="https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/useconsolidatedbilling-credits.html">AWS credit rules</a>.</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const money=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'})
+function field(group,id,label,value='',max=10000000){
+ el(group).insertAdjacentHTML('beforeend','<label>'+label+'<input type="number" min="0" step="any" max="'+max+'" id="'+id+'" value="'+value+'"></label>')
+}
+const names=['api','worker','imports','storage','lcu','allowance']
+;['Avg API tasks','Avg workers','Import hours','GP3 storage (GB)','Average LCU','Allowance ($)'].forEach((label,i)=>field('infra',names[i],label))
+field('terms','balance','Credits ($)',10000)
+field('terms','reserve','Reserve (%)',20,100)
+field('terms','eligible','Eligible spend (%)',100,100)
+field('terms','months','Months to expiry')
+field('terms','external','External per month ($)',0)
+field('terms','target','Target months',12)
+function preset(i){
+ el('db').selectedIndex=i
+ names.forEach((id,k)=>el(id).value=(i===2?[4,2,240,200,1,120]:[2,1,90,100,.25,45])[k])
+ render()
+}
+function render(){
+ const n=id=>Math.max(0,Math.min(+el(id).max,Number(el(id).value)||0))
+ const d=el('db').selectedIndex,h=730,tasks=n('api')+n('worker'),warm=h*(.04656+4*.00511)
+ const lines={'API':warm*n('api'),'Workers':warm*n('worker'),'Imports':n('imports')*(2*.04656+4*.00511),'RDS + storage':h*[.145,.29,.3904][d]+n('storage')*(d?.266:.133),'Load balancer':h*(.02646+.0084*n('lcu')),'Public IPv4 (minimum)':.005*((2+tasks)*h+n('imports')),'Allowance':n('allowance')}
+ const aws=Object.values(lines).reduce((a,b)=>a+b,0),burn=aws*n('eligible')/100,net=aws+n('external')
+ const budget=n('balance')*(1-n('reserve')/100),expiry=el('months').value===''?Infinity:n('months')
+ const duration=burn?Math.min(budget/burn,expiry):0
+ el('gross').textContent=money(aws)
+ el('total').textContent=money(net)
+ el('runway').textContent=duration.toFixed(1)+' mo'
+ el('lines').innerHTML=Object.entries({...lines,'AWS gross':aws,'External':n('external')}).map(([label,value])=>'<tr><td>'+label+'</td><td>'+money(value)+'</td></tr>').join('')
+ el('cash').textContent='Estimated first month out of pocket including vendors, assuming uniform usage and credits available from day one, is '+money(net-Math.min(burn*Math.min(1,expiry),n('balance')))+'.'
+ el('margin').textContent=money(budget)+' planned credit use at '+money(burn)+' eligible spend per month. '+(n('target')?'For '+n('target')+' months, the eligible spend target is '+money(budget/n('target'))+'/month. '+(expiry<n('target')?'Credits expire before this target.':''):'')
+ el('expiry').textContent=Number.isFinite(expiry)?money(Math.max(0,n('balance')-burn*expiry))+' could expire unused at this pace, including any reserve.':'Expiry unknown. Coverage shows a theoretical upper bound with the reserve set aside.'
+}
+document.addEventListener('input',render)
+preset(1)
+</script>
+</html>
