@@ -21,7 +21,9 @@ struct TasteView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
-                    H1(text: "Taste")
+                    Text("Taste")
+                        .font(.custom("Baskerville", size: 42, relativeTo: .largeTitle))
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Menu {
                         Picker("App colours", selection: Bindable(AppAppearance.shared).palette) {
@@ -40,29 +42,14 @@ struct TasteView: View {
                         .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                         .accessibilityHint("Edit your style brief")
                 }
-                ZStack {
-                    ForEach(0..<3) { i in
-                        Ellipse()
-                            .fill(LinearGradient(colors: [.orange, .red, Color(hex: 0x502755)],
-                                                 startPoint: .leading, endPoint: .trailing))
-                            .frame(height: [56, 22, 6][i])
-                            .blur(radius: [24, 13, 5][i])
-                            .opacity([0.43, 0.7, 0.8][i])
-                            .rotationEffect(.degrees(-2))
+                styleHeader
+                if state.updating {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
+                        Text("Updating your taste…")
+                            .font(.system(size: 12))
+                            .foregroundStyle(QuenyaTheme.webMuted)
                     }
-                }
-                .padding(.horizontal, -24)
-                .frame(height: 82)
-                .accessibilityHidden(true)
-                Menu {
-                    ForEach(state.boards) { board in
-                        Button(board.label) { Task { _ = await state.activateFromStrip(board) } }
-                    }
-                    if state.canCreateStyle { Button("New style") { state.startNewStyle() } }
-                } label: {
-                    Text(state.activeBoard?.label ?? "Your style")
-                        .font(.custom("Baskerville", size: 30, relativeTo: .title))
-                    Image(systemName: "chevron.down").font(.caption.bold())
                 }
                 if let error = state.tasteUpdateError {
                     ErrorPanel(
@@ -78,11 +65,6 @@ struct TasteView: View {
                     PillButton(title: "Write your first brief", primary: true) { state.setTab(.brief) }
                 }
                 if let profile {
-                    Text(gbpText(profile.summary))
-                        .font(.body)
-                        .foregroundStyle(QuenyaTheme.softInk)
-                        .lineSpacing(3)
-
                     if !profile.palette.isEmpty {
                         HStack(spacing: 0) {
                             ForEach(Array(profile.palette.enumerated()), id: \.offset) { _, name in
@@ -203,6 +185,46 @@ struct TasteView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private var styleHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Menu {
+                ForEach(state.boards) { board in
+                    Button(board.label) { Task { _ = await state.activateFromStrip(board) } }
+                }
+                if state.canCreateStyle { Button("New style") { state.startNewStyle() } }
+            } label: {
+                Text(state.activeBoard?.label ?? "Your style")
+                    .font(.custom("Baskerville", size: 46, relativeTo: .largeTitle))
+                    .tracking(-1.8)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Choose a style")
+
+            if let profile {
+                Text(gbpText(profile.summary))
+                    .font(.custom("Baskerville", size: 23, relativeTo: .title2))
+                    .tracking(-0.55)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(.black)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 23)
+        .padding(.top, 74)
+        .padding(.bottom, 20)
+        .background(alignment: .top) {
+            Image("TasteWash")
+                .resizable()
+                .frame(height: 188)
+                .offset(y: -36)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, -18)
     }
 
     private func detail(_ name: String, _ value: String) -> some View {

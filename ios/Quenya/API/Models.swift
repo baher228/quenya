@@ -470,17 +470,8 @@ struct ProfileResult: Codable {
     var taste: TasteVersion
     var version: Int
     var requestId: String?
-    var fetchJobId: String?
     var board: Board
     var route: Route?
-}
-
-struct FetchJob: Codable {
-    var status: String
-    var fetched: Int
-    var tagged: Int
-    var failed: Int
-    var errors: [String]
 }
 
 struct Checkout: Codable {

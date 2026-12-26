@@ -1,6 +1,6 @@
 # Quenya on AWS · UK private beta
 
-**Decision** — Start in London (eu-west-2). Keep the app’s public addresses, move FastAPI and its background processes to ECS Fargate, and put Quenya’s data in private RDS PostgreSQL across two Availability Zones. Keep the current websites and model providers during the cutover. Target **$480/month gross AWS spend** with a $600 forecast alarm. Use the [interactive budget](aws-budget.html) to change capacity, credit eligibility and expiry.
+**Decision** — Start in London (eu-west-2). Keep the app’s public addresses, move FastAPI and its background processes to ECS Fargate, and put Quenya’s data in private RDS PostgreSQL across two Availability Zones. Keep the current websites and model providers during the cutover. Target **$487/month gross AWS spend** with a $600 forecast alarm. Use the [interactive budget](aws-budget.html) to change capacity, credit eligibility and expiry.
 
 This is a sizing hypothesis from the repository and public prices. No live traffic, account balance, expiry, database footprint or vendor invoices have been measured. Confirm these before enabling production. London is the first choice for a UK audience. Audit third-party data flows separately.
 
@@ -22,7 +22,7 @@ Measure app timings separately from server timings. Track cold vs warm, device, 
                                                                ↕
                                                     private RDS PostgreSQL
                                                                ↕
-    scheduled imports → short ECS tasks             warm ECS worker → AI / search
+    shop batches → scraper → importer               warm ECS worker → AI / search
     permitted photos → private S3                   Vinted photos → source CDN directly
 
 1. **ECS Fargate + ECR.** Start with two 1 vCPU / 4 GiB Linux x86 API tasks across zones, one Uvicorn process each, and one warm 1 / 4 worker. Test peak RSS before increasing concurrency. Split API, worker and importer builds to keep Torch, model weights and the Cursor CLI off paths that do not need them. Pin versions and verify checksums. Replace the VPS shared cache with versioned model artifacts and bounded per-task scratch space. Warm before readiness. Benchmark ARM compatibility later.
@@ -41,17 +41,52 @@ Measure app timings separately from server timings. Track cold vs warm, device, 
 - **AI.** look_preview.py currently waits up to 95 seconds on a provider. Introduce a versioned 202 job API with idempotency and authenticated status retrieval before routing through new proxies. Keep old clients compatible during rollout and test timeouts. Generate only on request, reuse identical authorised results, keep the five-per-tester daily ceiling and add a global spend cap. Preserve Cursor/OpenAI and Tavily initially. Benchmark Bedrock later on the same briefs, schema validity, latency, outfit acceptance and cost per saved outfit. Verify regional model access, data handling and credit eligibility before switching.
 - **Limits.** backend/app/db.py allows up to eight connections per process. Budget all replicas, imports and rolling deploy overlap below 70% of actual max_connections. Reuse connections and release them before external calls. Add RDS Proxy only if connection churn remains material.
 
+## Shop workers · collect once for everyone
+
+The existing VPS runs app.ingest for Louis Vuitton every two hours, Vinted every three hours and retail daily. Keep those tasks and their tagging and embedding time in the imports line until overlap is measured. The separate scraper/scrape.py category collector needs its own task definition and budget. Do not multiply scrape volume by user count.
+
+**Coverage.** scraper/shops.toml has 203 entries, 164 enabled across 163 hosts. 160 entries are marked any and four are UK-only. These are configuration counts, not verified live integrations. The default apparel filter only selects 96 of the 160. Build an explicit manifest per category using the selection rules in scraper/scrape.py. Avoid repeating a Shopify feed for tees and accessories where a single authorised fetch can supply both. Count each additional required category pass in the calculator. Probe a small sample on London infrastructure before rollout. Keep blocked sources disabled or use an approved feed.
+
+**Proposed path**
+
+1. Run EventBridge Scheduler every six hours. A short ECS collector claims due batches in Postgres using expiring leases. Spread daily work across four windows. Start with one task per window, four different hosts concurrently and a second task only if backlog threatens freshness. No idle scraper fleet. For a small set of urgent sources schedule targeted checks separately.
+2. Run the existing CLI with explicit shop keys and category, four workers, one sequential stream per host across all tasks. Preserve request caps, five-second pacing plus jitter and stop-on-challenge. Respect stricter source limits, honour Retry-After, back off and disable repeatedly failing sources. Keep access credentials isolated from the user API.
+3. Write permitted JSONL to a private S3 staging prefix with short retention and a manifest recording run ID, shop, category, checksum and completeness. Port the file importer to read manifests into RDS. Persist progress outside Fargate scratch storage. Upsert by stable source ID, normalise currency, deduplicate URLs and enqueue tagging or embeddings only for changed content. Preserve original media restrictions. Never mark a whole shop sold out after a partial run.
+4. Start with one pass per day per enabled any entry and three additional rounds for the top 20 by saves, stock turnover and qualified results per dollar. Recheck availability at outfit proposal. Reduce frequency for low-yield shops and remove redundant retail queries after comparing coverage. Show last success, blocked status, new and changed items, stale fraction, cost per 1,000 usable items and queue delay per shop in staff monitoring. Alert after two missed windows.
+5. Compare timings, RSS and output against a clean baseline before enabling Spot or smaller tasks. Keep CPU-heavy enrichment separate from network-bound collection. Target 30% spare import time. Record actual billed task seconds including startup and partially filled batches. Add SQS only if lease contention, retry volume or burst isolation warrants it.
+
+**Cost example.** 160 + 20 × 3 = 220 passes/day. Assuming 6 minutes per pass, 4 concurrent hosts and 20% overhead, 220 × 6 × 30 × 1.2 ÷ 60 ÷ 4 = 198 task hours. At 0.5 vCPU / 2 GB plus one task IP, $0.0385/hour gives $7.62/month. Growth uses nine extra rounds for 340 passes/day and 306 hours. These estimates assume full batching. An always-on task at the same size costs $28.11/month. Additional imports, model calls, storage and any licensed feeds are separate. Measure each separately before increasing frequency. [Fargate sizes and billing](https://aws.amazon.com/fargate/pricing/)
+
+## How many users can we serve?
+
+**First cohort target — 100 daily active users (DAU)**, conditional on a load test and the model-call budget. This is a capacity scenario, not a forecast of signups. At two three-minute visits, 40 swipes and 20 other requests per person each day, that is 4,000 swipes and 6,000 API requests daily. iOS requests 20 cards at a time and refills at 10 remaining. Include profile, job polling, search and outfit requests in the other 20. Count CDN traffic separately.
+
+Assume 20% of activity occurs in the busiest hour and test a 3× burst within that hour. At 100 DAU this implies roughly six simultaneous users and 1 request/s. At 1,000 DAU test 60 simultaneous users and 10 requests/s. At 5,000 DAU test 300 simultaneous and 50 requests/s. These ratios change sharply with launch events.
+
+| Constraint | Illustrative inputs | Conditional ceiling |
+|---|---|---:|
+| Two API tasks | 20 sustainable requests/s each × 60% target ÷ 0.01 peak requests/s per DAU | 2,400 DAU |
+| One warm worker | One slot × 60% target × 3,600 ÷ (10 busy seconds per DAU × 0.6 peak factor) | 360 DAU |
+| Shared model budget | (300 daily calls − 60 background calls) ÷ 2 calls per DAU | 120 DAU |
+
+**Use the lowest limit.** Only the configured defaults are known. Neither throughput nor job duration nor calls per person have been benchmarked. backend/app/llm.py counts daily llm_calls across the database. Confirm the deployed QUENYA_LLM_DAILY_CAP and count retries, tagging, style updates and prefetch. The default is a guardrail, not a guaranteed atomic quota. At four calls per person the ceiling halves to 60. Background work alone could exhaust it. Separate interactive and enrichment allowances, deduplicate, batch tagging and use cheap local ranking between taste updates. Track paid previews separately.
+
+**Path to 1,000 DAU.** Under these assumptions test two API tasks and three simultaneous job slots (1,080 DAU worker ceiling), with at least 2,060 calls/day plus safety margin or reduced call frequency. First test three I/O-bound threads on one worker with memory and provider limits. If three separate warm tasks are needed, add $105.12/month including IPs. At an illustrative $0.01 per metered call, 2,060 calls/day would add $618 per 30 days outside the AWS estimate. Do not raise limits without a spend cap. Record real pricing and paid previews in the calculator. Avoid sizing from registered users.
+
+**Validation before expanding invites.** In staging replay mixed sessions with real catalogue cardinality, realistic delays, cached and cold decks, plus peak imports. Start at 25 DAU equivalent, then 100, 250, 500 and 1,000. Run each step for 30 minutes, measure worker busy seconds, p95 queue delay, slow queries, provider throttling, calls per person and successful outcomes. Use stubbed paid providers for volume and a small authorised sample for timing. Confirm daily quotas separately. Replace calculator assumptions with measured inputs and stop at the first failed journey target. Keep at least 10% headroom on the limiting quota before inviting another cohort.
+
 ## Monthly model · USD before tax
 
 | Component | Lean | Recommended | Growth test |
 |---|---:|---:|---:|
 | API + warm workers | 146.73 | 146.73 | 293.46 |
+| Shop scrapers including IPs | 7.62 | 7.62 | 11.78 |
 | Scheduled imports | 10.22 | 10.22 | 27.25 |
 | RDS compute + gp3 | 119.15 | 238.30 | 338.19 |
 | ALB | 20.85 | 20.85 | 25.45 |
-| Minimum public IPv4 | 18.70 | 18.70 | 30.40 |
+| Other minimum public IPv4 | 18.70 | 18.70 | 30.40 |
 | Variable allowance | 45.00 | 45.00 | 120.00 |
-| **Gross monthly estimate** | **360.65** | **479.80** | **834.75** |
+| **Gross monthly estimate** | **368.27** | **487.42** | **846.54** |
 
 Lean uses Single-AZ and accepts longer database outages. Growth models four APIs, two workers, 240 import hours, db.m7g.large Multi-AZ and 200 GB. It is a stress budget, not a traffic forecast.
 
@@ -62,7 +97,7 @@ London on-demand prices from December 2026 AWS price files. Recheck before purch
 - [ALB](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSELB/current/eu-west-2/index.json) $0.02646/h + $0.0084/LCU-hour at 0.25 average LCU or 1 for growth. [IPv4](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/eu-west-2/index.json) $0.005/address-hour, two ALB addresses plus running tasks.
 - Allowance is a placeholder for S3, logs, metrics, secrets, ECR, transfer, additional backup storage and scheduling. Measure cross-zone bytes, excess CPU credits, staging, rollout overlap and temporary migration costs separately. Excludes NAT, taxes, paid support, external AI/search, proxies, Vercel and legacy hosting. Add vendor charges using actual billable calls × contracted rates plus subscriptions. A $0.05 increase across 10,000 previews adds $500.
 
-**Credit policy.** Check Billing → Credits for remaining balance, eligible products, expiry and sharing. With $10,000 fully eligible and no expiry constraint, $479.80/month implies 20.8 months, or 16.7 months against an $8,000 planning envelope. A 12-month target allows $667/month and an 18-month target $444/month. The reserve is an internal planning margin. AWS applies credits automatically under its [credit rules](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/useconsolidatedbilling-credits.html).
+**Credit policy.** Check Billing → Credits for remaining balance, eligible products, expiry and sharing. With $10,000 fully eligible and no expiry constraint, $487.42/month implies 20.5 months, or 16.4 months against an $8,000 planning envelope. A 12-month target allows $667/month and an 18-month target $444/month. The reserve is an internal planning margin. AWS applies credits automatically under its [credit rules](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/useconsolidatedbilling-credits.html).
 
 Set AWS Budgets on gross cost excluding credits with actual alerts at $400, $500 and $600, plus forecast at $600. Track net payable separately. Activate anomaly alerts and calendar reminders 90/60/30 days before expiry. Budgets are alerts. Enforce application-level limits on previews and imports. Report cost per 1,000 swipes, saved outfit and active tester, including vendor spend. Avoid commitments until utilisation is stable for at least a month.
 

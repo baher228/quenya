@@ -128,7 +128,6 @@ final class AppState {
         taste?.counts["swipes_since_update"] ?? 0
     }
     var toast: ToastMessage?
-    var fetchNote: String?
     var updating = false
     var tasteUpdateError: String?
     private var lastVerdictAttempts: [String: VerdictAttempt] = [:]
@@ -461,43 +460,14 @@ final class AppState {
                 do { try await self.upload(photo, boardId: result.profileId) }
                 catch { self.showToast("Couldn't read a photo", lines: [error.localizedDescription]) }
             }
-            if !photos.isEmpty { self.startDeckFetch(for: result.profileId) }
-            if let jobId = result.fetchJobId {
-                Task { await self.pollFetch(jobId) }
-            }
             self.saveSessionSnapshot()
+            if let styleId = self.activeBoard?.id { self.startDeckFetch(for: styleId) }
             self.deckKey += 1
             self.picking = false
             self.selectedTab = .swipe
         }
         if !completed { briefError = busy.error("brief.submit") }
         creatingBrief = false
-    }
-
-    func pollFetch(_ id: String) async {
-        for _ in 0..<60 {
-            do {
-                let job = try await api.fetchJob(id)
-                switch job.status {
-                case "running": fetchNote = "Fetching fresh listings · \(job.tagged)/\(job.fetched) tagged"
-                case "done", "complete":
-                    fetchNote = "\(job.tagged) fresh listings added"
-                    try? await Task.sleep(for: .seconds(5))
-                    fetchNote = nil
-                    return
-                default:
-                    fetchNote = "Live fetch failed; using the saved pool"
-                    try? await Task.sleep(for: .seconds(5))
-                    fetchNote = nil
-                    return
-                }
-            } catch {
-                fetchNote = nil
-                return
-            }
-            try? await Task.sleep(for: .seconds(2))
-        }
-        fetchNote = nil
     }
 
     func preloadSwipeImages() async {
@@ -1011,7 +981,6 @@ final class AppState {
         deckError = nil
         outfitLoading = false
         outfitError = nil
-        fetchNote = nil
         toast = nil
         presentedSheet = nil
         outfitBuildID = UUID()
