@@ -1,5 +1,5 @@
 import AdminOverview from "./AdminOverview";
-import type { Queue } from "./dashboard";
+import { matchesTesterSearch, type Queue } from "./dashboard";
 import LikedOutfits from "./LikedOutfits";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type AdminUser, type AdminWaitlistEntry, type User } from "./api";
@@ -175,7 +175,7 @@ export default function AdminApp() {
   const visibleEntries = entries.filter(row =>
     (filter === "all" || row.status === filter || (filter === "pending" && recentApproval === row.id))
     && matches(row.name, row.email, row.handle));
-  const visibleTesters = testers.filter(t => matches(t.name, ...t.styles.map(s => s.label)));
+  const visibleTesters = testers.filter(t => matchesTesterSearch(t, entries, search));
 
   const copyInvite = async (key: string, url: string) => {
     try {
