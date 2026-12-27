@@ -81,3 +81,24 @@ def test_summary_counts_completions_not_reservations():
     assert allowances.summary()["outfits"]["used"] == 1
     allowances.preview(owner, ["x"], lambda: b"data")
     assert allowances.summary()["previews"]["at_limit"] == 1
+
+
+def test_undelivered_outfit_releases_its_weekly_slot(monkeypatch):
+    user, token = _user_and_profile("Undelivered outfit")
+    owner = user["id"]
+    job_id, _ = allowances.build(owner, "board", {}, "undelivered")
+    jobs.complete(job_id, {"outfits": [{"id": "stale-outfit"}]})
+
+    def unavailable(_outfit_id):
+        raise HTTPException(409, "A piece disappeared.")
+
+    monkeypatch.setattr(phase2_api, "_refresh_look", unavailable)
+    client = TestClient(
+        main.app, headers={"Authorization": f"Bearer {token}"}
+    )
+    response = client.get(f"/api/outfits/jobs/{job_id}")
+
+    assert response.status_code == 409
+    assert allowances.status(owner)["outfits"]["remaining"] == 3
+    assert client.get(f"/api/outfits/jobs/{job_id}").status_code == 409
+    assert allowances.status(owner)["outfits"]["remaining"] == 3

@@ -1502,13 +1502,13 @@ def _job_status(job_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Job not found")
     result: dict[str, Any] = {"status": job["status"]}
     if job["status"] == "done":
-        result["result"] = _public_outfit_result(job["result"])
+        result["result"] = _public_outfit_result(job["result"], job_id=job_id)
     elif job["status"] == "error":
         result["error"] = job["error"]
     return result
 
 
-def _public_outfit_result(result: Any) -> Any:
+def _public_outfit_result(result: Any, *, job_id: str | None = None) -> Any:
     if not isinstance(result, dict):
         return result
     public = {key: value for key, value in result.items() if key != "_prefetch_key"}
@@ -1527,6 +1527,8 @@ def _public_outfit_result(result: Any) -> Any:
                     raise
                 last_error = exc
         if not refreshed and last_error:
+            if job_id and allowances.enabled():
+                allowances.release_job(job_id)
             raise last_error
         public["dropped"] = public.get("dropped", 0) + len(public["outfits"]) - len(refreshed)
         public["outfits"] = refreshed
@@ -1911,7 +1913,7 @@ def outfits(body: OutfitRequest) -> dict[str, Any] | JSONResponse:
         if job is None:
             raise HTTPException(status_code=404, detail="Job not found")
         if job["status"] == "done":
-            return _public_outfit_result(job["result"])
+            return _public_outfit_result(job["result"], job_id=job_id)
         if job["status"] == "error":
             error = job["error"] or {}
             raise HTTPException(

@@ -125,6 +125,14 @@ def build(owner, board, payload, action, kind="outfits"):
         return job_id, True
 
 
+def release_job(job_id, kind="outfits"):
+    with db.db_connection() as conn:
+        conn.execute(
+            "DELETE FROM beta_usage WHERE job_id=? AND kind=?",
+            (job_id, kind),
+        )
+
+
 def preview(owner, pieces, render):
     key = json.dumps(sorted(pieces), separators=(",", ":"))
     now = datetime.now(UTC)
