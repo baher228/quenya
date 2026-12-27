@@ -95,13 +95,17 @@ private struct WardrobeCollection: View {
                             .accessibilityValue(owned.contains(item.id) ? "Owned" : "Saved")
                         }
                         if section == .owned {
-                            ForEach(unavailableOwnedIDs, id: \.self) { itemID in
+                            ForEach(unavailableOwnedIDs.indices, id: \.self) { index in
+                                let itemID = unavailableOwnedIDs[index]
                                 VStack(alignment: .leading, spacing: 8) {
                                     Image(systemName: "shippingbox")
                                         .font(.title2)
                                         .foregroundStyle(QuenyaTheme.webMuted)
                                     Text("Listing no longer available")
                                         .font(.subheadline)
+                                        .foregroundStyle(QuenyaTheme.webMuted)
+                                    Text("Owned piece \(index + 1)")
+                                        .font(.caption)
                                         .foregroundStyle(QuenyaTheme.webMuted)
                                     Button("Remove from Owned") {
                                         Task { await removeUnavailableOwned(itemID) }
@@ -113,7 +117,7 @@ private struct WardrobeCollection: View {
                                 .padding(12)
                                 .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 15))
                                 .accessibilityElement(children: .contain)
-                                .accessibilityLabel("Unavailable owned piece")
+                                .accessibilityLabel("Unavailable owned piece \(index + 1)")
                             }
                         }
                     }
