@@ -15,6 +15,6 @@ numpy>=1.26
 onnxruntime>=1.18
 ftfy>=6.2
 regex>=2024.0
-sentry-sdk[fastapi]>=2
+sentry-sdk[fastapi]>=3.1.0
 tzdata>=2024.1
 boto3>=1.35
