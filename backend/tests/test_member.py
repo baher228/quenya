@@ -131,7 +131,7 @@ def test_exchange_and_delete_with_mocked_providers(client, monkeypatch):
         assert conn.execute("SELECT * FROM member_identities").fetchone() is None
 
 
-def test_account_delete_keeps_identity_when_cognito_lookup_is_empty(client, monkeypatch):
+def test_account_delete_completes_when_cognito_lookup_is_empty(client, monkeypatch):
     import boto3
 
     user, headers = session()
@@ -149,17 +149,17 @@ def test_account_delete_keeps_identity_when_cognito_lookup_is_empty(client, monk
             return {"Users": []}
 
         def admin_delete_user(self, **_kwargs):
-            raise AssertionError("Cognito account lookup was empty")
+            raise AssertionError("No Cognito user was available to delete")
 
     monkeypatch.setattr(boto3, "client", lambda *args, **kwargs: Pool())
     response = client.post("/api/account/delete", headers=headers)
 
-    assert response.status_code == 503
-    assert client.get("/api/me", headers=headers).status_code == 200
+    assert response.status_code == 200
+    assert client.get("/api/me", headers=headers).status_code == 401
     with db.db_connection() as conn:
         assert conn.execute(
             "SELECT 1 FROM member_identities WHERE owner_id=?", (user["id"],)
-        ).fetchone()
+        ).fetchone() is None
 
 
 def test_connect_retires_invite_and_parallel_sessions(client, monkeypatch):
