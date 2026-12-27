@@ -23,6 +23,7 @@ struct OutfitsView: View {
                     Spacer()
                     historyButton
                     ordersButton
+                    ProfileButton()
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 8)
@@ -187,6 +188,7 @@ struct OutfitsView: View {
                 ShareLink(item: shareText(outfit)) {
                     Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
                 }.accessibilityLabel("Share outfit")
+                ProfileButton()
             }
             .foregroundStyle(QuenyaTheme.ink)
             OutfitLayout(outfit: outfit, locked: keep, open: { selectedItem = $0 }) { item in

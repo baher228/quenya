@@ -82,7 +82,29 @@ def test_order(body):
     return orders[key]
 
 
+fit = dict(name="Alex", height=181, chest=96, hips=99, inseam=81, tops="M", waist="32", shoes="9")
+portraits = {}
+keeps = ["gorp-92", "quiet-12", "techno-55", "quiet-8", "techno-61", "graphic-142",
+         "gorp-98", "quiet-13", "techno-51", "graphic-126", "gorp-90", "quiet-19"]
+owned = set(keeps[2:6])
+
+
 def response(path, query, body):
+    if path == "/api/account/wardrobe":
+        if body:
+            (owned.add if body["owned"] else owned.discard)(body["item_id"])
+            return dict(ok=True)
+        section = query["section"][0]
+        pieces = {i["id"]: i for i in items}
+        return dict(items=[] if section == "outfits" else
+                    [pieces[i] for i in keeps if section == "saved" or i in owned],
+                    outfits=[o for o in outfits.values() if o.get("verdict") == "like"]
+                    if section == "outfits" else [], owned_ids=list(owned), next_offset=None)
+    if path == "/api/account/fit":
+        if body:
+            fit.update(body)
+            return fit
+        return dict(details=fit, photos=list(portraits), connected=True)
     board = next(b for b in boards if b["active"])
     if path == "/api/brands":
         term = query.get("q", [""])[0].casefold()
@@ -124,6 +146,8 @@ def response(path, query, body):
         eligible = [i for i in items if i["id"] not in query.get("exclude_ids", []) and i["price_gbp"] <= budget]
         return sorted(eligible, key=lambda i: i["brand"] not in brands)[:20]
     if path == "/api/swipe":
+        if body["liked"] and body["item_id"] not in keeps:
+            keeps.insert(0, body["item_id"])
         board["counts"]["swipes"] += 1
         return dict(swipes_since_update=board["counts"]["swipes"] % 10, update_due=False)
     if path == "/api/search":
@@ -201,19 +225,30 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(data) if self.headers.get_content_type() == "application/json" and data else {}
             if url.path in images:
                 return self.reply(200, images[url.path].read_bytes(), "image/png" if url.path.endswith(".png") else "image/webp")
+            if url.path == "/api/auth/options":
+                return self.reply(200, b'{"domain":"demo.invalid","client_id":"demo","open_signup":true}')
             if url.path == "/api/auth/invite":
                 if body.get("token") != "demo":
                     return self.reply(403, b'{"detail":"Use demo for local previews."}')
                 result = dict(token="local-demo", user=user)
             elif self.headers.get("Authorization") != "Bearer local-demo":
                 return self.reply(401, b'{"detail":"Use the demo invite."}')
+            elif url.path.startswith("/api/account/photos/"):
+                slot = url.path.split("/")[-1]
+                if self.command == "GET":
+                    return self.reply(200, portraits[slot], "image/jpeg")
+                if self.command == "PUT":
+                    portraits[slot] = data
+                else:
+                    portraits.pop(slot, None)
+                result = dict(ok=True)
             else:
                 result = response(url.path, parse_qs(url.query), body)
             self.reply(200, json.dumps(result).encode())
         except (KeyError, ValueError, StopIteration, FileNotFoundError):
             self.reply(404, b'{"detail":"Missing demo fixture."}')
 
-    do_GET = do_POST = do_PUT = do_PATCH = handle_request
+    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = handle_request
 
     def reply(self, status, data, mime="application/json"):
         self.send_response(status)

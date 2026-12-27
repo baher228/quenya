@@ -32,6 +32,7 @@ struct DeckView: View {
                     }
                     .accessibilityLabel(state.buildTitle)
                 }
+                ProfileButton()
             }
             .padding(.bottom, 10)
 
@@ -166,8 +167,8 @@ private struct SwipeCard: View {
                 VStack(spacing: 0) {
                     QuenyaTheme.surface
                         .overlay {
-                            GarmentImage(item: item, pixelBucket: pixelBucket)
-                                .padding(geometry.size.width * (item.tags?.slot == "shoes" ? 0.12 : 0.075))
+                            GarmentImage(item: item, pixelBucket: pixelBucket,
+                                         swipeInset: geometry.size.width * (item.tags?.slot == "shoes" ? 0.12 : 0.075))
                         }
                         .clipped()
                     VStack(alignment: .leading, spacing: 5) {

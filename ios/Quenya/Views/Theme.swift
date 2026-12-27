@@ -1,64 +1,41 @@
 import SwiftUI
 import UIKit
 
-enum AppPalette: String, CaseIterable {
-    case parchment = "Parchment"
-    case spruce = "Spruce"
-    case porcelain = "Porcelain"
-
-    struct Colours {
-        let paper, card, inset, rule, border, ink, body, muted, accent, selection: UInt32
-    }
-
-    var colours: Colours {
-        switch self {
-        case .parchment:
-            Colours(paper: 0xFCF3E6, card: 0xFFF9F0, inset: 0xF4E8D7, rule: 0xDDCDBB,
-                    border: 0xBDA992, ink: 0x271C18, body: 0x463630, muted: 0x705D50,
-                    accent: 0x74462A, selection: 0xF7DEB9)
-        case .spruce:
-            Colours(paper: 0xF1F4EC, card: 0xFBFCF6, inset: 0xE4EBE0, rule: 0xCBD3C6,
-                    border: 0x98AB9C, ink: 0x12382F, body: 0x29463E, muted: 0x50655A,
-                    accent: 0x245840, selection: 0xC4DFBE)
-        case .porcelain:
-            Colours(paper: 0xF5F6FB, card: 0xFFFFFF, inset: 0xE9ECF5, rule: 0xCFD4E3,
-                    border: 0x9CA7BF, ink: 0x17294F, body: 0x35425C, muted: 0x515F7B,
-                    accent: 0x294EAA, selection: 0xCFDCFF)
-        }
-    }
-}
-
-@MainActor @Observable
-final class AppAppearance {
-    static let shared = AppAppearance()
-    var palette = AppPalette(rawValue: UserDefaults.standard.string(forKey: "QuenyaPalette") ?? "") ?? .parchment {
-        didSet { UserDefaults.standard.set(palette.rawValue, forKey: "QuenyaPalette") }
-    }
+enum Parchment {
+    static let paper: UInt32 = 0xFCF3E6
+    static let card: UInt32 = 0xFFF9F0
+    static let inset: UInt32 = 0xF4E8D7
+    static let rule: UInt32 = 0xDDCDBB
+    static let border: UInt32 = 0xBDA992
+    static let ink: UInt32 = 0x271C18
+    static let body: UInt32 = 0x463630
+    static let muted: UInt32 = 0x705D50
+    static let accent: UInt32 = 0x74462A
+    static let selection: UInt32 = 0xF7DEB9
 }
 
 @MainActor
 enum QuenyaTheme {
-    private static var colours: AppPalette.Colours { AppAppearance.shared.palette.colours }
-    static var cream: Color { Color(hex: colours.paper) }
-    static var surface: Color { Color(hex: colours.inset) }
-    static var line: Color { Color(hex: colours.rule) }
-    static var ink: Color { Color(hex: colours.ink) }
-    static var softInk: Color { Color(hex: colours.body) }
-    static var muted: Color { Color(hex: colours.muted) }
-    static var rust: Color { Color(hex: colours.accent) }
+    static var cream: Color { Color(hex: Parchment.paper) }
+    static var surface: Color { Color(hex: Parchment.inset) }
+    static var line: Color { Color(hex: Parchment.rule) }
+    static var ink: Color { Color(hex: Parchment.ink) }
+    static var softInk: Color { Color(hex: Parchment.body) }
+    static var muted: Color { Color(hex: Parchment.muted) }
+    static var rust: Color { Color(hex: Parchment.accent) }
     static let rustSoft = Color(hex: 0x993925)
     static let sage = Color(hex: 0x245840)
     static let coral = rustSoft
     static var webPhone: Color { cream }
-    static var webSurface: Color { Color(hex: colours.card) }
+    static var webSurface: Color { Color(hex: Parchment.card) }
     static var webSurface2: Color { surface }
     static var webLine: Color { line }
-    static var webLine2: Color { Color(hex: colours.border) }
+    static var webLine2: Color { Color(hex: Parchment.border) }
     static var webText: Color { ink }
     static var webSoft: Color { softInk }
     static var webMuted: Color { muted }
     static var webDim: Color { muted }
-    static var webSegmentSelected: Color { Color(hex: colours.selection) }
+    static var webSegmentSelected: Color { Color(hex: Parchment.selection) }
     static var webSegmentMuted: Color { muted }
 }
 

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct TasteView: View {
     @Environment(AppState.self) private var state
-    @State private var confirmingDelete = false
 
     private var profile: TasteProfile? { state.taste?.current?.profile }
 
@@ -24,22 +23,12 @@ struct TasteView: View {
                         .font(.custom("Baskerville", size: 42, relativeTo: .largeTitle))
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Menu {
-                        Picker("App colours", selection: Bindable(AppAppearance.shared).palette) {
-                            ForEach(AppPalette.allCases, id: \.self) { palette in
-                                Text(palette.rawValue).tag(palette)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "paintpalette").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("App colours")
-                    .accessibilityValue(AppAppearance.shared.palette.rawValue)
                     Button("Edit") { state.setTab(.brief) }
                         .font(.subheadline.weight(.medium))
                         .padding(.horizontal, 18).frame(minHeight: 44)
                         .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                         .accessibilityHint("Edit your style brief")
+                    ProfileButton()
                 }
                 styleHeader
                 if state.updating {
@@ -158,15 +147,6 @@ struct TasteView: View {
                         }
                     }
                 }
-                Button(role: .destructive) {
-                    confirmingDelete = true
-                } label: {
-                    Text(state.busy.isBusy("auth.delete") ? "Deleting account…" : "Delete account")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(state.busy.isBusy("auth.delete"))
-                .accessibilityLabel(state.busy.isBusy("auth.delete") ? "Loading" : "Delete account")
             }
             .quenyaPage()
             .padding(18)
@@ -174,16 +154,6 @@ struct TasteView: View {
         .background(QuenyaTheme.cream)
         .refreshable { await refresh() }
         .task { if state.taste == nil && !state.refreshingTaste { await refresh() } }
-        .confirmationDialog(
-            "Delete your Quenya account and all boards, swipes, outfits and taste data? This cannot be undone.",
-            isPresented: $confirmingDelete,
-            titleVisibility: .visible
-        ) {
-            Button("Delete account", role: .destructive) {
-                Task { await state.deleteAccount() }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 
     private var styleHeader: some View {

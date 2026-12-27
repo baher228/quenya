@@ -3,10 +3,7 @@ import SwiftUI
 struct RootTabs: View {
     @Environment(AppState.self) private var state
 
-    @State private var keyboardVisible = false
-
     private var chromeBackground: Color { QuenyaTheme.webPhone }
-    private var showsCustomBar: Bool { !keyboardVisible }
 
     private var selection: Binding<AppTab> {
         Binding(
@@ -21,7 +18,7 @@ struct RootTabs: View {
             case .loading:
                 VStack(spacing: 12) {
                     ProgressView().tint(QuenyaTheme.sage)
-                    Text("Checking invite…").foregroundStyle(QuenyaTheme.muted)
+                    Text("Checking your session…").foregroundStyle(QuenyaTheme.muted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(QuenyaTheme.cream.ignoresSafeArea())
@@ -63,6 +60,16 @@ struct RootTabs: View {
             set: { state.presentedSheet = $0 }
         )) { sheet in
             switch sheet {
+            case .profile:
+                NavigationStack {
+                    ProfileView().id(state.user?.id)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close", systemImage: "xmark") { state.presentedSheet = nil }
+                            }
+                        }
+                }.quenyaSheet()
             case .item(let item):
                 ItemDetailSheet(item: item)
             case .reject(let outfit, let boardId):
@@ -74,38 +81,20 @@ struct RootTabs: View {
     }
 
     private var signedInContent: some View {
-        VStack(spacing: 0) {
-            if state.selectedTab == .brief || state.selectedTab == .find {
-                BoardStrip()
-                    .background(chromeBackground)
-            }
-
-            TabView(selection: selection) {
-                BriefView().tag(AppTab.brief)
-                    .toolbar(.hidden, for: .tabBar)
-                swipeContent.tag(AppTab.swipe)
-                    .toolbar(.hidden, for: .tabBar)
-                OutfitsView().tag(AppTab.outfits)
-                    .toolbar(.hidden, for: .tabBar)
-                FindView().tag(AppTab.find)
-                    .toolbar(.hidden, for: .tabBar)
-                TasteView().tag(AppTab.taste)
-                    .toolbar(.hidden, for: .tabBar)
-            }
-            .overlay(alignment: .bottom) {
-                if let toast = state.toast {
-                    ToastView(toast: toast) {
-                        state.toast = nil
-                        state.setTab(.taste)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 12)
+        TabView(selection: selection) {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    BoardStrip()
+                    ProfileButton().padding(.trailing, 16)
                 }
+                BriefView()
             }
-
-            if showsCustomBar {
-                CustomTabBar(selection: state.selectedTab) { state.setTab($0) }
-            }
+            .background(chromeBackground.ignoresSafeArea())
+            .destination(.brief)
+            swipeContent.destination(.swipe)
+            OutfitsView().destination(.outfits)
+            WardrobeView().id(state.user?.id).destination(.wardrobe)
+            TasteView().destination(.taste)
         }
         .background(chromeBackground)
         // Keep the next cards ready even when another tab is visible.
@@ -113,6 +102,8 @@ struct RootTabs: View {
             await state.preloadSwipeImages()
         }
         .task(id: state.user?.id) { await state.refreshAllowances() }
+        .task(id: state.user?.id) { await state.refreshFit() }
+        .task(id: state.user?.id) { state.loginEnabled = (try? await state.api.signInOptions())?.clientId != nil }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await state.refreshAllowances() }
         }
@@ -120,12 +111,6 @@ struct RootTabs: View {
             guard let reset = state.allowances?.swipes.date else { return }
             try? await Task.sleep(for: .seconds(max(1, reset.timeIntervalSinceNow + 1)))
             if !Task.isCancelled { await state.refreshAllowances() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardVisible = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardVisible = false
         }
     }
 
@@ -138,7 +123,7 @@ struct RootTabs: View {
                 .id(state.deckKey)
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                H3(text: "Start with a brief.")
+                HStack { H3(text: "Start with a brief."); Spacer(); ProfileButton() }
                 Text("Say what you're after first. Swipes and outfits come from it.")
                     .foregroundStyle(QuenyaTheme.muted)
                 PillButton(title: "Write a brief", primary: true) { state.setTab(.brief) }

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 
-from app import accounts, db, jobs
+from app import accounts, db, jobs, member
 from app.accounts import AdminUser, CurrentUser
 from app.accounts import router as accounts_router
 from app.config import (
@@ -386,6 +386,7 @@ def get_image(filename: str):
 
 app.include_router(phase2_router)
 app.include_router(accounts_router)
+app.include_router(member.router)
 app.include_router(vinted_proxy_router)
 app.include_router(waitlist_router)
 app.include_router(gallery_router)

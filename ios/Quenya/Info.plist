@@ -35,7 +35,7 @@
 		<true/>
 	</dict>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose inspiration photos to personalise your style.</string>
+	<string>Choose style inspiration or private photos for your fit profile.</string>
 	<key>QuenyaAPIBaseURL</key>
 	<string>$(QUENYA_API_BASE_URL)</string>
 	<key>UILaunchScreen</key>

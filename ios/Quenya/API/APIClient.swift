@@ -47,6 +47,28 @@ final class APIClient {
         try await post("/api/auth/invite", body: InviteBody(token: token))
     }
 
+    func signInOptions() async throws -> SignInOptions { try await get("/api/auth/options") }
+    func exchange(_ code: LoginCode) async throws -> AuthResult {
+        try await post("/api/auth/exchange", body: code)
+    }
+    func connect(_ code: LoginCode) async throws {
+        let _: [String: Bool] = try await post("/api/account/connect", body: code)
+    }
+    func fit() async throws -> FitProfile { try await get("/api/account/fit") }
+    func saveFit(_ details: FitDetails) async throws -> FitDetails {
+        try await put("/api/account/fit", body: details)
+    }
+    func photo(_ slot: FitSlot) async throws -> Data {
+        try await request(path: "/api/account/photos/" + slot.rawValue, method: "GET")
+    }
+    func changePhoto(_ slot: FitSlot, jpeg: Data?) async throws {
+        var req = try makeRequest(path: "/api/account/photos/" + slot.rawValue,
+                                  method: jpeg == nil ? "DELETE" : "PUT")
+        req.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        req.httpBody = jpeg
+        _ = try await send(req, as: Data.self)
+    }
+
     func me() async throws -> User { try await get("/api/me") }
     func logout() async throws -> [String: Bool] { try await postEmpty("/api/auth/logout") }
     func reset() async throws -> [String: Bool] { try await postEmpty("/api/reset") }
@@ -517,5 +539,27 @@ struct RouteCorrectionResult: Decodable { var route: Route; var board: Board; va
 private extension Data {
     mutating func appendUTF8(_ string: String) {
         append(Data(string.utf8))
+    }
+}
+
+enum WardrobeSection: String, CaseIterable {
+    case outfits, saved, owned
+}
+
+struct WardrobePage: Decodable {
+    let items: [Item]
+    let ownedIds: [String]
+    let outfits: [Outfit]
+    let nextOffset: Int?
+}
+
+extension APIClient {
+    func wardrobe(_ section: WardrobeSection, offset: Int) async throws -> WardrobePage {
+        try await get("/api/account/wardrobe?section=\(section.rawValue)&offset=\(offset)")
+    }
+
+    func setOwned(_ item: Item, owned: Bool) async throws {
+        struct Change: Encodable { let itemId: String; let owned: Bool }
+        let _: [String: Bool] = try await put("/api/account/wardrobe", body: Change(itemId: item.id, owned: owned))
     }
 }

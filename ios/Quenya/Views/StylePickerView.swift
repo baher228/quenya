@@ -12,7 +12,7 @@ struct StylePickerView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                H1(text: "Which style today?")
+                HStack { H1(text: "Which style today?"); Spacer(); ProfileButton() }
                 if state.boards.isEmpty {
                     Text("Start with a brief.")
                         .font(.system(size: 15))

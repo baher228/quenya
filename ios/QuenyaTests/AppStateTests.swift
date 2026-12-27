@@ -3,6 +3,27 @@ import XCTest
 
 @MainActor
 final class AppStateTests: XCTestCase {
+    func testFitDefaultsAndFailedDeletion() async {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        state.user = User(id: "u", name: "Tester", role: "tester", maxStyles: 2)
+        state.authPhase = .signedIn
+        StubURLProtocol.setResponse(json: #"{"details":{"name":"Alex","tops":"XS","waist":"28","shoes":"7.5"},"photos":["front"],"connected":true}"#)
+        await state.refreshFit()
+        state.startNewStyle()
+        XCTAssertEqual(state.currentBrief.sizes.tops, "XS")
+        XCTAssertEqual(state.currentBrief.sizes.waist, "28")
+        XCTAssertEqual(state.currentBrief.sizes.shoes, "7.5")
+        StubURLProtocol.setResponse(status: 503, json: #"{"detail":"Retry"}"#)
+        await state.deleteAccount()
+        XCTAssertEqual(state.authPhase, .signedIn)
+        XCTAssertEqual(state.fitProfile?.photos, [.front])
+        StubURLProtocol.setResponse(json: #"{"ok":true}"#)
+        await state.deleteAccount()
+        XCTAssertNil(state.fitProfile)
+        XCTAssertNil(state.api.tokenStore.token())
+    }
+
     func testStyleAllowanceAndExistingSessionSurviveInvalidInvite() async {
         let (state, session) = makeState()
         defer { session.invalidateAndCancel() }

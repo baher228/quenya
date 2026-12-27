@@ -9,7 +9,12 @@ enum AuthPhase: Equatable {
 }
 
 enum AppTab: String, CaseIterable, Codable, Identifiable {
-    case brief, swipe, outfits, find, taste
+    case brief, swipe, outfits, wardrobe, taste
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ["find", "profile"].contains(raw) ? .wardrobe : AppTab(rawValue: raw) ?? .brief
+    }
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
@@ -18,7 +23,7 @@ enum AppTab: String, CaseIterable, Codable, Identifiable {
         case .brief: "list.clipboard"
         case .swipe: "rectangle.portrait.on.rectangle.portrait.angled"
         case .outfits: "hanger"
-        case .find: "magnifyingglass"
+        case .wardrobe: "tshirt"
         case .taste: "slider.horizontal.3"
         }
     }
@@ -43,12 +48,14 @@ private struct VerdictAttempt {
 }
 
 enum PresentedSheet: Identifiable {
+    case profile
     case item(Item)
     case reject(Outfit, boardId: String)
     case photo(UploadResult)
 
     var id: String {
         switch self {
+        case .profile: "profile"
         case .item(let item): "item-\(item.id)"
         case .reject(let outfit, _): "reject-\(outfit.id)"
         case .photo(let upload): "photo-\(upload.uploadId)"
@@ -78,6 +85,34 @@ final class AppState {
 
     var authPhase: AuthPhase = .loading
     var user: User?
+    var fitProfile: FitProfile?
+    var loginEnabled = false
+
+    private var newBrief: Brief {
+        var brief = Brief.default
+        brief.text = ""
+        if let fit = fitProfile?.details {
+            if !fit.tops.isEmpty { brief.sizes.tops = fit.tops }
+            if !fit.waist.isEmpty { brief.sizes.waist = fit.waist }
+            if !fit.shoes.isEmpty { brief.sizes.shoes = fit.shoes }
+        }
+        return brief
+    }
+
+    func refreshFit() async {
+        guard let id = user?.id else { return }
+        await busy.run("fit." + id) { try await self.loadFit() }
+    }
+
+    func loadFit() async throws {
+        guard let id = user?.id else { return }
+        let result = try await api.fit()
+        guard user?.id == id, !Task.isCancelled else { return }
+        fitProfile = result
+        if briefMode == .new && currentBrief.sizes == Brief.default.sizes {
+            currentBrief.sizes = newBrief.sizes
+        }
+    }
     var boards: [Board] = []
     var taste: TasteState?
     private(set) var switchingStyle: Board?
@@ -273,10 +308,17 @@ final class AppState {
             authPhase = .signedOut("Paste a valid invite link or token.")
             return
         }
-        guard !busy.isBusy("auth.invite") else { return }
+        await authenticate { try await self.api.invite(token) }
+    }
+
+    func authenticate(_ login: @escaping () async throws -> AuthResult) async {
+        guard authPhase != .signedIn, tokenStore.token() == nil, !busy.isBusy("auth.invite") else { return }
         let completed = await busy.run("auth.invite") {
-            let result = try await self.api.invite(token)
+            let result = try await login()
             self.tokenStore.save(result.token)
+            guard self.tokenStore.token() == result.token else {
+                throw APIError(status: 0, message: "Couldn’t save your sign-in securely.", requestIds: [])
+            }
             let redeemedUser = try await self.api.me()
             if self.cache.userId != nil && self.cache.userId != redeemedUser.id {
                 await self.cache.flush()
@@ -323,9 +365,10 @@ final class AppState {
     func deleteAccount() async {
         guard !busy.isBusy("auth.delete") else { return }
         await cache.flush()
-        await busy.run("auth.delete") {
+        let deleted = await busy.run("auth.delete") {
             _ = try await self.api.deleteAccount()
         }
+        guard deleted else { return }
         tokenStore.clear()
         cache.clear()
         resetPerUserState()
@@ -399,16 +442,14 @@ final class AppState {
             currentBrief = board.brief.merged()
         } else if tab == .brief {
             briefMode = .new
-            currentBrief = Brief.default
-            currentBrief.text = ""
+            currentBrief = newBrief
         }
     }
 
     func startNewStyle() {
         guard canCreateStyle else { return }
         briefMode = .new
-        currentBrief = Brief.default
-        currentBrief.text = ""
+        currentBrief = newBrief
         selectedTab = .brief
     }
 
@@ -760,7 +801,7 @@ final class AppState {
         }
     }
 
-    private func finishSwipes(_ styleId: String) async {
+    func finishSwipes(_ styleId: String) async {
         while let task = pendingSwipes[styleId]?.values.first {
             await task.value
         }
@@ -1023,8 +1064,7 @@ final class AppState {
             currentBrief = board.brief.merged()
         } else {
             briefMode = .new
-            currentBrief = Brief.default
-            currentBrief.text = ""
+            currentBrief = newBrief
         }
     }
 
@@ -1052,6 +1092,8 @@ final class AppState {
         cancelDeckFetch()
         allowances = nil
         user = nil
+        fitProfile = nil
+        loginEnabled = false
         boards = []
         taste = nil
         picking = true

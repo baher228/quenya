@@ -19,7 +19,7 @@ final class StyleCacheTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let cache = StyleCache(directory: directory)
         cache.activate(userId: "u1")
-        cache.saveSession(sessionSnapshot(lastTab: .find))
+        cache.saveSession(sessionSnapshot(lastTab: .wardrobe))
         var saved = item("saved")
         saved.imagePreview = "data:image/jpeg;base64,AQ=="
         cache.update("b1") { $0.deck = [saved] }
@@ -32,7 +32,7 @@ final class StyleCacheTests: XCTestCase {
         StubURLProtocol.holdRequests(path: "/api/deck")
         let launch = Task { await state.launch() }
         await waitUntil { StubURLProtocol.pendingCount(path: "/api/deck") == 1 }
-        XCTAssertEqual(state.selectedTab, .find)
+        XCTAssertEqual(state.selectedTab, .wardrobe)
         state.setTab(.swipe)
         XCTAssertFalse(state.picking)
         XCTAssertEqual(state.deck.first, saved)

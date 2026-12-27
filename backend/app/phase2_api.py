@@ -2553,6 +2553,8 @@ def delete_account() -> dict[str, Any]:
     owner_id = _owner_id()
     if not owner_id:
         raise HTTPException(status_code=401, detail="Sign in with your invite link")
+    from app.member import delete_identity
+    delete_identity(owner_id)
     _wipe_owner_data(owner_id)
     revoke_user(owner_id)
     return {"ok": True}

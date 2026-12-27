@@ -47,7 +47,24 @@ CREATE TABLE IF NOT EXISTS beta_usage (
 );
 """
 
-SCHEMA = ORDER_SCHEMA + GALLERY_SCHEMA + USAGE_SCHEMA + """
+WARDROBE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS wardrobe_owned (
+    owner_id TEXT NOT NULL, item_id TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY(owner_id, item_id)
+);
+"""
+
+MEMBER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS member_identities (
+    owner_id TEXT PRIMARY KEY, pool TEXT NOT NULL, subject TEXT NOT NULL, UNIQUE(pool,subject)
+);
+CREATE TABLE IF NOT EXISTS member_fit (owner_id TEXT PRIMARY KEY, details TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS member_photos (
+    owner_id TEXT NOT NULL, slot TEXT NOT NULL, photo BYTEA NOT NULL, PRIMARY KEY(owner_id,slot)
+);
+"""
+
+SCHEMA = WARDROBE_SCHEMA + MEMBER_SCHEMA + ORDER_SCHEMA + GALLERY_SCHEMA + USAGE_SCHEMA + """
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
     source TEXT NOT NULL,
