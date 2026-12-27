@@ -144,3 +144,27 @@ def test_unconsumed_outfit_rejections_returns_recent_pending_reasons():
         {"title": "Newest", "reason": "Too sporty"},
         {"title": "Older pending", "reason": "Too plain"},
     ]
+
+
+def test_new_rejection_reopens_feedback_after_taste_consumed_saved_outfit():
+    user, _token = _user_and_profile("Updated outfit feedback")
+    profile_id = f"profile-{user['id']}"
+    outfit_id = db.save_outfit(
+        profile_id,
+        1,
+        {"title": "Saved look", "mood": "Everyday", "why": "A test outfit"},
+        [],
+        0,
+        None,
+    )
+    db.update_outfit_verdict(outfit_id, "like", None)
+    with db.db_connection() as connection:
+        connection.execute(
+            "UPDATE outfits SET consumed_version=1 WHERE id=?", (outfit_id,)
+        )
+
+    db.update_outfit_verdict(outfit_id, "reject", "Too formal")
+
+    assert db.unconsumed_outfit_rejections(profile_id) == [
+        {"title": "Saved look", "reason": "Too formal"}
+    ]

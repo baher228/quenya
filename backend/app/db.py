@@ -2649,7 +2649,7 @@ def update_outfit_pieces(outfit_id: str, piece_ids: list[str], total_gbp: float)
 def set_outfit_verdict(outfit_id: str, verdict: str, reason: str | None) -> None:
     with db_connection() as connection:
         connection.execute(
-            "UPDATE outfits SET verdict=?, reason=? WHERE id=?",
+            "UPDATE outfits SET verdict=?, reason=?, consumed_version=NULL WHERE id=?",
             (verdict, reason, outfit_id),
         )
 
@@ -2779,7 +2779,7 @@ def update_outfit_verdict(
             "SELECT profile_id FROM outfits WHERE id=?", (outfit_id,)
         ).fetchone()
         connection.execute(
-            "UPDATE outfits SET verdict=?, reason=? WHERE id=?",
+            "UPDATE outfits SET verdict=?, reason=?, consumed_version=NULL WHERE id=?",
             (verdict, reason, outfit_id),
         )
         row = connection.execute("SELECT * FROM outfits WHERE id=?", (outfit_id,)).fetchone()
