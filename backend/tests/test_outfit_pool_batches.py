@@ -2,6 +2,7 @@ import json
 import os
 import random
 from contextlib import contextmanager, nullcontext
+from types import SimpleNamespace
 
 import pytest
 
@@ -269,6 +270,86 @@ def test_generation_closes_catalogue_before_model_work(monkeypatch):
     monkeypatch.setattr(phase2_api, "call_task", model)
     with pytest.raises(StopAfterPool):
         phase2_api.generate_outfits(OutfitRequest(board_id="owned-board"))
+
+
+def test_generation_uses_full_catalogue_row_for_variant_stock_check(monkeypatch):
+    monkeypatch.setenv("QUENYA_BETA_LIMITS", "1")
+    monkeypatch.setenv("QUENYA_STOCK_HOSTS", "shop.test")
+    catalogue_item = {
+        "id": "jacket",
+        "source": "retail",
+        "source_url": "https://shop.test/jacket",
+        "title": "Navy jacket",
+        "brand": "Studio",
+        "price_gbp": 120,
+        "size": "M",
+        "image_url": "https://shop.test/jacket.jpg",
+        "fetched_at": "2026-01-01T00:00:00+00:00",
+        "tags": {"slot": "outerwear", "category": "jacket", "colours": ["navy"]},
+    }
+    stored_item = {**catalogue_item, "raw_json": {"colour": "Navy"}}
+    active = {
+        "id": "owned-board",
+        "owner_id": "owner",
+        "brief": {"budget_gbp": 200, "include_shoes": True, "sizes": {"tops": "M"}},
+    }
+    taste = {"version": 1, "profile": {"price_ceiling_gbp": 200}}
+    checked_items = []
+
+    monkeypatch.setattr(phase2_api, "_board_profile", lambda _id: active)
+    monkeypatch.setattr(db, "latest_taste", lambda _id: taste)
+    monkeypatch.setattr(db, "profile_swipe_items", lambda _id: [])
+    monkeypatch.setattr(db, "swipe_history", lambda _id: {})
+    monkeypatch.setattr(db, "live_catalogue_batches", lambda: nullcontext([[catalogue_item]]))
+    monkeypatch.setattr(phase2_api, "_fitting_sizes", lambda items, _brief: items)
+    monkeypatch.setattr(
+        phase2_api,
+        "build_pool_batches",
+        lambda *_args, **_kwargs: [catalogue_item],
+    )
+    monkeypatch.setattr(phase2_api, "_outfit_prefetch_key", lambda *_args: "state-key")
+    monkeypatch.setattr(phase2_api, "_core", lambda: {})
+    monkeypatch.setattr(phase2_api, "SHARED_CORE_ENABLED", False)
+    monkeypatch.setattr(phase2_api, "stylist_user_content", lambda *_args, **_kwargs: "prompt")
+    monkeypatch.setattr(phase2_api, "style_notes", lambda _brief: [])
+    monkeypatch.setattr(
+        phase2_api,
+        "call_task",
+        lambda *_args: (
+            SimpleNamespace(outfits=[SimpleNamespace(model_dump=lambda: {})]),
+            SimpleNamespace(request_id="request"),
+        ),
+    )
+    monkeypatch.setattr(
+        phase2_api,
+        "validate_outfits",
+        lambda *_args, **_kwargs: (
+            [{
+                "title": "Look",
+                "mood": "Calm",
+                "why": "Balanced",
+                "piece_ids": ["jacket"],
+                "total_gbp": 120,
+            }],
+            [],
+        ),
+    )
+    monkeypatch.setattr(phase2_api, "order_outfit_pieces", lambda items: items)
+    monkeypatch.setattr(
+        db,
+        "get_items_with_tags",
+        lambda item_ids: {key: stored_item for key in item_ids},
+    )
+    monkeypatch.setattr(
+        phase2_api,
+        "verify_items",
+        lambda items, _brief: (checked_items.extend(items) or items),
+    )
+    monkeypatch.setattr(db, "save_outfit", lambda *_args, **_kwargs: "outfit")
+
+    phase2_api.generate_outfits(OutfitRequest(count=1, board_id="owned-board"))
+
+    assert checked_items[0]["raw_json"]["colour"] == "Navy"
 
 
 def test_idle_worker_does_not_warm_full_catalogue(monkeypatch):

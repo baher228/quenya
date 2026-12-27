@@ -1817,7 +1817,13 @@ def generate_outfits(
             )
         ]
         if allowances.enabled() and active.get("owner_id"):
-            checked = verify_items([pieces_by_id[k] for k in outfit["piece_ids"]], active["brief"])
+            stock_items = [pieces_by_id[key] for key in outfit["piece_ids"]]
+            if os.getenv("QUENYA_STOCK_HOSTS"):
+                stored_items = db.get_items_with_tags(outfit["piece_ids"])
+                if len(stored_items) != len(outfit["piece_ids"]):
+                    raise HTTPException(409, "A piece disappeared. Rebuild this outfit.")
+                stock_items = [stored_items[key] for key in outfit["piece_ids"]]
+            checked = verify_items(stock_items, active["brief"])
             pieces_by_id.update({item["id"]: item for item in checked})
             outfit["total_gbp"] = sum(pence(item["price_gbp"]) for item in checked) / 100
         outfit_id = db.save_outfit(
