@@ -240,6 +240,8 @@ def delete_identity(owner: str) -> None:
         pool = row["pool"]
         client = boto3.client("cognito-idp", region_name=pool.split("_")[0])
         users = client.list_users(UserPoolId=pool, Filter=f'sub = "{row["subject"]}"')["Users"]
+        if not users:
+            raise HTTPException(503, "Couldn’t delete sign-in. Please retry.")
         for account in users:
             client.admin_delete_user(UserPoolId=pool, Username=account["Username"])
     except (BotoCoreError, ClientError):
