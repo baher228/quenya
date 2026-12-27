@@ -70,7 +70,9 @@ def test_model_preview_uses_full_uniqlo_photo_for_legacy_chips(monkeypatch):
         )
 
     monkeypatch.setattr(look_preview.httpx, "post", post)
-    look_preview.render("owner", [{"source": "retail", "image_url": chip}])
+    look_preview.render(
+        "owner", [{"id": "uniqlo.com:483819", "source": "retail", "image_url": chip}]
+    )
 
     assert request["images"] == [{"image_url": photo}]
 
