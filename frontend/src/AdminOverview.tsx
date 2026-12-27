@@ -38,6 +38,7 @@ function SignupChart({ entries }: { entries: AdminWaitlistEntry[] }) {
 export default function AdminOverview({ entries, testers, refresh, onUnauthorized, openOrders, openPending }: Props) {
   const [orders, setOrders] = useState<TestOrder[] | null>(null);
   const [looks, setLooks] = useState<LikedLook[] | null>(null);
+  const [usage, setUsage] = useState<Awaited<ReturnType<typeof api.adminAllowances>> | null>(null);
   const [loading, setLoading] = useState(true);
   const stats = testers && activity(testers);
 
@@ -47,6 +48,9 @@ export default function AdminOverview({ entries, testers, refresh, onUnauthorize
       if (current && error instanceof ApiError && [401, 403].includes(error.status)) onUnauthorized();
     }
     void Promise.all([
+      api.adminAllowances().then(data => {
+        if (current) setUsage(data);
+      }).catch(failed),
       api.adminTestOrders().then(data => {
         if (current && data.orders.every(order => order.simulated)) setOrders(data.orders);
       }).catch(failed),
@@ -85,6 +89,21 @@ export default function AdminOverview({ entries, testers, refresh, onUnauthorize
           </button>)}
       </section>
     </div>
+    {usage?.swipes && <div className="overview-panels">
+      {(["swipes", "outfits", "previews"] as const).map(kind => {
+        const row = usage[kind];
+        if (!row) return null;
+        return <section key={kind}>
+          <h3>{{swipes: "Swipes today", outfits: "Outfits this week", previews: "Model previews this week"}[kind]}</h3>
+          <p>{row.limit} per tester · UK time</p>
+          <dl>
+            <div><dt>Completed</dt><dd>{row.used}</dd></div>
+            <div><dt>Active testers</dt><dd>{row.active}</dd></div>
+            <div><dt>Reached limit</dt><dd>{row.at_limit}</dd></div>
+          </dl>
+        </section>;
+      })}
+    </div>}
     <div className="overview-links">
       <button onClick={openPending}>
         <span>Pending requests <b>{entries?.filter(e => e.status === "pending").length ?? "—"}</b></span>↓

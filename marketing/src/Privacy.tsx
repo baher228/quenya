@@ -27,10 +27,13 @@ export function Privacy() {
         </ul>
         <h3>Quenya accounts</h3>
         <ul>
+          <li>Your sign-in identifier, optional display name, clothing sizes and measurements.</li>
+          <li>Optional front and side photos are private to your account. You can remove them in Profile. They are not sent to the model used for outfit previews.</li>
           <li>Your invite name, role (tester or admin), and sign-in sessions.</li>
-          <li>Style briefs, swipe history, taste profiles, outfits, uploads, and routing corrections.</li>
+          <li>Style briefs, swipe history, pieces marked as owned, taste profiles, outfits, uploads, and routing corrections.</li>
           <li>Staff can review outfits testers like and feature the product combinations on our website. Your name, brief and feedback stay off the public page.</li>
           <li>Test orders, sample delivery details and their status history, visible to staff during the private beta.</li>
+          <li>Account usage counts for daily and weekly limits. We cache requested model previews privately so you can reopen them without another generation. The daily cleanup removes these records after 14 days by default.</li>
           <li>Technical logs needed to run the service (for example request timing and AI task stats).</li>
         </ul>
         <p>
@@ -57,6 +60,7 @@ export function Privacy() {
           <li>Supabase — database and image storage</li>
           <li>Cursor — AI model tasks that power briefs, taste, outfits and tagging</li>
           <li>Tavily — live retail page extraction and search</li>
+          <li>Amazon Cognito manages sign-in with your chosen provider (Apple, Google or email).</li>
           <li>Our email provider (SMTP) — waitlist and invite emails when configured</li>
         </ul>
         <p>They act only on our instructions for providing Quenya.</p>
@@ -73,7 +77,7 @@ export function Privacy() {
 
         <h2>Deleting your details, and your other rights</h2>
         <p>
-          In the Quenya app, open Taste and choose “Delete account” to erase your account data and
+          In the Quenya app, tap your profile icon in the top right and choose “Delete account” to erase your account data and
           sign out. You can also reset boards without deleting the account.
         </p>
         <p>

@@ -3,7 +3,8 @@
 `llm_calls`, `deck_events` and `rate_limit_events` grow with traffic and have
 no other cleanup path. On the VPS there is no cron, so these tables grow for as
 long as the product runs; on Postgres that eventually also costs the daily-cap
-check and `model_stats` a sequential scan. Nothing here is user data.
+check and `model_stats` a sequential scan. The beta allowance ledger also
+contains private preview images.
 
 Run from `backend/`: `python -m app.telemetry_retention [--days N] [--execute]`.
 Dry run is the default.
@@ -26,6 +27,7 @@ RETENTION: dict[str, tuple[str, int]] = {
     "llm_calls": ("created_at", 90),
     "deck_events": ("created_at", 30),
     "rate_limit_events": ("created_at", 1),
+    "beta_usage": ("created_at", 14),
 }
 
 
@@ -44,6 +46,8 @@ def run_retention(
     for table in selected:
         column, default_days = RETENTION[table]
         retention_days = default_days if days is None else days
+        if table == "beta_usage":
+            retention_days = max(8, retention_days)
         cutoff = (datetime.now(UTC) - timedelta(days=retention_days)).isoformat()
         # One transaction per table: a failure on a later table must not roll
         # back the rows already retired here (this runs unattended over Postgres,

@@ -829,7 +829,7 @@ def _insert_tagged_items(*items):
 
 def test_swipe_board_id_uses_owned_non_active_profile(monkeypatch, tmp_path):
     _create_board_pair(monkeypatch, tmp_path)
-    items = [_item(f"target-item-{index}", "outerwear") for index in range(10)]
+    items = [_item(f"target-item-{index}", "outerwear") for index in range(20)]
     _insert_tagged_items(*items)
 
     for index, item in enumerate(items, start=1):
@@ -837,10 +837,10 @@ def test_swipe_board_id_uses_owned_non_active_profile(monkeypatch, tmp_path):
             SwipeRequest(item_id=item["id"], liked=True, board_id="board-b")
         )
         assert result["swipes_since_update"] == index
-        assert result["update_due"] is (index == 10)
+        assert result["update_due"] is (index == 20)
 
     assert db.profile_swipes("board-a") == []
-    assert len(db.profile_swipes("board-b")) == 10
+    assert len(db.profile_swipes("board-b")) == 20
     assert db.active_profile("user", owner_id="owner-1")["id"] == "board-a"
 
 
@@ -1217,7 +1217,9 @@ def test_swipe_deck_and_taste_reject_foreign_board_ids(monkeypatch):
         assert exc.value.detail == "Board not found"
 
 
-def test_swap_and_verdict_use_board_id_to_match_outfit(monkeypatch):
+@pytest.mark.parametrize("beta", [False, True])
+def test_swap_and_verdict_use_board_id_to_match_outfit(monkeypatch, beta):
+    monkeypatch.setenv("QUENYA_BETA_LIMITS", "1" if beta else "0")
     board = {"id": "board-b", "owner_id": "owner-1", "brief": _brief()}
     outfit = {
         "id": "outfit-b",
@@ -1323,8 +1325,8 @@ def test_swap_and_verdict_use_board_id_to_match_outfit(monkeypatch):
     )
 
     assert result["outfit"]["verdict"] == "like"
-    assert profile_ids == ["board-b", "board-b"]
-    assert scheduled_profiles == ["board-b"]
+    assert profile_ids == (["board-b"] if beta else ["board-b", "board-b"])
+    assert scheduled_profiles == ([] if beta else ["board-b"])
 
     def no_signals(_profile):
         raise ValueError("No unconsumed taste signals")
@@ -1468,3 +1470,22 @@ def test_unconsumed_swipe_count_matches_the_signals_taste_updates_read(monkeypat
         db.unconsumed_signals("board-b")["swipes"]
     )
     assert db.unconsumed_swipe_count("board-a") == 0
+
+
+def test_beta_swipes_shared_across_boards_and_duplicate_safe(monkeypatch, tmp_path):
+    _create_board_pair(monkeypatch, tmp_path)
+    monkeypatch.setenv("QUENYA_BETA_LIMITS", "1")
+    items = [_item(f"fresh-{i}", "outerwear") for i in range(41)]
+    _insert_tagged_items(*items)
+    first = SwipeRequest(item_id=items[0]["id"], liked=True, board_id="board-a")
+    for _ in range(2):
+        assert phase2_api.swipe(first)["swipes"]["remaining"] == 39
+    for item in items[1:40]:
+        result = phase2_api.swipe(SwipeRequest(item_id=item["id"], liked=False, board_id="board-b"))
+    assert result["swipes"]["remaining"] == 0
+    assert phase2_api.deck(board_id="board-a") == []
+    with pytest.raises(HTTPException) as error:
+        phase2_api.swipe(SwipeRequest(item_id=items[-1]["id"], liked=False, board_id="board-a"))
+    assert error.value.status_code == 429
+    assert len(db.profile_swipes("board-a")) == 1
+    assert len(db.profile_swipes("board-b")) == 39

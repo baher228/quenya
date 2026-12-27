@@ -28,6 +28,10 @@ struct QuenyaApp: App {
                 .task {
                     #if DEBUG && targetEnvironment(simulator)
                     if AppConfig.isDemo {
+                        if UserDefaults.standard.string(forKey: "QuenyaScreen") == "welcome" {
+                            appState.authPhase = .signedOut(nil)
+                            return
+                        }
                         await appState.redeemInvite("demo")
                         await openDemoScreen(UserDefaults.standard.string(forKey: "QuenyaScreen") ?? "brief")
                     } else {
@@ -53,7 +57,7 @@ struct QuenyaApp: App {
                     #if DEBUG && targetEnvironment(simulator)
                     if AppConfig.isDemo { return }
                     #endif
-                    guard ["quenya", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+                    guard url.host != "auth", ["quenya", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
                     Task { await appState.redeemInvite(url.absoluteString) }
                 }
         }
@@ -63,8 +67,11 @@ struct QuenyaApp: App {
     private func openDemoScreen(_ screen: String) async {
         guard appState.authPhase == .signedIn else { return }
         switch screen {
+        case "profile":
+            appState.setTab(.wardrobe)
+            appState.presentedSheet = .profile
         case "photo":
-            appState.setTab(.find)
+            appState.setTab(.wardrobe)
             if let upload = try? await appState.api.upload(jpegData: Data()) {
                 appState.presentedSheet = .photo(upload)
             }
@@ -79,6 +86,16 @@ struct QuenyaApp: App {
             await appState.ensureDeck()
             if screen == "item", let item = appState.deck.first {
                 appState.presentedSheet = .item(item)
+            }
+        case "assembly", "assembly-result":
+            appState.setTab(.outfits)
+            appState.outfitLoading = true
+            if screen == "assembly-result" {
+                // Give the simulator fixture time to demonstrate several changes.
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled, appState.outfitLoading else { return }
+                await appState.buildOutfits()
+                appState.outfitLoading = false
             }
         case "outfits", "reject":
             await appState.buildOutfits()

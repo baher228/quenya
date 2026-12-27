@@ -3,6 +3,14 @@ import XCTest
 @testable import Quenya
 
 final class APIClientTests: XCTestCase {
+    func testCalendarAllowances() async throws {
+        let slot = #"{"remaining":1,"limit":3,"resets_at":"2026-03-29T23:00:00+00:00"}"#
+        StubURLProtocol.setResponse(json: "{\"swipes\":\(slot),\"outfits\":\(slot),\"previews\":\(slot)}")
+        let usage = try await client.allowances()
+        XCTAssertEqual(usage.outfits.remaining, 1)
+        XCTAssertNotNil(usage.outfits.date)
+    }
+
     private let baseURL = URL(string: "https://api.example.test")!
     private var store: InMemoryTokenStore!
     private var client: APIClient!
@@ -408,19 +416,22 @@ final class ShoppingPresentationTests: XCTestCase {
             }
             return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
         }
-        for palette in AppPalette.allCases {
-            let c = palette.colours
-            for paper in [c.paper, c.card, c.inset] {
-                for text in [c.ink, c.body, c.muted, c.accent] {
-                    let contrast = (luminance(paper) + 0.05) / (luminance(text) + 0.05)
-                    XCTAssertGreaterThanOrEqual(contrast, 4.5, palette.rawValue)
-                }
+        for paper in [Parchment.paper, Parchment.card, Parchment.inset] {
+            for text in [Parchment.ink, Parchment.body, Parchment.muted, Parchment.accent] {
+                let contrast = (luminance(paper) + 0.05) / (luminance(text) + 0.05)
+                XCTAssertGreaterThanOrEqual(contrast, 4.5)
             }
         }
     }
 }
 
 final class GarmentCutoutTests: XCTestCase {
+    func testOriginalPhotoFillsOnlySwipeCards() {
+        let photo = GarmentRender(original: UIImage(), cutout: nil)
+        XCTAssertTrue(photo.fillsCard(onSwipe: true))
+        XCTAssertFalse(photo.fillsCard(onSwipe: false))
+    }
+
     func testStudioAndTransparentBackgroundsKeepDetailAtBothCardSizes() async {
         let processor = GarmentCutouts()
         for transparent in [false, true] {
@@ -440,7 +451,9 @@ final class GarmentCutoutTests: XCTestCase {
                     UIColor.white.setFill()
                     context.fill(canvas.insetBy(dx: size.width * 0.4, dy: size.height * 0.4))
                 }
-                let cutout = await processor.extract(image, url: url)
+                let render = await processor.extract(image, url: url)
+                XCTAssertFalse(render.fillsCard(onSwipe: true))
+                let cutout = render.image
                 XCTAssertEqual(cutout.cgImage?.width, side * 3 / 5)
                 XCTAssertEqual(cutout.cgImage?.height, side * 4 / 5)
                 let pixel = cutout.cgImage?.cropping(to: CGRect(x: side * 3 / 10, y: side * 2 / 5, width: 1, height: 1))
@@ -451,5 +464,33 @@ final class GarmentCutoutTests: XCTestCase {
                 }
             }
         }
+    }
+}
+
+final class MemberLoginTests: XCTestCase {
+    func testCallbackAndPKCE() throws {
+        let flow = AuthorizationFlow()
+        let url = try XCTUnwrap(flow.url(domain: "example.com", client: "app", provider: "Google"))
+        XCTAssertFalse(url.absoluteString.contains(flow.verifier))
+        XCTAssertTrue(url.absoluteString.contains("code_challenge_method=S256"))
+        let valid = "quenya://auth/callback?code=single&state=" + flow.state
+        XCTAssertEqual(try flow.result(XCTUnwrap(URL(string: valid))).code, "single")
+        for invalid in [valid + "&code=again", valid + "&state=other", valid + "&error=access_denied",
+                        valid.replacingOccurrences(of: "auth/", with: "other/"),
+                        valid.replacingOccurrences(of: flow.state, with: "another")] {
+            let url = try XCTUnwrap(URL(string: invalid))
+            XCTAssertThrowsError(try flow.result(url))
+        }
+    }
+
+    func testMainDestinations() {
+        XCTAssertEqual(AppTab.allCases.map(\.title), ["Brief", "Swipe", "Outfits", "Wardrobe", "Taste"])
+        XCTAssertEqual(AppTab.wardrobe.symbol, "tshirt")
+        XCTAssertEqual(AppTab.outfits.symbol, "hanger")
+    }
+
+    func testEarlierFourthTabsRestoreWardrobe() throws {
+        XCTAssertEqual(try JSONDecoder().decode(AppTab.self, from: Data(#""profile""#.utf8)), .wardrobe)
+        XCTAssertEqual(try JSONDecoder().decode(AppTab.self, from: Data(#""find""#.utf8)), .wardrobe)
     }
 }

@@ -201,7 +201,17 @@ struct BriefView: View {
         .dismissKeyboardOnTap()
         .keyboardDoneToolbar()
         .onAppear { draft = state.currentBrief.merged() }
-        .onChange(of: state.currentBrief) { _, value in draft = value.merged() }
+        .onChange(of: state.currentBrief) { previous, value in
+            var sizesOnly = previous
+            sizesOnly.sizes = value.sizes
+            if sizesOnly == value && state.briefMode == .new {
+                var sizes = draft.sizes
+                if sizes.tops == previous.sizes.tops { sizes.tops = value.sizes.tops }
+                if sizes.waist == previous.sizes.waist { sizes.waist = value.sizes.waist }
+                if sizes.shoes == previous.sizes.shoes { sizes.shoes = value.sizes.shoes }
+                draft.sizes = sizes
+            } else { draft = value.merged() }
+        }
         .onChange(of: photoSelection) { _, items in
             Task {
                 var loaded: [Data] = []

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 
-from app import accounts, db, jobs
+from app import accounts, db, jobs, member
 from app.accounts import AdminUser, CurrentUser
 from app.accounts import router as accounts_router
 from app.config import (
@@ -132,6 +132,9 @@ async def request_timing(request: Request, call_next):
 @app.exception_handler(HTTPException)
 async def http_error_handler(_request: Request, exc: HTTPException) -> JSONResponse:
     detail = exc.detail
+    if (exc.status_code == 429 and isinstance(detail, dict)
+            and detail.get("code") == "allowance_exhausted"):
+        return JSONResponse(status_code=429, content={"detail": detail}, headers=exc.headers)
     if (
         exc.status_code in {400, 401, 429, 502, 503}
         and isinstance(detail, str)
@@ -383,6 +386,7 @@ def get_image(filename: str):
 
 app.include_router(phase2_router)
 app.include_router(accounts_router)
+app.include_router(member.router)
 app.include_router(vinted_proxy_router)
 app.include_router(waitlist_router)
 app.include_router(gallery_router)

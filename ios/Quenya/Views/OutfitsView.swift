@@ -2,6 +2,8 @@ import SwiftUI
 
 struct OutfitsView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var preparingPhotos = false
     @State private var selectedItem: Item?
     @State private var checkoutSelection: CheckoutSelection?
     @State private var tapCount = 0
@@ -9,14 +11,19 @@ struct OutfitsView: View {
     @State private var showingOrders = false
     @Environment(\.scenePhase) private var scenePhase
 
+    private var showingAssembly: Bool {
+        state.outfitLoading || (preparingPhotos && state.outfitError == nil && !state.outfits.isEmpty)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if state.outfits.isEmpty {
+            if state.outfits.isEmpty && !showingAssembly {
                 HStack {
                     sectionTitle
                     Spacer()
                     historyButton
                     ordersButton
+                    ProfileButton()
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 8)
@@ -44,6 +51,13 @@ struct OutfitsView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    @ViewBuilder private var allowanceLabel: some View {
+        if let q = state.allowances?.outfits, q.remaining > 0 {
+            Text("\(q.remaining) of \(q.limit) outfits left this week")
+                .font(.footnote.monospacedDigit()).foregroundStyle(QuenyaTheme.webMuted)
+        }
+    }
+
     private var historyButton: some View {
         Button { showingHistory = true } label: {
             Image(systemName: "clock.arrow.circlepath").frame(width: 44, height: 44)
@@ -62,10 +76,13 @@ struct OutfitsView: View {
     private var outfitList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if state.outfitLoading {
-                    LoadingLabel(title: "Putting your outfit together", dark: true)
-                    SlowHint()
-                    if state.outfits.isEmpty { OutfitSkeletonCard() }
+                if state.canRetryBuild {
+                    ErrorPanel(
+                        message: state.outfitError ?? "Check the pending outfit request again."
+                    ) { Task { await state.buildOutfits() } }
+                } else if !state.canBuild, let quota = state.allowances?.outfits {
+                    Text("New outfits on \(quota.resetLabel). Your saved outfits and swaps are still available.")
+                        .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                 } else if let error = state.outfitError {
                     ErrorPanel(message: error) { Task { await state.buildOutfits() } }
                 } else if state.outfits.isEmpty {
@@ -73,7 +90,8 @@ struct OutfitsView: View {
                         Text("No outfits yet. Swipe a few cards first, then build.")
                             .font(.system(size: 14))
                             .foregroundStyle(QuenyaTheme.webMuted)
-                        PillButton(title: "Build outfit", primary: true, dark: true) {
+                        allowanceLabel
+                        PillButton(title: state.buildTitle, primary: true, dark: true) {
                             Task { await state.buildOutfits() }
                         }
                     }
@@ -82,9 +100,14 @@ struct OutfitsView: View {
                     .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 20))
                 }
 
-                if let outfit = state.outfits.first {
+                if !state.outfitLoading, let outfit = state.outfits.first {
                     outfitCard(outfit)
                         .id(outfit.id)
+                        .onPreferenceChange(ResolvedGarments.self) { resolved in
+                            guard preparingPhotos, !state.outfitLoading,
+                                  outfit.pieces.allSatisfy({ resolved.contains($0.id) }) else { return }
+                            preparingPhotos = false
+                        }
                 }
             }
             .quenyaPage()
@@ -92,9 +115,39 @@ struct OutfitsView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
+        .opacity(showingAssembly ? 0 : 1)
+        .allowsHitTesting(!showingAssembly)
+        .accessibilityHidden(showingAssembly)
+        .overlay {
+            if showingAssembly {
+                ScrollView {
+                    ZStack {
+                        Color.clear.containerRelativeFrame(.vertical)
+                        OutfitAssembly().padding(.horizontal, 18)
+                    }
+                }
+                .transition(.asymmetric(insertion: .identity,
+                    removal: .scale(scale: 0.94).combined(with: .opacity)))
+            }
+        }
+        .animation(reduceMotion || showingAssembly || state.outfitError != nil
+                   ? nil : .easeOut(duration: 0.28), value: showingAssembly)
         .background(QuenyaTheme.webPhone)
+        .onChange(of: state.outfitLoading, initial: true) { _, loading in
+            if loading { preparingPhotos = true }
+        }
+        .onChange(of: state.activeBoard?.id) { _, _ in preparingPhotos = state.outfitLoading }
+        .task(id: state.outfitLoading) {
+            guard !state.outfitLoading, preparingPhotos else { return }
+            // A slow retailer must never block access to the outfit or its controls.
+            if showingAssembly { try? await Task.sleep(for: .seconds(2)) }
+            if !Task.isCancelled { preparingPhotos = false }
+        }
         .task(id: state.activeBoard?.id) { await state.refreshSavedOutfits() }
-        .refreshable { await state.refreshSavedOutfits() }
+        .refreshable {
+            await state.refreshAllowances()
+            await state.refreshSavedOutfits()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, state.selectedTab == .outfits { Task { await state.refreshSavedOutfits() } }
         }
@@ -139,6 +192,7 @@ struct OutfitsView: View {
                 ShareLink(item: shareText(outfit)) {
                     Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
                 }.accessibilityLabel("Share outfit")
+                ProfileButton()
             }
             .foregroundStyle(QuenyaTheme.ink)
             OutfitLayout(outfit: outfit, locked: keep, open: { selectedItem = $0 }) { item in
@@ -165,15 +219,16 @@ struct OutfitsView: View {
             .accessibilityHint("Review a simulated order")
             .disabled(busy || state.stockWarnings[outfit.id] != nil)
             .opacity(state.stockWarnings[outfit.id] == nil ? 1 : 0.45)
+            allowanceLabel
             HStack {
                 Button {
                     Task { await state.buildOutfits() }
                 } label: {
-                    Label("New outfit", systemImage: "plus").font(.subheadline.weight(.medium))
+                    Label(state.allowances?.outfits.remaining == 1 ? state.buildTitle : "New outfit", systemImage: "plus").font(.subheadline.weight(.medium))
                         .padding(.horizontal, 16).frame(minHeight: 44)
                         .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                 }
-                .disabled(busy)
+                .disabled(busy || (!state.canBuild && !state.canRetryRebuild(outfit)))
                 Spacer()
                 historyButton.disabled(busy)
                 Menu {
@@ -234,7 +289,8 @@ struct OutfitsView: View {
                 }
                 compactButton(
                     keep.isEmpty ? "Rebuild" : "Rebuild around locks",
-                    disabled: outfitActionBusy(outfit),
+                    disabled: outfitActionBusy(outfit)
+                        || (!state.canBuild && !state.canRetryRebuild(outfit)),
                     busy: state.busy.isBusy(rebuildKey(outfit))
                 ) {
                     guard let styleId = state.activeBoard?.id else { return }
@@ -590,34 +646,202 @@ struct SafariTarget: Identifiable {
     let url: URL
 }
 
-private struct OutfitSkeletonCard: View {
+/// A complete look between changes, without implying a percentage of work done.
+private struct OutfitAssembly: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var choices = [0, 0, 0]
+    @State private var assembled = false
+
+    private var playing: Bool { !reduceMotion && phase == .active }
+
+    private enum Layer: Int, CaseIterable {
+        case top, trousers, footwear
+
+        var duration: Double {
+            switch self {
+            case .top: 0.54
+            case .trousers: 0.46
+            case .footwear: 0.36
+            }
+        }
+
+        var travel: CGFloat {
+            switch self {
+            case .top: 132
+            case .trousers: 110
+            case .footwear: 96
+            }
+        }
+
+        var height: CGFloat {
+            switch self {
+            case .top: 124
+            case .trousers: 122
+            case .footwear: 28
+            }
+        }
+
+        var pieces: [Piece] {
+            switch self {
+            case .top: OutfitAssembly.tops
+            case .trousers: OutfitAssembly.bottoms
+            case .footwear: OutfitAssembly.shoes
+            }
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            GeometryReader { geometry in
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        block(width: geometry.size.width * 0.55, height: 18)
-                        block(width: geometry.size.width * 0.35, height: 12)
-                    }
-                    Spacer(minLength: 0)
-                    block(width: 48, height: 14)
+        VStack(spacing: 24) {
+            VStack(spacing: 8) {
+                ForEach(Layer.allCases, id: \.self) { layer in
+                    garment(layer)
                 }
             }
-            .frame(height: 34)
-
-            SkeletonBlock(cornerRadius: 14)
-                .aspectRatio(0.84, contentMode: .fit)
-            SkeletonBlock(cornerRadius: 24).frame(height: 48)
+            .accessibilityHidden(true)
+            .onAppear { assembled = true }
+            .task(id: playing) {
+                guard playing else { return }
+                do { try await explore() } catch { /* The loader left the screen. */ }
+            }
+            Text("Putting your look together")
+                .font(.custom("Baskerville", size: 21, relativeTo: .title3))
+                .multilineTextAlignment(.center)
         }
-        .padding(.horizontal, 6)
-        .skeletonPulse()
-        .accessibilityHidden(true)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
     }
 
-    private func block(width: CGFloat, height: CGFloat) -> some View {
-        SkeletonBlock(cornerRadius: height / 2)
-            .frame(width: width, height: height)
+    // Pair two changes, then give the third a beat of its own. Sleep between
+    // transitions so there is no display timer running during the holds.
+    @MainActor private func explore() async throws {
+        try await Task.sleep(for: .milliseconds(1450))
+        var previous: Layer?
+        while !Task.isCancelled {
+            var order = Layer.allCases.shuffled()
+            if order.first == previous { order.swapAt(0, 1) }
+            let pairStart = Int.random(in: 0...1)
+            for (position, layer) in order.enumerated() {
+                try Task.checkCancellation()
+                let count = layer.pieces.count
+                let index = layer.rawValue
+                let next = (choices[index] + Int.random(in: 1..<count)) % count
+                withAnimation(.timingCurve(0.46, 0, 0.21, 1.13, duration: layer.duration)) {
+                    choices[index] = next
+                }
+                previous = layer
+                let hold = position == pairStart ? 0.14...0.29 : 1.06...1.72
+                try await Task.sleep(for: .seconds(layer.duration + Double.random(in: hold)))
+            }
+        }
     }
+
+    private func garment(_ layer: Layer) -> some View {
+        let piece = layer.pieces[choices[layer.rawValue]]
+        let ready = assembled || reduceMotion
+        let still = Glide(distance: layer.travel, progress: 0)
+        return ZStack {
+            Canvas { context, _ in
+                let ink = QuenyaTheme.webText
+                context.fill(piece.body, with: .color(ink.opacity(piece.tone)))
+                context.fill(piece.inset, with: .color(ink.opacity(0.48)))
+                context.stroke(piece.seams, with: .color(QuenyaTheme.webPhone.opacity(0.32)),
+                               style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round))
+            }
+            .frame(width: 120, height: layer.height)
+            .offset(y: layer == .top ? 124 - piece.hem : 0)
+            .id(piece.name)
+            .transition(.asymmetric(
+                insertion: .modifier(active: Glide(distance: layer.travel, progress: 1), identity: still),
+                removal: .modifier(active: Glide(distance: layer.travel, progress: -1), identity: still)
+            ))
+        }
+        .opacity(ready ? 1 : 0)
+        .offset(x: ready ? 0 : (layer == .top ? -48 : layer == .trousers ? 42 : 0),
+                y: ready || layer != .footwear ? 0 : 18)
+        .animation(reduceMotion ? nil : .smooth(duration: layer.duration, extraBounce: 0.08)
+            .delay(Double(layer.rawValue) * 0.13), value: assembled)
+    }
+
+    /// Signed distance from centre. Soften only in transit and leave the
+    /// final few points opaque for the slight return past the resting point.
+    private struct Glide: AnimatableModifier {
+        let distance: CGFloat
+        var progress: CGFloat
+        var animatableData: CGFloat {
+            get { progress }
+            set { progress = newValue }
+        }
+
+        func body(content: Content) -> some View {
+            let t = min(1, abs(progress))
+            let motion = 4 * t * (1 - t)
+            return content
+                .scaleEffect(1 - 0.08 * t)
+                .rotationEffect(.degrees(1.7 * motion * (progress < 0 ? -1 : 1)))
+                .blur(radius: 0.75 * motion)
+                .opacity(1 - pow(t, 3))
+                .offset(x: progress * distance, y: -4 * motion)
+        }
+    }
+
+    // Paths use SwiftUI's compact path notation on a common 120-point wide grid.
+    private struct Piece {
+        let name: String
+        let body, seams, inset: Path
+        let tone: Double
+        let hem: CGFloat
+
+        init(_ name: String, _ outline: String, _ stitching: String, inset: String? = nil, tone: Double = 0.82, hem: CGFloat = 124) {
+            self.name = name
+            self.tone = tone
+            self.hem = hem
+            body = Path(outline)!
+            seams = Path(stitching)!
+            self.inset = inset.map { Path($0)! } ?? Path()
+        }
+    }
+
+    private static let tops = [
+        Piece("Chore jacket",
+              "47 4 m 51 20 53 39 q 54 76 51 105 q 35 106 22 104 q 23 79 24 53 q 20 79 16 100 q 8 100 1 96 q 6 57 12 32 q 14 21 22 18 q 34 13 40 10 q h 73 4 m 69 20 67 39 q 66 76 69 105 q 85 106 98 104 q 97 79 96 53 q 100 79 104 100 q 112 100 119 96 q 114 57 108 32 q 106 21 98 18 q 86 13 80 10 q h",
+              "40 10 m 37 20 37 29 q 48 21 l 52 30 l 80 10 m 83 20 83 29 q 72 21 l 68 30 l 29 86 m 41 70 l 91 86 m 79 70 l 24 53 m 25 39 22 28 q 96 53 m 95 39 98 28 q 3 89 m 17 93 l 117 89 m 103 93 l 74 43 m 88 43 l 74 46 m 88 46 l",
+              inset: "47 4 m 60 14 73 4 q 69 20 67 39 q 66 76 68 99 q 60 101 52 99 q 54 76 53 39 q 51 20 47 4 q h", tone: 0.87, hem: 106),
+        Piece("Saddle shoulder knit",
+              "47 3 m 60 7 73 3 q 75 12 l 86 17 98 21 q 106 24 108 36 q 113 55 117 82 q 118 89 114 94 q 115 101 l 101 104 l 99 96 l 96 90 94 62 q 94 91 91 95 q 91 103 l 60 106 29 103 q 29 95 l 26 91 26 62 q 24 90 21 96 q 19 104 l 5 101 l 6 94 l 2 89 3 82 q 7 55 12 36 q 14 24 22 21 q 34 17 45 12 q h",
+              "45 12 m 60 21 75 12 q 42 14 m 29 20 24 33 q 78 14 m 91 20 96 33 q 29 95 m 60 98 91 95 q 6 94 m 20 97 l 114 94 m 100 97 l", tone: 0.68, hem: 105),
+        Piece("Walking coat",
+              "47 2 m 50 23 60 47 q 59 88 54 122 q 35 124 17 121 q 24 81 25 48 q 21 71 16 95 q 8 95 1 91 q 6 54 13 27 q 15 19 24 16 q 38 11 41 8 q h 73 2 m 70 23 60 47 q 61 88 66 122 q 85 124 103 121 q 96 81 95 48 q 99 71 104 95 q 112 95 119 91 q 114 54 107 27 q 105 19 96 16 q 82 11 79 8 q h",
+              "41 8 m 36 24 l 44 23 l 39 29 l 60 51 l 79 8 m 84 24 l 76 23 l 81 29 l 60 51 l 30 87 m 42 74 l 90 87 m 78 74 l 25 48 m 25 32 22 24 q 95 48 m 95 32 98 24 q 55 63 m 54 64 l 54 80 m 53 81 l",
+              inset: "47 2 m 60 8 73 2 q 70 23 60 47 q 50 23 47 2 q h", tone: 0.78),
+        Piece("Zip blouson",
+              "45 4 m 60 10 75 4 q 78 12 l 88 16 98 19 q 106 22 109 36 q 115 60 118 83 q 118 89 114 92 q 115 99 l 101 102 l 99 94 l 96 90 94 61 q 97 86 90 91 q 90 99 l 60 102 30 99 q 30 91 l 23 86 26 61 q 24 90 21 94 q 19 102 l 5 99 l 6 92 l 2 89 2 83 q 5 60 11 36 q 14 22 22 19 q 32 16 42 12 q h",
+              "42 12 m 60 25 78 12 q 60 19 m 60 100 l 30 91 m 60 94 90 91 q 33 65 m 45 80 l 87 65 m 75 80 l 6 92 m 21 95 l 99 95 m 114 92 l 26 61 m 28 38 22 25 q 94 61 m 92 38 98 25 q", tone: 0.9, hem: 101)
+    ]
+
+    private static let bottoms = [
+        Piece("Pleated trousers",
+              "32 1 m 88 1 l 94 16 94 44 q 96 118 l 65 120 l 60 39 l 55 120 l 24 118 l 26 44 l 26 16 32 1 q h",
+              "30 8 m 90 8 l 43 9 m 39 118 l 77 9 m 81 118 l 60 8 m 60 30 l 64 25 l 64 9 l 47 9 m 45 27 l 73 9 m 75 27 l", tone: 0.75),
+        Piece("Washed denim",
+              "32 1 m 88 1 l 96 30 89 116 q 66 117 l 60 42 l 54 117 l 31 116 l 24 30 32 1 q h",
+              "31 8 m 89 8 l 45 8 m 44 21 29 23 q 75 8 m 76 21 91 23 q 60 8 m 60 30 l 65 27 l 65 9 l 31 108 m 55 109 l 65 109 m 89 108 l", tone: 0.86),
+        Piece("Bootcut denim",
+              "33 1 m 87 1 l 91 23 89 64 q 90 91 99 118 q 82 121 66 120 q 60 42 l 54 120 l 38 121 21 118 q 30 91 31 64 q 29 23 33 1 q h",
+              "32 8 m 88 8 l 47 8 m 46 21 31 22 q 73 8 m 74 21 89 22 q 60 8 m 60 30 l 23 113 m 54 115 l 66 115 m 97 113 l")
+    ]
+
+    private static let shoes = [
+        Piece("Trail runner",
+              "4 20 m 5 15 15 15 q 25 13 33 5 q 37 2 40 8 q 45 11 51 6 q 55 9 56 21 q 55 26 l 41 26 l 35 24 l 27 27 l 10 27 l 4 26 4 20 q h 65 22 m 65 11 70 8 q 77 12 81 6 q 84 4 87 7 q 97 15 107 16 q 116 16 116 23 q 115 27 105 27 q 94 27 l 86 25 l 80 27 l 66 27 l h",
+              "5 20 m 14 24 33 20 q 54 20 l 66 21 m 86 20 101 23 q 115 22 l 17 15 m 24 21 l 23 12 m 30 19 l 29 10 m 36 16 l 48 9 m 42 19 l 97 14 m 90 20 l 91 11 m 84 18 l 72 10 m 77 20 l", tone: 0.89),
+        Piece("Chelsea boot",
+              "8 21 m 9 17 21 15 q 31 12 30 2 q 41 4 51 1 q 50 12 54 21 q 54 27 l 41 27 l 40 24 l 29 28 11 26 q 6 25 8 21 q h 66 21 m 69 12 68 2 q 78 5 89 2 q 89 13 100 16 q 114 18 111 24 q 108 28 87 26 q 80 24 l 79 27 l 66 27 l h",
+              "35 4 m 36 16 44 15 q 46 3 l 74 4 m 75 16 83 15 q 85 4 l 9 22 m 24 24 38 21 q 53 21 l 67 21 m 82 21 97 23 q 111 22 l"),
+        Piece("Penny loafer",
+              "12 20 m 13 16 24 16 q 30 16 35 11 q 43 17 50 11 q 54 15 53 26 q 43 26 l 42 23 l 28 27 14 25 q 10 24 12 20 q h 66 25 m 65 16 69 10 q 78 15 83 10 q 95 14 99 21 q 101 27 90 27 q 78 27 66 25 q h",
+              "12 22 m 27 24 42 21 q 53 21 l 29 15 m 35 21 l 32 13 m 38 20 l 71 13 m 78 22 92 20 q 80 20 m 87 12 l 83 21 m 90 14 l", tone: 0.91)
+    ]
 }
 
 private struct OutfitLayout: View {
@@ -644,7 +868,7 @@ private struct OutfitLayout: View {
         guard !rendering else { return }
         rendering = true
         previewError = nil
-        defer { rendering = false }
+        defer { rendering = false; Task { await state.refreshAllowances() } }
         do {
             let data = try await state.api.modelPreview(outfit: outfit, boardId: boardId)
             guard let image = UIImage(data: data) else {
@@ -708,11 +932,21 @@ private struct OutfitLayout: View {
                         if rendering {
                             ProgressView("Styling the model…")
                         } else {
-                            Button("Preview on AI model") {
-                                Task { await generatePreview(boardId: board.id) }
+                            let cached = state.allowances?.cachedPreviews?.contains {
+                                Set($0) == Set(outfit.pieces.map(\.id))
+                            } == true
+                            if !cached, let q = state.allowances?.previews {
+                                Text(q.remaining == 0 ? "New preview on \(q.resetLabel)" :
+                                    "\(q.remaining) of \(q.limit) model previews left this week")
+                                    .font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
                             }
-                            .font(.subheadline.weight(.medium))
-                            .frame(minHeight: 44)
+                            if cached || state.allowances?.previews.remaining != 0 {
+                                Button(cached ? "View model preview" : "Preview on AI model") {
+                                    Task { await generatePreview(boardId: board.id) }
+                                }
+                                .font(.subheadline.weight(.medium))
+                                .frame(minHeight: 44)
+                            }
                         }
                         if let previewError { Text(previewError).font(.caption) }
                     }
@@ -724,7 +958,7 @@ private struct OutfitLayout: View {
 
     private func garment(_ item: Item) -> some View {
         Button { open(item) } label: {
-            GarmentImage(item: item)
+            GarmentImage(item: item, inOutfit: true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
         }

@@ -530,7 +530,7 @@ def test_stylist_pool_lines_include_layer_roles_and_system_rules():
 
     assert "tee | top | base | - | £30 | graphic t-shirt" in content
     assert "bag | bag | - | - | £30 | tote bag" in content
-    assert PROMPT_VERSION == "2026-11-06.1"
+    assert PROMPT_VERSION == "2026-12-27.1"
     assert "one bottom plus exactly one base layer" in STYLIST_SYSTEM
     assert (
         "- Each outfit has one bottom plus exactly one base layer worn against "

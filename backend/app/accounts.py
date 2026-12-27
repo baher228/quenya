@@ -161,32 +161,41 @@ def rotate_invite(user_id: str) -> str:
     return token
 
 
-def _new_session(user_id: str) -> str:
-    db.init_db()
+def _insert_session(connection, user_id: str) -> str:
     session = secrets.token_urlsafe(32)
     now = db.now_iso()
-    with db.db_connection() as connection:
-        connection.execute(
-            """INSERT INTO auth_sessions
-               (token_hash,user_id,created_at,last_seen_at,revoked_at)
-               VALUES (?,?,?,?,NULL)""",
-            (_hash(session), user_id, now, now),
-        )
+    connection.execute(
+        """INSERT INTO auth_sessions
+           (token_hash,user_id,created_at,last_seen_at,revoked_at)
+           VALUES (?,?,?,?,NULL)""",
+        (_hash(session), user_id, now, now),
+    )
     return session
+
+
+def _new_session(user_id: str) -> str:
+    db.init_db()
+    with db.db_connection() as connection:
+        return _insert_session(connection, user_id)
 
 
 def redeem_invite(token: str, *, allow_tester: bool = True) -> str:
     db.init_db()
     with db.db_connection() as connection:
+        if hasattr(connection, "acquire_advisory_xact_lock"):
+            row_lock = " FOR UPDATE"
+        else:
+            connection.execute("BEGIN IMMEDIATE")
+            row_lock = ""
         row = connection.execute(
-            "SELECT * FROM users WHERE invite_hash=? AND revoked_at IS NULL", (_hash(token),)
+            "SELECT * FROM users WHERE invite_hash=? AND revoked_at IS NULL" + row_lock,
+            (_hash(token),),
         ).fetchone()
         if not row:
             raise ValueError("invalid invite")
         if row["role"] == "tester" and not allow_tester:
             raise TesterInviteNotAllowed("tester invites can only be opened in the app")
-        user_id = row["id"]
-    return _new_session(user_id)
+        return _insert_session(connection, row["id"])
 
 
 def _client_ip(request: Request) -> str:
@@ -243,6 +252,10 @@ def revoke_user(user_id: str) -> None:
     db.init_db()
     with db.db_connection() as connection:
         connection.execute("UPDATE users SET revoked_at=? WHERE id=?", (db.now_iso(), user_id))
+        connection.execute("DELETE FROM wardrobe_owned WHERE owner_id=?", (user_id,))
+        connection.execute("DELETE FROM member_photos WHERE owner_id=?", (user_id,))
+        connection.execute("DELETE FROM member_fit WHERE owner_id=?", (user_id,))
+        connection.execute("DELETE FROM beta_usage WHERE owner_id=?", (user_id,))
         connection.execute(
             "UPDATE auth_sessions SET revoked_at=? WHERE user_id=?",
             (db.now_iso(), user_id),

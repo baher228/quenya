@@ -280,18 +280,31 @@ struct RemoteImage: View {
 import Vision
 import CoreImage
 
+/// Keep the framing decision with the processed pixels, including on cache hits.
+final class GarmentRender: Sendable {
+    let image: UIImage
+    let isolated: Bool
+
+    init(original: UIImage, cutout: UIImage?) {
+        image = cutout ?? original
+        isolated = cutout != nil
+    }
+
+    func fillsCard(onSwipe: Bool) -> Bool { onSwipe && !isolated }
+}
+
 // Serialize segmentation so scrolling through a batch doesn't run several models at once.
 actor GarmentCutouts {
     static let shared = GarmentCutouts()
-    private let cache = NSCache<NSString, UIImage>()
+    private let cache = NSCache<NSString, GarmentRender>()
     private let context = CIContext()
 
-    func extract(_ image: UIImage, url: URL) -> UIImage {
-        guard let source = image.cgImage, !Task.isCancelled else { return image }
+    func extract(_ image: UIImage, url: URL) -> GarmentRender {
+        guard let source = image.cgImage, !Task.isCancelled else { return GarmentRender(original: image, cutout: nil) }
         // Swipe uses a larger image than the same item in a two-column outfit.
         let key = "\(url.absoluteString)|\(source.width)x\(source.height)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        let result = studioCutout(source) ?? foreground(source) ?? image
+        let result = GarmentRender(original: image, cutout: studioCutout(source) ?? foreground(source))
         cache.totalCostLimit = 32 * 1024 * 1024
         cache.setObject(result, forKey: key, cost: source.width * source.height * 4)
         return result
@@ -370,11 +383,21 @@ actor GarmentCutouts {
     }
 }
 
+// Report completion (including missing photos) from the actual rendered cutouts.
+struct ResolvedGarments: PreferenceKey {
+    static let defaultValue: Set<String> = []
+    static func reduce(value: inout Set<String>, nextValue: () -> Set<String>) {
+        value.formUnion(nextValue())
+    }
+}
+
 struct GarmentImage: View {
     let item: Item
     var pixelBucket = 800
+    var inOutfit = false
+    var swipeInset: CGFloat?
     @Environment(AppState.self) private var state
-    @State private var result: UIImage?
+    @State private var result: GarmentRender?
     @State private var loadedKey: String?
 
     var body: some View {
@@ -383,25 +406,44 @@ struct GarmentImage: View {
         ZStack {
             if loadedKey == key || url == nil {
                 if let result, loadedKey == key {
-                    Image(uiImage: result).resizable().scaledToFit()
-                        .shadow(color: .black.opacity(0.12), radius: 3, y: 3)
+                    if result.fillsCard(onSwipe: swipeInset != nil) {
+                        GeometryReader { frame in
+                            Image(uiImage: result.image).resizable().scaledToFill()
+                                .frame(width: frame.size.width, height: frame.size.height)
+                                .clipped()
+                        }
+                    } else {
+                        Image(uiImage: result.image).resizable().scaledToFit()
+                            .padding(swipeInset ?? 0)
+                            .shadow(color: .black.opacity(0.12), radius: 3, y: 3)
+                    }
                 } else {
                     Image(systemName: "photo.badge.exclamationmark")
                         .foregroundStyle(QuenyaTheme.muted)
                         .accessibilityLabel("Photo unavailable")
                 }
+            } else if inOutfit {
+                if let preview = ImageCache.shared.preview(for: item.imagePreview) {
+                    Image(uiImage: preview).resizable().scaledToFit()
+                } else {
+                    Text(item.title).font(.caption).lineLimit(2)
+                        .multilineTextAlignment(.center).foregroundStyle(QuenyaTheme.muted)
+                }
             } else if url != nil {
-                RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
+                RemoteImage(path: item.imagePath, contentMode: swipeInset == nil ? .fit : .fill,
+                            preview: item.imagePreview)
             } else {
                 ProgressView().tint(QuenyaTheme.muted)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .preference(key: ResolvedGarments.self,
+                    value: inOutfit && (loadedKey == key || url == nil) ? [item.id] : [])
         .task(id: key) {
             guard let url, loadedKey != key else { return }
             let image = await ImageCache.shared.load(url, pixelBucket: pixelBucket)
             guard !Task.isCancelled else { return }
-            var processed: UIImage?
+            var processed: GarmentRender?
             if let image { processed = await GarmentCutouts.shared.extract(image, url: url) }
             guard !Task.isCancelled else { return }
             result = processed

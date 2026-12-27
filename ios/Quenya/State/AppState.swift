@@ -9,7 +9,12 @@ enum AuthPhase: Equatable {
 }
 
 enum AppTab: String, CaseIterable, Codable, Identifiable {
-    case brief, swipe, outfits, find, taste
+    case brief, swipe, outfits, wardrobe, taste
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ["find", "profile"].contains(raw) ? .wardrobe : AppTab(rawValue: raw) ?? .brief
+    }
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
@@ -18,7 +23,7 @@ enum AppTab: String, CaseIterable, Codable, Identifiable {
         case .brief: "list.clipboard"
         case .swipe: "rectangle.portrait.on.rectangle.portrait.angled"
         case .outfits: "hanger"
-        case .find: "magnifyingglass"
+        case .wardrobe: "tshirt"
         case .taste: "slider.horizontal.3"
         }
     }
@@ -27,6 +32,13 @@ enum AppTab: String, CaseIterable, Codable, Identifiable {
 enum BriefMode: Equatable {
     case new
     case edit
+}
+
+private struct OutfitActionKey: Hashable {
+    let styleID: String
+    let count: Int
+    let lockedIDs: [String]
+    let excludedIDs: [String]
 }
 
 struct ToastMessage: Identifiable {
@@ -43,12 +55,14 @@ private struct VerdictAttempt {
 }
 
 enum PresentedSheet: Identifiable {
+    case profile
     case item(Item)
     case reject(Outfit, boardId: String)
     case photo(UploadResult)
 
     var id: String {
         switch self {
+        case .profile: "profile"
         case .item(let item): "item-\(item.id)"
         case .reject(let outfit, _): "reject-\(outfit.id)"
         case .photo(let upload): "photo-\(upload.uploadId)"
@@ -62,6 +76,7 @@ final class AppState {
     private(set) var api: APIClient
     private let tokenStore: TokenStore
     @ObservationIgnored private var pendingSwipes: [String: [UUID: Task<Void, Never>]] = [:]
+    @ObservationIgnored private var pendingOutfitActionIDs: [OutfitActionKey: String] = [:]
     private var launchID = UUID()
     private var boardsRefreshID = UUID()
     private var tasteRefreshID = UUID()
@@ -78,8 +93,48 @@ final class AppState {
 
     var authPhase: AuthPhase = .loading
     var user: User?
+    var fitProfile: FitProfile?
+    var loginEnabled = false
+
+    private var newBrief: Brief {
+        var brief = Brief.default
+        brief.text = ""
+        brief.sizes = sizesWithFitDefaults(brief.sizes)
+        return brief
+    }
+
+    private func sizesWithFitDefaults(_ sizes: Sizes) -> Sizes {
+        guard let fit = fitProfile?.details else { return sizes }
+        var result = sizes
+        let defaults = Brief.default.sizes
+        if result.tops == defaults.tops, !fit.tops.isEmpty { result.tops = fit.tops }
+        if result.waist == defaults.waist, !fit.waist.isEmpty { result.waist = fit.waist }
+        if result.shoes == defaults.shoes, !fit.shoes.isEmpty { result.shoes = fit.shoes }
+        return result
+    }
+
+    func refreshFit() async {
+        guard let id = user?.id else { return }
+        await busy.run("fit." + id) { try await self.loadFit() }
+    }
+
+    func loadFit() async throws {
+        guard let id = user?.id else { return }
+        let result = try await api.fit()
+        guard user?.id == id, !Task.isCancelled else { return }
+        fitProfile = result
+        if briefMode == .new { currentBrief.sizes = sizesWithFitDefaults(currentBrief.sizes) }
+    }
+
+    func updateFitDetails(_ details: FitDetails) {
+        fitProfile?.details = details
+        if briefMode == .new { currentBrief.sizes = sizesWithFitDefaults(currentBrief.sizes) }
+    }
     var boards: [Board] = []
     var taste: TasteState?
+    private(set) var switchingStyle: Board?
+    private(set) var refreshingTaste = false
+    var failedStyle: Board?
     var outfits: [Outfit] {
         get {
             guard let styleId = activeBoard?.id else { return [] }
@@ -120,6 +175,25 @@ final class AppState {
             cache.update(styleId) { $0.deck = newValue }
         }
     }
+    var allowances: BetaAllowances?
+    var canBuild: Bool { allowances?.outfits.remaining != 0 }
+    var buildTitle: String {
+        allowances?.outfits.remaining == 1 ? "Build last outfit" : "Build outfit"
+    }
+    var swipeLimitReached: Bool { allowances?.swipes.remaining == 0 }
+    @ObservationIgnored private var allowanceRequest = UUID()
+
+    func refreshAllowances() async {
+        guard let owner = user?.id else { return }
+        let request = UUID()
+        allowanceRequest = request
+        guard let next = try? await api.allowances(), user?.id == owner,
+              allowanceRequest == request else { return }
+        let wasEmpty = swipeLimitReached
+        allowances = next
+        if wasEmpty && !swipeLimitReached { await ensureDeck() }
+    }
+
     var swipedCount: Int {
         guard let styleId = activeBoard?.id else { return 0 }
         return cache.snapshot(for: styleId).swiped
@@ -152,6 +226,12 @@ final class AppState {
     var presentedSheet: PresentedSheet?
     var outfitError: String?
     var outfitLoading = false
+
+    var canRetryBuild: Bool {
+        guard let styleID = activeBoard?.id else { return false }
+        let key = OutfitActionKey(styleID: styleID, count: 1, lockedIDs: [], excludedIDs: [])
+        return pendingOutfitActionIDs[key] != nil
+    }
 
     var activeBoard: Board? { boards.first(where: \.active) }
     var currentVersion: Int? { taste?.current?.version }
@@ -251,10 +331,17 @@ final class AppState {
             authPhase = .signedOut("Paste a valid invite link or token.")
             return
         }
-        guard !busy.isBusy("auth.invite") else { return }
+        await authenticate { try await self.api.invite(token) }
+    }
+
+    func authenticate(_ login: @escaping () async throws -> AuthResult) async {
+        guard authPhase != .signedIn, tokenStore.token() == nil, !busy.isBusy("auth.invite") else { return }
         let completed = await busy.run("auth.invite") {
-            let result = try await self.api.invite(token)
+            let result = try await login()
             self.tokenStore.save(result.token)
+            guard self.tokenStore.token() == result.token else {
+                throw APIError(status: 0, message: "Couldn’t save your sign-in securely.", requestIds: [])
+            }
             let redeemedUser = try await self.api.me()
             if self.cache.userId != nil && self.cache.userId != redeemedUser.id {
                 await self.cache.flush()
@@ -301,9 +388,10 @@ final class AppState {
     func deleteAccount() async {
         guard !busy.isBusy("auth.delete") else { return }
         await cache.flush()
-        await busy.run("auth.delete") {
+        let deleted = await busy.run("auth.delete") {
             _ = try await self.api.deleteAccount()
         }
+        guard deleted else { return }
         tokenStore.clear()
         cache.clear()
         resetPerUserState()
@@ -346,6 +434,8 @@ final class AppState {
         let requestStyleId = styleId ?? activeBoard?.id
         let requestID = UUID()
         tasteRefreshID = requestID
+        refreshingTaste = true
+        defer { if tasteRefreshID == requestID { refreshingTaste = false } }
         do {
             let result = try await api.taste(boardId: requestStyleId)
             guard !Task.isCancelled,
@@ -375,35 +465,58 @@ final class AppState {
             currentBrief = board.brief.merged()
         } else if tab == .brief {
             briefMode = .new
-            currentBrief = Brief.default
-            currentBrief.text = ""
+            currentBrief = newBrief
         }
     }
 
     func startNewStyle() {
         guard canCreateStyle else { return }
         briefMode = .new
-        currentBrief = Brief.default
-        currentBrief.text = ""
+        currentBrief = newBrief
         selectedTab = .brief
     }
 
     func activate(_ board: Board) async -> Bool {
-        let changed = activeBoard?.id != board.id
-        let key = "style.activate.\(board.id)"
-        guard !creatingBrief, !busy.active.contains(where: { $0.hasPrefix("style.activate.") }) else { return false }
-        let activated = await busy.run(key) {
-            if !board.active { _ = try await self.api.activate(board.id) }
+        guard !creatingBrief, switchingStyle == nil,
+              let target = boards.first(where: { $0.id == board.id }) else { return false }
+        failedStyle = nil
+        for key in busy.errors.keys where key.hasPrefix("style.activate.") { busy.clearError(key) }
+        guard activeBoard?.id != target.id else {
+            if briefMode == .new { currentBrief = target.brief.merged() }
+            return true
         }
-        guard activated else { return false }
+
+        let key = "style.activate.\(target.id)"
+        switchingStyle = target
+        defer { switchingStyle = nil }
+        let requestUser = user?.id
+        var selected = target
+        let activated = await busy.run(key) {
+            if !target.active {
+                selected = try await self.api.activate(target.id).board
+                guard selected.id == target.id else {
+                    throw APIError(status: 0, message: "Couldn’t switch styles.", requestIds: [])
+                }
+            }
+        }
+        guard user?.id == requestUser, boards.contains(where: { $0.id == target.id }) else { return false }
+        guard activated else {
+            if busy.error(key) != nil { failedStyle = target }
+            return false
+        }
+        // Ignore any older list response and never save the previous style's taste under this one.
+        boardsRefreshID = UUID()
         boards = boards.map { current in
-            var updated = current
-            updated.active = current.id == board.id
+            var updated = current.id == selected.id ? selected : current
+            updated.active = current.id == selected.id
             return updated
         }
-        currentBrief = board.brief.merged()
+        taste = nil
+        tasteUpdateError = nil
+        toast = nil
+        currentBrief = selected.brief.merged()
+        boardChanged(refreshList: false)
         saveSessionSnapshot()
-        if changed { boardChanged() }
         return true
     }
 
@@ -514,6 +627,8 @@ final class AppState {
             cancelDeckFetch()
         }
         let snapshot = cache.snapshot(for: styleId)
+        if let left = allowances?.swipes.remaining, left <= snapshot.deck.count && !force { return nil }
+        guard !swipeLimitReached else { return nil }
         guard force || snapshot.deck.count <= Self.deckRefillThreshold else { return nil }
         let excluded = snapshot.deck.map(\.id) + Array(snapshot.sentSwipeIds.suffix(24))
         let requestID = UUID()
@@ -538,7 +653,9 @@ final class AppState {
 
         do {
             guard !Task.isCancelled, cache.userId == userId else { return }
-            let result = try await api.deck(n: Self.deckPageSize, boardId: styleId, excludeIds: excluded)
+            let available = (allowances?.swipes.remaining ?? 100) - cache.snapshot(for: styleId).deck.count
+            guard available > 0 else { return }
+            let result = try await api.deck(n: min(Self.deckPageSize, available), boardId: styleId, excludeIds: excluded)
             guard !Task.isCancelled,
                   deckLoadID == requestID,
                   cache.userId == userId,
@@ -573,8 +690,10 @@ final class AppState {
     }
 
     func commitSwipe(_ item: Item, liked: Bool) {
-        guard let styleId = activeBoard?.id, let userId = cache.userId,
+        guard !swipeLimitReached, let styleId = activeBoard?.id, let userId = cache.userId,
               cache.snapshot(for: styleId).deck.contains(where: { $0.id == item.id }) else { return }
+        allowanceRequest = UUID()
+        if let left = allowances?.swipes.remaining { allowances?.swipes.remaining = max(0, left - 1) }
         recordSwipe(item, styleId: styleId)
         startDeckFetch(for: styleId)
         let id = UUID()
@@ -605,6 +724,10 @@ final class AppState {
                 updatedTaste.counts["swipes_since_update"] = result.swipesSinceUpdate
                 taste = updatedTaste
             }
+            if let returned = result.swipes, let local = allowances?.swipes,
+               local.resetsAt != returned.resetsAt || returned.remaining < local.remaining {
+                allowances?.swipes = returned
+            }
             if result.updateDue && !updating { await runUpdate(styleId: styleId) }
         } catch {
             guard cache.userId == userId else { return }
@@ -615,6 +738,7 @@ final class AppState {
                 }
                 snapshot.swiped = max(0, snapshot.swiped - 1)
             }
+            await refreshAllowances()
             showToast("Swipe not saved", lines: [error.localizedDescription])
         }
     }
@@ -639,9 +763,16 @@ final class AppState {
         guard let styleId = activeBoard?.id else { return }
         await finishSwipes(styleId)
         guard activeBoard?.id == styleId else { return }
-        async let tasteUpdate: Void = runUpdate(styleId: styleId)
+        if allowances == nil {
+            await refreshAllowances()
+        }
+        if allowances == nil {
+            async let legacyRefresh: Void = runUpdate(styleId: styleId)
+            await buildOutfits()
+            await legacyRefresh
+            return
+        }
         await buildOutfits()
-        await tasteUpdate
     }
 
     func dismissTasteUpdateError() { tasteUpdateError = nil }
@@ -693,7 +824,7 @@ final class AppState {
         }
     }
 
-    private func finishSwipes(_ styleId: String) async {
+    func finishSwipes(_ styleId: String) async {
         while let task = pendingSwipes[styleId]?.values.first {
             await task.value
         }
@@ -723,8 +854,14 @@ final class AppState {
 
     func buildOutfits() async {
         guard let styleId = activeBoard?.id else { return }
+        let actionKey = OutfitActionKey(styleID: styleId, count: 1, lockedIDs: [], excludedIDs: [])
+        guard canBuild || pendingOutfitActionIDs[actionKey] != nil else {
+            setTab(.outfits)
+            return
+        }
         await finishSwipes(styleId)
         guard activeBoard?.id == styleId, !busy.isBusy("outfits.build") else { return }
+        let actionID = outfitActionID(for: actionKey)
         let requestID = UUID()
         outfitBuildID = requestID
         selectedTab = .outfits
@@ -735,16 +872,34 @@ final class AppState {
         }
         let completed = await busy.run("outfits.build") {
             try await self.runOutfitGeneration(styleId: styleId, busyKey: "outfits.build") { generation in
-                guard let next = try await self.api.outfits(count: 1, boardId: styleId).outfits.first else {
-                    throw APIError(status: 409, message: "No new outfit available. Try another swipe.", requestIds: [])
+                let response: OutfitsResponse
+                do {
+                    response = try await self.api.outfits(
+                        count: 1,
+                        boardId: styleId,
+                        actionId: actionID
+                    )
+                } catch {
+                    if (error as? APIError)?.terminalOutfitJobFailure == true {
+                        self.completeOutfitAction(actionKey)
+                    }
+                    throw error
                 }
                 guard !Task.isCancelled,
                       self.outfitBuildID == requestID,
                       self.isCurrentOutfitGeneration(styleId: styleId, generation: generation) else { return }
+                self.completeOutfitAction(actionKey)
+                guard let next = response.outfits.first else {
+                    throw APIError(status: 409, message: "No new outfit available. Try another swipe.", requestIds: [])
+                }
                 self.cache.update(styleId) { $0.outfits = [next] }
             }
         }
-        if !completed { outfitError = busy.error("outfits.build") }
+        await refreshAllowances()
+        guard outfitBuildID == requestID else { return }
+        if !completed && (canBuild || canRetryBuild) {
+            outfitError = busy.error("outfits.build")
+        }
     }
 
     func runOutfitGeneration(
@@ -768,6 +923,42 @@ final class AppState {
 
     func isCurrentOutfitGeneration(styleId: String, generation: UUID) -> Bool {
         outfitGenerations[styleId] == generation
+    }
+
+    func canRetryRebuild(_ outfit: Outfit) -> Bool {
+        guard let styleID = activeBoard?.id else { return false }
+        let request = rebuildRequest(for: outfit, styleID: styleID)
+        let key = OutfitActionKey(
+            styleID: styleID,
+            count: 1,
+            lockedIDs: request.lockedIDs,
+            excludedIDs: request.excludedIDs
+        )
+        return pendingOutfitActionIDs[key] != nil
+    }
+
+    private func rebuildRequest(
+        for outfit: Outfit,
+        styleID: String
+    ) -> (lockedIDs: [String], excludedIDs: [String]) {
+        let snapshot = cache.snapshot(for: styleID)
+        let lockedIDs = snapshot.locked[outfit.id] ?? []
+        let otherPieces = snapshot.outfits
+            .filter { $0.id != outfit.id }
+            .flatMap { $0.pieces.map(\.id) }
+        let excludedIDs = outfit.pieces.map(\.id).filter { !lockedIDs.contains($0) } + otherPieces
+        return (lockedIDs, excludedIDs)
+    }
+
+    private func outfitActionID(for key: OutfitActionKey) -> String {
+        if let actionID = pendingOutfitActionIDs[key] { return actionID }
+        let actionID = UUID().uuidString
+        pendingOutfitActionIDs[key] = actionID
+        return actionID
+    }
+
+    private func completeOutfitAction(_ key: OutfitActionKey) {
+        pendingOutfitActionIDs.removeValue(forKey: key)
     }
 
     @discardableResult
@@ -798,31 +989,52 @@ final class AppState {
     @discardableResult
     func rebuildOutfit(_ outfit: Outfit, styleId: String) async -> Bool {
         let key = "outfit.\(outfit.id).rebuild"
-        return await busy.run(key) {
-            let snapshot = self.cache.snapshot(for: styleId)
-            let keep = snapshot.locked[outfit.id] ?? []
-            let otherPieces = snapshot.outfits.filter { $0.id != outfit.id }.flatMap { $0.pieces.map(\.id) }
-            let excluded = outfit.pieces.map(\.id).filter { !keep.contains($0) } + otherPieces
+        let request = rebuildRequest(for: outfit, styleID: styleId)
+        let actionKey = OutfitActionKey(
+            styleID: styleId,
+            count: 1,
+            lockedIDs: request.lockedIDs,
+            excludedIDs: request.excludedIDs
+        )
+        guard canBuild || pendingOutfitActionIDs[actionKey] != nil else { return false }
+        let actionID = outfitActionID(for: actionKey)
+        let buildID = UUID()
+        outfitBuildID = buildID
+        outfitLoading = true
+        defer { if outfitBuildID == buildID { outfitLoading = false } }
+        let completed = await busy.run(key) {
             try await self.runOutfitGeneration(styleId: styleId, busyKey: key) { generation in
-                let response = try await self.api.outfits(
-                    count: 1,
-                    lockedIds: keep,
-                    excludeIds: excluded,
-                    boardId: styleId
-                )
-                guard let next = response.outfits.first else {
-                    throw APIError(status: 409, message: "No outfit fits those locks and your budget. Unlock a piece and retry.", requestIds: [])
+                let response: OutfitsResponse
+                do {
+                    response = try await self.api.outfits(
+                        count: 1,
+                        lockedIds: request.lockedIDs,
+                        excludeIds: request.excludedIDs,
+                        boardId: styleId,
+                        actionId: actionID
+                    )
+                } catch {
+                    if (error as? APIError)?.terminalOutfitJobFailure == true {
+                        self.completeOutfitAction(actionKey)
+                    }
+                    throw error
                 }
                 guard !Task.isCancelled,
                       self.isCurrentOutfitGeneration(styleId: styleId, generation: generation) else { return }
+                self.completeOutfitAction(actionKey)
+                guard let next = response.outfits.first else {
+                    throw APIError(status: 409, message: "No outfit fits those locks and your budget. Unlock a piece and retry.", requestIds: [])
+                }
                 self.cache.update(styleId) { snapshot in
-                    snapshot.locked[next.id] = keep
+                    snapshot.locked[next.id] = request.lockedIDs
                     if let index = snapshot.outfits.firstIndex(where: { $0.id == outfit.id }) {
                         snapshot.outfits[index] = next
                     }
                 }
             }
         }
+        await refreshAllowances()
+        return completed
     }
 
     func replace(_ old: Outfit, with next: Outfit, styleId: String) {
@@ -893,7 +1105,7 @@ final class AppState {
         return result
     }
 
-    func boardChanged() {
+    func boardChanged(refreshList: Bool = true) {
         cancelDeckFetch()
         outfitBuildID = UUID()
         for (styleId, tasks) in outfitTasks {
@@ -912,11 +1124,13 @@ final class AppState {
         outfitError = nil
         outfitLoading = false
         deckKey += 1
-        if let styleId = activeBoard?.id { startDeckFetch(for: styleId) }
+        if selectedTab == .swipe, let styleId = activeBoard?.id { startDeckFetch(for: styleId) }
+        let target = activeBoard?.id
+        refreshingTaste = true
         Task {
-            async let tasteTask = refreshTaste()
-            async let boardsTask = refreshBoards()
-            _ = await (tasteTask, boardsTask)
+            if refreshList { _ = await refreshBoards() }
+            guard refreshList || activeBoard?.id == target else { return }
+            _ = await refreshTaste()
         }
     }
 
@@ -944,8 +1158,7 @@ final class AppState {
             currentBrief = board.brief.merged()
         } else {
             briefMode = .new
-            currentBrief = Brief.default
-            currentBrief.text = ""
+            currentBrief = newBrief
         }
     }
 
@@ -965,11 +1178,17 @@ final class AppState {
     private func resetPerUserState() {
         for tasks in pendingSwipes.values { for task in tasks.values { task.cancel() } }
         pendingSwipes.removeAll()
+        pendingOutfitActionIDs.removeAll()
         stockWarnings.removeAll()
         boardsRefreshID = UUID()
         tasteRefreshID = UUID()
+        refreshingTaste = false
+        failedStyle = nil
         cancelDeckFetch()
+        allowances = nil
         user = nil
+        fitProfile = nil
+        loginEnabled = false
         boards = []
         taste = nil
         picking = true

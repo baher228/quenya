@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from threading import Barrier, get_ident
 from types import SimpleNamespace
 
@@ -258,6 +259,48 @@ def test_invite_rotation_sessions_revocation_and_logout_are_scoped(isolated_acco
         pass
     else:
         raise AssertionError("revoked user invite should be invalid")
+
+
+def test_invite_redemption_inserts_session_under_invite_row_lock(
+    isolated_accounts_db, monkeypatch
+):
+    user, invite = accounts.create_user("Serialized invite")
+    original_connection = db.db_connection
+    statements_by_connection = []
+
+    @contextmanager
+    def tracked_connection():
+        with original_connection() as connection:
+            statements = []
+            statements_by_connection.append(statements)
+
+            class TrackedConnection:
+                def execute(self, statement, parameters=()):
+                    statements.append(" ".join(statement.split()).upper())
+                    return connection.execute(statement, parameters)
+
+                def __getattr__(self, name):
+                    return getattr(connection, name)
+
+            yield TrackedConnection()
+
+    monkeypatch.setattr(db, "db_connection", tracked_connection)
+    session = accounts.redeem_invite(invite)
+    monkeypatch.setattr(db, "db_connection", original_connection)
+
+    assert len(statements_by_connection) == 1
+    statements = statements_by_connection[0]
+    assert statements[0] == "BEGIN IMMEDIATE"
+    select_index = next(
+        i for i, statement in enumerate(statements)
+        if statement.startswith("SELECT * FROM USERS")
+    )
+    insert_index = next(
+        i for i, statement in enumerate(statements)
+        if statement.startswith("INSERT INTO AUTH_SESSIONS")
+    )
+    assert select_index < insert_index
+    assert accounts.user_for_session(session)["id"] == user["id"]
 
 
 def test_users_only_see_and_activate_their_own_boards(isolated_accounts_db):

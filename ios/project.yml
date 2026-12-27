@@ -32,7 +32,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UIUserInterfaceStyle: Light
         QuenyaAPIBaseURL: $(QUENYA_API_BASE_URL)
-        NSPhotoLibraryUsageDescription: Choose inspiration photos to personalise your style.
+        NSPhotoLibraryUsageDescription: Choose style inspiration or private photos for your fit profile.
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:

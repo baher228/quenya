@@ -267,6 +267,7 @@ def test_outfit_prefetch_key_tracks_private_style_state(monkeypatch):
 def test_outfit_endpoint_claims_only_the_matching_prefetch(
     isolated_jobs_db, monkeypatch
 ):
+    monkeypatch.setenv("QUENYA_BETA_LIMITS", "0")
     owner, token = _user_and_profile("Prefetch")
     profile_id = f"profile-{owner['id']}"
     available_item_id = f"available-listing-{owner['id']}"
@@ -318,6 +319,7 @@ def test_outfit_endpoint_claims_only_the_matching_prefetch(
 def test_prefetch_starts_immediately_outside_worker_queue(
     isolated_jobs_db, monkeypatch
 ):
+    monkeypatch.setenv("QUENYA_BETA_LIMITS", "0")
     owner, _token = _user_and_profile("Immediate prefetch")
     profile_id = f"profile-{owner['id']}"
     db.save_taste_version(profile_id, 1, {"price_ceiling_gbp": 200}, {}, "taste")
@@ -358,6 +360,7 @@ def test_prefetch_starts_immediately_outside_worker_queue(
 def test_prefetch_quota_does_not_consume_outfit_request_quota(
     isolated_jobs_db, monkeypatch
 ):
+    monkeypatch.setenv("QUENYA_BETA_LIMITS", "0")
     owner, _token = _user_and_profile("Separate prefetch quota")
     profile_id = f"profile-{owner['id']}"
     db.save_taste_version(profile_id, 1, {"likes": {}}, {}, "taste")
@@ -389,6 +392,7 @@ def test_prefetch_quota_does_not_consume_outfit_request_quota(
 
 
 def test_prefetch_is_not_queued_when_rate_limited(isolated_jobs_db, monkeypatch):
+    monkeypatch.setenv("QUENYA_BETA_LIMITS", "0")
     owner, _token = _user_and_profile("Rate-limited prefetch")
     profile_id = f"profile-{owner['id']}"
     db.save_taste_version(profile_id, 1, {"likes": {}}, {}, "taste")

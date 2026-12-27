@@ -39,7 +39,32 @@ CREATE TABLE IF NOT EXISTS featured_outfits (
 );
 """
 
-SCHEMA = ORDER_SCHEMA + GALLERY_SCHEMA + """
+USAGE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS beta_usage (
+    owner_id TEXT NOT NULL, kind TEXT NOT NULL, period TEXT NOT NULL,
+    action_key TEXT NOT NULL, job_id TEXT, created_at TEXT NOT NULL, image BYTEA,
+    PRIMARY KEY(owner_id,kind,period,action_key)
+);
+"""
+
+WARDROBE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS wardrobe_owned (
+    owner_id TEXT NOT NULL, item_id TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY(owner_id, item_id)
+);
+"""
+
+MEMBER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS member_identities (
+    owner_id TEXT PRIMARY KEY, pool TEXT NOT NULL, subject TEXT NOT NULL, UNIQUE(pool,subject)
+);
+CREATE TABLE IF NOT EXISTS member_fit (owner_id TEXT PRIMARY KEY, details TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS member_photos (
+    owner_id TEXT NOT NULL, slot TEXT NOT NULL, photo BYTEA NOT NULL, PRIMARY KEY(owner_id,slot)
+);
+"""
+
+SCHEMA = WARDROBE_SCHEMA + MEMBER_SCHEMA + ORDER_SCHEMA + GALLERY_SCHEMA + USAGE_SCHEMA + """
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
     source TEXT NOT NULL,
@@ -2384,6 +2409,22 @@ def unconsumed_signals(profile_id: str) -> dict[str, list[dict[str, Any]]]:
     }
 
 
+def unconsumed_outfit_rejections(
+    profile_id: str, limit: int = 5
+) -> list[dict[str, Any]]:
+    """Return the newest explicit outfit rejections for the next outfit request."""
+    init_db()
+    with db_connection() as connection:
+        rows = connection.execute(
+            """SELECT title, reason FROM outfits
+               WHERE profile_id=? AND verdict='reject' AND consumed_version IS NULL
+                 AND reason IS NOT NULL AND TRIM(reason) != ''
+               ORDER BY created_at DESC,id DESC LIMIT ?""",
+            (profile_id, max(0, int(limit))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def explicit_history_lines(profile_id: str) -> list[str]:
     init_db()
     with db_connection() as connection:
@@ -2485,14 +2526,18 @@ def save_taste_version(
 
 def insert_swipe(profile_id: str, item_id: str, liked: bool) -> None:
     with db_connection() as connection:
-        connection.execute(
-            """INSERT INTO swipes (id, profile_id, item_id, liked, created_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (uuid.uuid4().hex, profile_id, item_id, int(liked), now_iso()),
-        )
-        connection.execute(
-            "UPDATE profiles SET updated_at=? WHERE id=?", (now_iso(), profile_id)
-        )
+        write_swipe(connection, profile_id, item_id, liked)
+
+
+def write_swipe(connection, profile_id, item_id, liked):
+    connection.execute(
+        """INSERT INTO swipes (id, profile_id, item_id, liked, created_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        (uuid.uuid4().hex, profile_id, item_id, int(liked), now_iso()),
+    )
+    connection.execute(
+        "UPDATE profiles SET updated_at=? WHERE id=?", (now_iso(), profile_id)
+    )
 
 
 def swipe_history(profile_id: str) -> dict[str, Any]:
@@ -2604,7 +2649,7 @@ def update_outfit_pieces(outfit_id: str, piece_ids: list[str], total_gbp: float)
 def set_outfit_verdict(outfit_id: str, verdict: str, reason: str | None) -> None:
     with db_connection() as connection:
         connection.execute(
-            "UPDATE outfits SET verdict=?, reason=? WHERE id=?",
+            "UPDATE outfits SET verdict=?, reason=?, consumed_version=NULL WHERE id=?",
             (verdict, reason, outfit_id),
         )
 
@@ -2734,7 +2779,7 @@ def update_outfit_verdict(
             "SELECT profile_id FROM outfits WHERE id=?", (outfit_id,)
         ).fetchone()
         connection.execute(
-            "UPDATE outfits SET verdict=?, reason=? WHERE id=?",
+            "UPDATE outfits SET verdict=?, reason=?, consumed_version=NULL WHERE id=?",
             (verdict, reason, outfit_id),
         )
         row = connection.execute("SELECT * FROM outfits WHERE id=?", (outfit_id,)).fetchone()

@@ -339,6 +339,21 @@ def _catalogue_filters(connection) -> None:
     )
 
 
+def _wardrobe(connection) -> None:
+    connection.execute(db.WARDROBE_SCHEMA)
+    connection.execute("ALTER TABLE wardrobe_owned ENABLE ROW LEVEL SECURITY")
+
+
+def _members(connection) -> None:
+    for statement in db.MEMBER_SCHEMA.split(";"):
+        if statement.strip():
+            connection.execute(statement)
+    # Supabase exposes public tables via its Data API. Only the backend table owner
+    # should read these tables. No anonymous or authenticated client policies.
+    for table in ("member_identities", "member_fit", "member_photos"):
+        connection.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+
+
 def _test_orders(connection) -> None:
     for statement in db.ORDER_SCHEMA.split(";"):
         if statement.strip():
@@ -355,6 +370,9 @@ MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0007_catalogue_filters", _catalogue_filters),
     ("0008_test_orders", _test_orders),
     ("0009_gallery", lambda connection: connection.execute(db.GALLERY_SCHEMA)),
+    ("0010_beta_usage", lambda connection: connection.execute(db.USAGE_SCHEMA)),
+    ("0011_members", _members),
+    ("0012_wardrobe", _wardrobe),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

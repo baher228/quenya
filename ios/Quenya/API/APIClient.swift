@@ -9,6 +9,20 @@ struct APIError: Error, LocalizedError {
     let status: Int
     let message: String
     let requestIds: [String]
+    let terminalOutfitJobFailure: Bool
+
+    init(
+        status: Int,
+        message: String,
+        requestIds: [String],
+        terminalOutfitJobFailure: Bool = false
+    ) {
+        self.status = status
+        self.message = message
+        self.requestIds = requestIds
+        self.terminalOutfitJobFailure = terminalOutfitJobFailure
+    }
+
     var errorDescription: String? { message }
 }
 
@@ -47,6 +61,28 @@ final class APIClient {
         try await post("/api/auth/invite", body: InviteBody(token: token))
     }
 
+    func signInOptions() async throws -> SignInOptions { try await get("/api/auth/options") }
+    func exchange(_ code: LoginCode) async throws -> AuthResult {
+        try await post("/api/auth/exchange", body: code)
+    }
+    func connect(_ code: LoginCode) async throws {
+        let _: [String: Bool] = try await post("/api/account/connect", body: code)
+    }
+    func fit() async throws -> FitProfile { try await get("/api/account/fit") }
+    func saveFit(_ details: FitDetails) async throws -> FitDetails {
+        try await put("/api/account/fit", body: details)
+    }
+    func photo(_ slot: FitSlot) async throws -> Data {
+        try await request(path: "/api/account/photos/" + slot.rawValue, method: "GET")
+    }
+    func changePhoto(_ slot: FitSlot, jpeg: Data?) async throws {
+        var req = try makeRequest(path: "/api/account/photos/" + slot.rawValue,
+                                  method: jpeg == nil ? "DELETE" : "PUT")
+        req.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        req.httpBody = jpeg
+        _ = try await send(req, as: Data.self)
+    }
+
     func me() async throws -> User { try await get("/api/me") }
     func logout() async throws -> [String: Bool] { try await postEmpty("/api/auth/logout") }
     func reset() async throws -> [String: Bool] { try await postEmpty("/api/reset") }
@@ -59,6 +95,8 @@ final class APIClient {
     func updateBrief(boardId: String, brief: Brief) async throws -> ProfileResult {
         try await put("/api/boards/\(escaped(boardId))/brief", body: BriefBody(brief: brief))
     }
+
+    func allowances() async throws -> BetaAllowances { try await get("/api/allowances") }
 
     func boards() async throws -> [Board] { try await get("/api/boards") }
     func activate(_ id: String) async throws -> BoardEnvelope {
@@ -100,11 +138,13 @@ final class APIClient {
         count: Int,
         lockedIds: [String] = [],
         excludeIds: [String] = [],
-        boardId: String? = nil
+        boardId: String? = nil,
+        actionId: String = UUID().uuidString
     ) async throws -> OutfitsResponse {
         let acceptedData = try await postData(
             "/api/outfits/jobs",
             body: OutfitRequestBody(
+                actionId: actionId,
                 count: count,
                 lockedIds: lockedIds,
                 excludeIds: excludeIds,
@@ -149,7 +189,11 @@ final class APIClient {
                     withJSONObject: ["detail": detail],
                     options: [.fragmentsAllowed]
                 )
-                throw apiError(data: errorData, status: statusCode)
+                throw apiError(
+                    data: errorData,
+                    status: statusCode,
+                    terminalOutfitJobFailure: true
+                )
             default:
                 continue
             }
@@ -411,7 +455,11 @@ final class APIClient {
     }
     #endif
 
-    private func apiError(data: Data, status: Int) -> APIError {
+    private func apiError(
+        data: Data,
+        status: Int,
+        terminalOutfitJobFailure: Bool = false
+    ) -> APIError {
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let detail: Any?
         if let root, let value = root["detail"] {
@@ -427,7 +475,12 @@ final class APIClient {
             message = object["error"] as? String ?? message
             requestIds = object["request_ids"] as? [String] ?? []
         }
-        return APIError(status: status, message: message, requestIds: requestIds)
+        return APIError(
+            status: status,
+            message: message,
+            requestIds: requestIds,
+            terminalOutfitJobFailure: terminalOutfitJobFailure
+        )
     }
 
     private func escaped(_ value: String) -> String {
@@ -442,6 +495,7 @@ private struct BriefBody: Encodable { var brief: Brief }
 private struct SwipeBody: Encodable { var itemId: String; var liked: Bool; var boardId: String? }
 private struct TasteUpdateBody: Encodable { var boardId: String }
 private struct OutfitRequestBody: Encodable {
+    var actionId: String
     var count: Int
     var lockedIds: [String]
     var excludeIds: [String]
@@ -483,7 +537,29 @@ private struct CorrectRouteBody: Encodable {
 private struct ItemList: Decodable { var items: [Item] }
 private struct OutfitEnvelope: Decodable { var outfit: Outfit }
 struct BoardEnvelope: Decodable { var board: Board }
-struct SwipeResult: Decodable { var swipesSinceUpdate: Int; var updateDue: Bool }
+struct BetaAllowance: Decodable {
+    var remaining: Int
+    let limit: Int
+    let resetsAt: String
+
+    var date: Date? { ISO8601DateFormatter().date(from: resetsAt) }
+    var resetLabel: String {
+        date?.formatted(.dateTime.weekday(.wide).hour().minute()) ?? "the next reset"
+    }
+}
+
+struct BetaAllowances: Decodable {
+    var swipes: BetaAllowance
+    var outfits: BetaAllowance
+    var previews: BetaAllowance
+    var cachedPreviews: [[String]]?
+}
+
+struct SwipeResult: Decodable {
+    var swipesSinceUpdate: Int
+    var updateDue: Bool
+    var swipes: BetaAllowance?
+}
 struct VerdictResult: Decodable { var outfit: Outfit; var taste: TasteVersion? }
 struct TagCorrectionResult: Decodable { var tags: ItemTags?; var requestId: String?; var taste: TasteVersion? }
 struct AssignmentResult: Decodable { var board: Board; var taste: TasteVersion? }
@@ -492,5 +568,38 @@ struct RouteCorrectionResult: Decodable { var route: Route; var board: Board; va
 private extension Data {
     mutating func appendUTF8(_ string: String) {
         append(Data(string.utf8))
+    }
+}
+
+enum WardrobeSection: String, CaseIterable {
+    case outfits, saved, owned
+}
+
+struct WardrobePage: Decodable {
+    let items: [Item]
+    let ownedIds: [String]
+    let outfits: [Outfit]
+    let nextOffset: Int?
+}
+
+private struct OwnershipChange: Encodable {
+    let itemId: String
+    let owned: Bool
+}
+
+extension APIClient {
+    func wardrobe(_ section: WardrobeSection, offset: Int) async throws -> WardrobePage {
+        try await get("/api/account/wardrobe?section=\(section.rawValue)&offset=\(offset)")
+    }
+
+    func setOwned(_ item: Item, owned: Bool) async throws {
+        try await setOwned(itemId: item.id, owned: owned)
+    }
+
+    func setOwned(itemId: String, owned: Bool) async throws {
+        let _: [String: Bool] = try await put(
+            "/api/account/wardrobe",
+            body: OwnershipChange(itemId: itemId, owned: owned)
+        )
     }
 }

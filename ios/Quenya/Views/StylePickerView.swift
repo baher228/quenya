@@ -6,13 +6,13 @@ struct StylePickerView: View {
     @State private var tapCount = 0
 
     private var activating: Bool {
-        state.boards.contains { state.busy.isBusy("style.activate.\($0.id)") }
+        state.switchingStyle != nil
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                H1(text: "Which style today?")
+                HStack { H1(text: "Which style today?"); Spacer(); ProfileButton() }
                 if state.boards.isEmpty {
                     Text("Start with a brief.")
                         .font(.system(size: 15))
@@ -51,7 +51,7 @@ struct StylePickerView: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(activating && !state.busy.isBusy(key))
-                            .accessibilityLabel(state.busy.isBusy(key) ? "Loading" : board.label)
+                            .accessibilityLabel(state.busy.isBusy(key) ? "Switching to \(board.label)" : board.label)
                             .accessibilityAddTraits(board.active ? .isSelected : [])
                             .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
                             if board.id != state.boards.last?.id || state.canCreateStyle {

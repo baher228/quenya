@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException, Response
 
-from app import images, rate_limit
+from app import allowances, images, rate_limit
 
 
 def available(pieces: list[dict]) -> bool:
@@ -29,8 +29,24 @@ def available(pieces: list[dict]) -> bool:
 def render(owner: str, pieces: list[dict]) -> Response:
     if not available(pieces):
         raise HTTPException(409, "Model preview unavailable for these pieces.")
+    def generate():
+        return _generate(owner, pieces)
+
+    if allowances.enabled():
+        data = allowances.preview(owner, [p["id"] for p in pieces], generate)
+    else:
+        data = generate()
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+def _generate(owner, pieces):
     if rate_limit.check_and_hit(f"look:{owner}", limit=5, window_seconds=86400):
         raise HTTPException(429, "Daily preview limit reached. Try again tomorrow.")
+    if allowances.enabled() and rate_limit.check_and_hit(
+        "look:global:beta", limit=int(os.getenv("QUENYA_BETA_PREVIEW_DAILY_CAP", "100")),
+        window_seconds=86400,
+    ):
+        raise HTTPException(503, "Previews are busy. Your allowance is unchanged.")
     image_references = []
     for item in pieces:
         image_url = item.get("image_url") or ""
@@ -64,4 +80,4 @@ def render(owner: str, pieces: list[dict]) -> Response:
             raise ValueError("Expected JPEG")
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, binascii.Error):
         raise HTTPException(502, "Preview unavailable. Your outfit is unchanged.") from None
-    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+    return data

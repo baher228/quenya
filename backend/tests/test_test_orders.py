@@ -307,7 +307,11 @@ def test_private_history_and_model_preview(beta, monkeypatch):
         result = client.post(url, headers=tester, json=ids)
         assert result.status_code == 200
         assert result.headers["content-type"] == "image/jpeg"
-    assert client.post(url, headers=tester, json=ids).status_code == 429
+    # Reopening the same Look never contacts the provider or spends another slot.
+    monkeypatch.setattr(look_preview.httpx, "post", lambda *_a, **_kw: pytest.fail("cache miss"))
+    assert client.post(url, headers=tester, json=ids).status_code == 200
+    assert client.get("/api/allowances", headers=tester).json()["previews"]["remaining"] == 0
+
 
     with db.db_connection() as connection:
         connection.execute("DELETE FROM items WHERE id='jacket'")
