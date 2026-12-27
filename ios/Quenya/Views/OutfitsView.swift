@@ -76,7 +76,11 @@ struct OutfitsView: View {
     private var outfitList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if !state.canBuild, let quota = state.allowances?.outfits {
+                if state.canRetryBuild {
+                    ErrorPanel(
+                        message: state.outfitError ?? "Check the pending outfit request again."
+                    ) { Task { await state.buildOutfits() } }
+                } else if !state.canBuild, let quota = state.allowances?.outfits {
                     Text("New outfits on \(quota.resetLabel). Your saved outfits and swaps are still available.")
                         .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                 } else if let error = state.outfitError {
@@ -224,7 +228,7 @@ struct OutfitsView: View {
                         .padding(.horizontal, 16).frame(minHeight: 44)
                         .overlay(Capsule().stroke(QuenyaTheme.webLine2))
                 }
-                .disabled(busy || !state.canBuild)
+                .disabled(busy || (!state.canBuild && !state.canRetryRebuild(outfit)))
                 Spacer()
                 historyButton.disabled(busy)
                 Menu {
@@ -285,7 +289,8 @@ struct OutfitsView: View {
                 }
                 compactButton(
                     keep.isEmpty ? "Rebuild" : "Rebuild around locks",
-                    disabled: outfitActionBusy(outfit) || !state.canBuild,
+                    disabled: outfitActionBusy(outfit)
+                        || (!state.canBuild && !state.canRetryRebuild(outfit)),
                     busy: state.busy.isBusy(rebuildKey(outfit))
                 ) {
                     guard let styleId = state.activeBoard?.id else { return }

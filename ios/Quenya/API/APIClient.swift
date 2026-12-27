@@ -124,11 +124,13 @@ final class APIClient {
         count: Int,
         lockedIds: [String] = [],
         excludeIds: [String] = [],
-        boardId: String? = nil
+        boardId: String? = nil,
+        actionId: String = UUID().uuidString
     ) async throws -> OutfitsResponse {
         let acceptedData = try await postData(
             "/api/outfits/jobs",
             body: OutfitRequestBody(
+                actionId: actionId,
                 count: count,
                 lockedIds: lockedIds,
                 excludeIds: excludeIds,
@@ -466,7 +468,7 @@ private struct BriefBody: Encodable { var brief: Brief }
 private struct SwipeBody: Encodable { var itemId: String; var liked: Bool; var boardId: String? }
 private struct TasteUpdateBody: Encodable { var boardId: String }
 private struct OutfitRequestBody: Encodable {
-    var actionId = UUID().uuidString
+    var actionId: String
     var count: Int
     var lockedIds: [String]
     var excludeIds: [String]

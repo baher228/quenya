@@ -8,8 +8,12 @@ final class AppStateTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         state.user = User(id: "u", name: "Tester", role: "tester", maxStyles: 2)
         state.authPhase = .signedIn
+        state.currentBrief.sizes.tops = "L"
         StubURLProtocol.setResponse(json: #"{"details":{"name":"Alex","tops":"XS","waist":"28","shoes":"7.5"},"photos":["front"],"connected":true}"#)
         await state.refreshFit()
+        XCTAssertEqual(state.currentBrief.sizes.tops, "L")
+        XCTAssertEqual(state.currentBrief.sizes.waist, "28")
+        XCTAssertEqual(state.currentBrief.sizes.shoes, "7.5")
         state.startNewStyle()
         XCTAssertEqual(state.currentBrief.sizes.tops, "XS")
         XCTAssertEqual(state.currentBrief.sizes.waist, "28")
@@ -22,6 +26,20 @@ final class AppStateTests: XCTestCase {
         await state.deleteAccount()
         XCTAssertNil(state.fitProfile)
         XCTAssertNil(state.api.tokenStore.token())
+    }
+
+    func testSavingFitBeforeFirstStyleFillsUntouchedSizes() {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        state.fitProfile = FitProfile(details: FitDetails(), photos: [], connected: false)
+        state.startNewStyle()
+        state.currentBrief.sizes.tops = "L"
+
+        state.updateFitDetails(FitDetails(tops: "XS", waist: "28", shoes: "7.5"))
+
+        XCTAssertEqual(state.currentBrief.sizes.tops, "L")
+        XCTAssertEqual(state.currentBrief.sizes.waist, "28")
+        XCTAssertEqual(state.currentBrief.sizes.shoes, "7.5")
     }
 
     func testStyleAllowanceAndExistingSessionSurviveInvalidInvite() async {
@@ -404,6 +422,63 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(state.outfits, [])
         XCTAssertEqual(state.cache.snapshot(for: boardA.id).outfits, [])
         XCTAssertFalse(state.busy.isBusy("outfits.build"))
+    }
+
+    func testBuildRetryReusesActionIDAfterServerAcceptsLostRequest() async throws {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        let board = makeBoard("board-a", active: true)
+        state.cache.activate(userId: "build-retry-\(UUID().uuidString)")
+        state.boards = [board]
+        let jobsPath = "/api/outfits/jobs"
+
+        StubURLProtocol.setResponse(json: "{}")
+        StubURLProtocol.holdRequests(path: jobsPath)
+        let firstBuild = Task { await state.buildOutfits() }
+        await waitForPending(path: jobsPath, count: 1)
+        let firstBody = try XCTUnwrap(StubURLProtocol.lastPendingBody(path: jobsPath))
+        let firstPayload = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: firstBody) as? [String: Any]
+        )
+        let firstActionID = try XCTUnwrap(firstPayload["action_id"] as? String)
+
+        StubURLProtocol.completeNext(path: jobsPath, status: 202, json: #"{"job_id":"first"}"#)
+        StubURLProtocol.setResponse(status: 500, json: #"{"detail":"Temporary failure"}"#)
+        await firstBuild.value
+        XCTAssertNotNil(state.outfitError)
+
+        let quota = BetaAllowance(remaining: 0, limit: 3, resetsAt: "2026-12-28T00:00:00Z")
+        state.allowances = BetaAllowances(
+            swipes: quota,
+            outfits: quota,
+            previews: quota,
+            cachedPreviews: nil
+        )
+        XCTAssertFalse(state.canBuild)
+        XCTAssertTrue(state.canRetryBuild)
+
+        StubURLProtocol.setResponse(status: 202, json: #"{"job_id":"retry"}"#)
+        StubURLProtocol.holdRequests(path: jobsPath)
+        let retry = Task { await state.buildOutfits() }
+        await waitForPending(path: jobsPath, count: 1)
+        let retryBody = try XCTUnwrap(StubURLProtocol.lastPendingBody(path: jobsPath))
+        let retryPayload = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: retryBody) as? [String: Any]
+        )
+        XCTAssertEqual(retryPayload["action_id"] as? String, firstActionID)
+
+        StubURLProtocol.completeNext(path: jobsPath, status: 202, json: #"{"job_id":"retry"}"#)
+        let outfit = makeOutfit(id: "retried", title: "Recovered outfit")
+        let result = try json(OutfitsResponse(outfits: [outfit]))
+        StubURLProtocol.setResponse(
+            status: 200,
+            json: #"{"status":"done","result":\#(result)}"#
+        )
+        await retry.value
+
+        XCTAssertEqual(state.outfits, [outfit])
+        XCTAssertNil(state.outfitError)
+        XCTAssertFalse(state.canRetryBuild)
     }
 
     func testDeckBuildStartsWhileTasteUpdateIsPending() async {

@@ -205,7 +205,11 @@ struct BriefView: View {
             var sizesOnly = previous
             sizesOnly.sizes = value.sizes
             if sizesOnly == value && state.briefMode == .new {
-                if draft.sizes == previous.sizes { draft.sizes = value.sizes }
+                var sizes = draft.sizes
+                if sizes.tops == previous.sizes.tops { sizes.tops = value.sizes.tops }
+                if sizes.waist == previous.sizes.waist { sizes.waist = value.sizes.waist }
+                if sizes.shoes == previous.sizes.shoes { sizes.shoes = value.sizes.shoes }
+                draft.sizes = sizes
             } else { draft = value.merged() }
         }
         .onChange(of: photoSelection) { _, items in

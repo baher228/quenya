@@ -193,7 +193,7 @@ private struct FitEditor: View {
         do {
             let details = try await state.api.saveFit(draft)
             guard state.user?.id == owner else { return }
-            state.fitProfile?.details = details
+            state.updateFitDetails(details)
             dismiss()
         } catch { self.error = error.localizedDescription }
     }

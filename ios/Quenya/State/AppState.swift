@@ -34,6 +34,13 @@ enum BriefMode: Equatable {
     case edit
 }
 
+private struct OutfitActionKey: Hashable {
+    let styleID: String
+    let count: Int
+    let lockedIDs: [String]
+    let excludedIDs: [String]
+}
+
 struct ToastMessage: Identifiable {
     let id = UUID()
     let title: String
@@ -69,6 +76,7 @@ final class AppState {
     private(set) var api: APIClient
     private let tokenStore: TokenStore
     @ObservationIgnored private var pendingSwipes: [String: [UUID: Task<Void, Never>]] = [:]
+    @ObservationIgnored private var pendingOutfitActionIDs: [OutfitActionKey: String] = [:]
     private var launchID = UUID()
     private var boardsRefreshID = UUID()
     private var tasteRefreshID = UUID()
@@ -91,12 +99,18 @@ final class AppState {
     private var newBrief: Brief {
         var brief = Brief.default
         brief.text = ""
-        if let fit = fitProfile?.details {
-            if !fit.tops.isEmpty { brief.sizes.tops = fit.tops }
-            if !fit.waist.isEmpty { brief.sizes.waist = fit.waist }
-            if !fit.shoes.isEmpty { brief.sizes.shoes = fit.shoes }
-        }
+        brief.sizes = sizesWithFitDefaults(brief.sizes)
         return brief
+    }
+
+    private func sizesWithFitDefaults(_ sizes: Sizes) -> Sizes {
+        guard let fit = fitProfile?.details else { return sizes }
+        var result = sizes
+        let defaults = Brief.default.sizes
+        if result.tops == defaults.tops, !fit.tops.isEmpty { result.tops = fit.tops }
+        if result.waist == defaults.waist, !fit.waist.isEmpty { result.waist = fit.waist }
+        if result.shoes == defaults.shoes, !fit.shoes.isEmpty { result.shoes = fit.shoes }
+        return result
     }
 
     func refreshFit() async {
@@ -109,9 +123,12 @@ final class AppState {
         let result = try await api.fit()
         guard user?.id == id, !Task.isCancelled else { return }
         fitProfile = result
-        if briefMode == .new && currentBrief.sizes == Brief.default.sizes {
-            currentBrief.sizes = newBrief.sizes
-        }
+        if briefMode == .new { currentBrief.sizes = sizesWithFitDefaults(currentBrief.sizes) }
+    }
+
+    func updateFitDetails(_ details: FitDetails) {
+        fitProfile?.details = details
+        if briefMode == .new { currentBrief.sizes = sizesWithFitDefaults(currentBrief.sizes) }
     }
     var boards: [Board] = []
     var taste: TasteState?
@@ -209,6 +226,12 @@ final class AppState {
     var presentedSheet: PresentedSheet?
     var outfitError: String?
     var outfitLoading = false
+
+    var canRetryBuild: Bool {
+        guard let styleID = activeBoard?.id else { return false }
+        let key = OutfitActionKey(styleID: styleID, count: 1, lockedIDs: [], excludedIDs: [])
+        return pendingOutfitActionIDs[key] != nil
+    }
 
     var activeBoard: Board? { boards.first(where: \.active) }
     var currentVersion: Int? { taste?.current?.version }
@@ -830,10 +853,15 @@ final class AppState {
     var stockWarnings: [String: String] = [:]
 
     func buildOutfits() async {
-        guard canBuild else { setTab(.outfits); return }
         guard let styleId = activeBoard?.id else { return }
+        let actionKey = OutfitActionKey(styleID: styleId, count: 1, lockedIDs: [], excludedIDs: [])
+        guard canBuild || pendingOutfitActionIDs[actionKey] != nil else {
+            setTab(.outfits)
+            return
+        }
         await finishSwipes(styleId)
         guard activeBoard?.id == styleId, !busy.isBusy("outfits.build") else { return }
+        let actionID = outfitActionID(for: actionKey)
         let requestID = UUID()
         outfitBuildID = requestID
         selectedTab = .outfits
@@ -844,18 +872,26 @@ final class AppState {
         }
         let completed = await busy.run("outfits.build") {
             try await self.runOutfitGeneration(styleId: styleId, busyKey: "outfits.build") { generation in
-                guard let next = try await self.api.outfits(count: 1, boardId: styleId).outfits.first else {
-                    throw APIError(status: 409, message: "No new outfit available. Try another swipe.", requestIds: [])
-                }
+                let response = try await self.api.outfits(
+                    count: 1,
+                    boardId: styleId,
+                    actionId: actionID
+                )
                 guard !Task.isCancelled,
                       self.outfitBuildID == requestID,
                       self.isCurrentOutfitGeneration(styleId: styleId, generation: generation) else { return }
+                self.completeOutfitAction(actionKey)
+                guard let next = response.outfits.first else {
+                    throw APIError(status: 409, message: "No new outfit available. Try another swipe.", requestIds: [])
+                }
                 self.cache.update(styleId) { $0.outfits = [next] }
             }
         }
         await refreshAllowances()
         guard outfitBuildID == requestID else { return }
-        if !completed && canBuild { outfitError = busy.error("outfits.build") }
+        if !completed && (canBuild || canRetryBuild) {
+            outfitError = busy.error("outfits.build")
+        }
     }
 
     func runOutfitGeneration(
@@ -879,6 +915,42 @@ final class AppState {
 
     func isCurrentOutfitGeneration(styleId: String, generation: UUID) -> Bool {
         outfitGenerations[styleId] == generation
+    }
+
+    func canRetryRebuild(_ outfit: Outfit) -> Bool {
+        guard let styleID = activeBoard?.id else { return false }
+        let request = rebuildRequest(for: outfit, styleID: styleID)
+        let key = OutfitActionKey(
+            styleID: styleID,
+            count: 1,
+            lockedIDs: request.lockedIDs,
+            excludedIDs: request.excludedIDs
+        )
+        return pendingOutfitActionIDs[key] != nil
+    }
+
+    private func rebuildRequest(
+        for outfit: Outfit,
+        styleID: String
+    ) -> (lockedIDs: [String], excludedIDs: [String]) {
+        let snapshot = cache.snapshot(for: styleID)
+        let lockedIDs = snapshot.locked[outfit.id] ?? []
+        let otherPieces = snapshot.outfits
+            .filter { $0.id != outfit.id }
+            .flatMap { $0.pieces.map(\.id) }
+        let excludedIDs = outfit.pieces.map(\.id).filter { !lockedIDs.contains($0) } + otherPieces
+        return (lockedIDs, excludedIDs)
+    }
+
+    private func outfitActionID(for key: OutfitActionKey) -> String {
+        if let actionID = pendingOutfitActionIDs[key] { return actionID }
+        let actionID = UUID().uuidString
+        pendingOutfitActionIDs[key] = actionID
+        return actionID
+    }
+
+    private func completeOutfitAction(_ key: OutfitActionKey) {
+        pendingOutfitActionIDs.removeValue(forKey: key)
     }
 
     @discardableResult
@@ -908,31 +980,37 @@ final class AppState {
 
     @discardableResult
     func rebuildOutfit(_ outfit: Outfit, styleId: String) async -> Bool {
-        guard canBuild else { return false }
         let key = "outfit.\(outfit.id).rebuild"
+        let request = rebuildRequest(for: outfit, styleID: styleId)
+        let actionKey = OutfitActionKey(
+            styleID: styleId,
+            count: 1,
+            lockedIDs: request.lockedIDs,
+            excludedIDs: request.excludedIDs
+        )
+        guard canBuild || pendingOutfitActionIDs[actionKey] != nil else { return false }
+        let actionID = outfitActionID(for: actionKey)
         let buildID = UUID()
         outfitBuildID = buildID
         outfitLoading = true
         defer { if outfitBuildID == buildID { outfitLoading = false } }
         let completed = await busy.run(key) {
-            let snapshot = self.cache.snapshot(for: styleId)
-            let keep = snapshot.locked[outfit.id] ?? []
-            let otherPieces = snapshot.outfits.filter { $0.id != outfit.id }.flatMap { $0.pieces.map(\.id) }
-            let excluded = outfit.pieces.map(\.id).filter { !keep.contains($0) } + otherPieces
             try await self.runOutfitGeneration(styleId: styleId, busyKey: key) { generation in
                 let response = try await self.api.outfits(
                     count: 1,
-                    lockedIds: keep,
-                    excludeIds: excluded,
-                    boardId: styleId
+                    lockedIds: request.lockedIDs,
+                    excludeIds: request.excludedIDs,
+                    boardId: styleId,
+                    actionId: actionID
                 )
+                guard !Task.isCancelled,
+                      self.isCurrentOutfitGeneration(styleId: styleId, generation: generation) else { return }
+                self.completeOutfitAction(actionKey)
                 guard let next = response.outfits.first else {
                     throw APIError(status: 409, message: "No outfit fits those locks and your budget. Unlock a piece and retry.", requestIds: [])
                 }
-                guard !Task.isCancelled,
-                      self.isCurrentOutfitGeneration(styleId: styleId, generation: generation) else { return }
                 self.cache.update(styleId) { snapshot in
-                    snapshot.locked[next.id] = keep
+                    snapshot.locked[next.id] = request.lockedIDs
                     if let index = snapshot.outfits.firstIndex(where: { $0.id == outfit.id }) {
                         snapshot.outfits[index] = next
                     }
@@ -1084,6 +1162,7 @@ final class AppState {
     private func resetPerUserState() {
         for tasks in pendingSwipes.values { for task in tasks.values { task.cancel() } }
         pendingSwipes.removeAll()
+        pendingOutfitActionIDs.removeAll()
         stockWarnings.removeAll()
         boardsRefreshID = UUID()
         tasteRefreshID = UUID()
