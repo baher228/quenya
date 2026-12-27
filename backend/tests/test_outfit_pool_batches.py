@@ -295,6 +295,7 @@ def test_generation_uses_full_catalogue_row_for_variant_stock_check(monkeypatch)
     }
     taste = {"version": 1, "profile": {"price_ceiling_gbp": 200}}
     checked_items = []
+    prompted_style_notes = []
 
     monkeypatch.setattr(phase2_api, "_board_profile", lambda _id: active)
     monkeypatch.setattr(db, "latest_taste", lambda _id: taste)
@@ -310,7 +311,17 @@ def test_generation_uses_full_catalogue_row_for_variant_stock_check(monkeypatch)
     monkeypatch.setattr(phase2_api, "_outfit_prefetch_key", lambda *_args: "state-key")
     monkeypatch.setattr(phase2_api, "_core", lambda: {})
     monkeypatch.setattr(phase2_api, "SHARED_CORE_ENABLED", False)
-    monkeypatch.setattr(phase2_api, "stylist_user_content", lambda *_args, **_kwargs: "prompt")
+    monkeypatch.setattr(
+        db,
+        "unconsumed_outfit_rejections",
+        lambda _profile_id: [{"title": "City look", "reason": "Too sporty"}],
+    )
+
+    def make_prompt(*_args, **kwargs):
+        prompted_style_notes.extend(kwargs["style_notes"])
+        return "prompt"
+
+    monkeypatch.setattr(phase2_api, "stylist_user_content", make_prompt)
     monkeypatch.setattr(phase2_api, "style_notes", lambda _brief: [])
     monkeypatch.setattr(
         phase2_api,
@@ -350,6 +361,9 @@ def test_generation_uses_full_catalogue_row_for_variant_stock_check(monkeypatch)
     phase2_api.generate_outfits(OutfitRequest(count=1, board_id="owned-board"))
 
     assert checked_items[0]["raw_json"]["colour"] == "Navy"
+    assert any(
+        '"reason":"Too sporty"' in note for note in prompted_style_notes
+    )
 
 
 def test_idle_worker_does_not_warm_full_catalogue(monkeypatch):

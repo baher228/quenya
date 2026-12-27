@@ -2409,6 +2409,22 @@ def unconsumed_signals(profile_id: str) -> dict[str, list[dict[str, Any]]]:
     }
 
 
+def unconsumed_outfit_rejections(
+    profile_id: str, limit: int = 5
+) -> list[dict[str, Any]]:
+    """Return the newest explicit outfit rejections for the next outfit request."""
+    init_db()
+    with db_connection() as connection:
+        rows = connection.execute(
+            """SELECT title, reason FROM outfits
+               WHERE profile_id=? AND verdict='reject' AND consumed_version IS NULL
+                 AND reason IS NOT NULL AND TRIM(reason) != ''
+               ORDER BY created_at DESC,id DESC LIMIT ?""",
+            (profile_id, max(0, int(limit))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def explicit_history_lines(profile_id: str) -> list[str]:
     init_db()
     with db_connection() as connection:

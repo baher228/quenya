@@ -102,3 +102,45 @@ def test_undelivered_outfit_releases_its_weekly_slot(monkeypatch):
     assert allowances.status(owner)["outfits"]["remaining"] == 3
     assert client.get(f"/api/outfits/jobs/{job_id}").status_code == 409
     assert allowances.status(owner)["outfits"]["remaining"] == 3
+
+
+def test_unconsumed_outfit_rejections_returns_recent_pending_reasons():
+    user, _token = _user_and_profile("Outfit feedback")
+    profile_id = f"profile-{user['id']}"
+
+    def save(title, reason):
+        outfit_id = db.save_outfit(
+            profile_id,
+            1,
+            {"title": title, "mood": "Everyday", "why": "A test outfit"},
+            [],
+            0,
+            None,
+        )
+        db.update_outfit_verdict(outfit_id, "reject", reason)
+        return outfit_id
+
+    consumed_id = save("Consumed", "Too formal")
+    older_pending_id = save("Older pending", "Too plain")
+    newest_id = save("Newest", "Too sporty")
+    liked_id = save("Liked", "Not a rejection")
+    db.update_outfit_verdict(liked_id, "like", None)
+
+    with db.db_connection() as connection:
+        connection.execute(
+            "UPDATE outfits SET consumed_version=1, created_at=? WHERE id=?",
+            ("2026-12-25T12:00:00+00:00", consumed_id),
+        )
+        connection.execute(
+            "UPDATE outfits SET created_at=? WHERE id=?",
+            ("2026-12-26T12:00:00+00:00", older_pending_id),
+        )
+        connection.execute(
+            "UPDATE outfits SET created_at=? WHERE id=?",
+            ("2026-12-27T12:00:00+00:00", newest_id),
+        )
+
+    assert db.unconsumed_outfit_rejections(profile_id) == [
+        {"title": "Newest", "reason": "Too sporty"},
+        {"title": "Older pending", "reason": "Too plain"},
+    ]

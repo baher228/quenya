@@ -4,7 +4,7 @@ Calls are grouped by task, system prompt, model and output format.
 Bump PROMPT_VERSION and tell the lead before editing.
 """
 
-PROMPT_VERSION = "2026-11-06.1"
+PROMPT_VERSION = "2026-12-27.1"
 
 TAGGER_MODEL = "gpt-4.1-mini"
 TASTE_MODEL = "gpt-4.1-mini"
@@ -65,6 +65,7 @@ Rules:
 - If the request lists locked piece ids, every outfit must include all of them.
 - Keep each outfit's total price at or under the profile's price_ceiling_gbp.
 - Follow every profile rule. Never use anything that matches the profile's avoids.
+- Treat recent outfit rejection reasons as explicit preferences. Avoid repeating the described issue while following every outfit, availability, size and budget rule.
 - Make outfits coherent: colours from a shared palette, formality within 1 step, and one clear idea per outfit. Prefer niche pieces when niche_level is high.
 - Sizes: true-to-size pieces work anywhere. Pieces one or two sizes up (or a couple of inches up in the waist) suit relaxed, oversized, baggy and layered looks; use them when the outfit's idea is loose, and avoid them for tailored or slim looks. One size down only suits pieces meant to be fitted, cropped or stretchy; never use it for tailoring, outerwear or anything meant to drape.
 - Liked pieces are strong picks: use them where they fit an outfit's idea, and in a set of 2 or more outfits include at least one liked piece in most outfits when the pool has them. Mix them freely with the other pool pieces; outfits do not need to be built only from liked pieces, and never force a liked piece that breaks the other rules.

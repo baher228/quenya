@@ -1735,6 +1735,14 @@ def generate_outfits(
     if not pool:
         raise HTTPException(status_code=409, detail="No eligible tagged items")
     brands = preferred_brand_keys(active["brief"])
+    prompt_style_notes = list(style_notes(active["brief"]))
+    if allowances.enabled() and active.get("owner_id"):
+        feedback = db.unconsumed_outfit_rejections(active["id"])
+        if feedback:
+            prompt_style_notes.append(
+                "Recent rejected outfits (JSON): "
+                + json.dumps(feedback, ensure_ascii=False, separators=(",", ":"))
+            )
     content = stylist_user_content(
         profile,
         body.count,
@@ -1747,7 +1755,7 @@ def generate_outfits(
         ),
         history=db.swipe_history(active["id"]),
         include_shoes=active["brief"].get("include_shoes", True),
-        style_notes=style_notes(active["brief"]),
+        style_notes=prompt_style_notes,
         liked_ids=liked_ids,
         sizes=active["brief"].get("sizes"),
         preferred_ids={item["id"] for item in pool if item_brand_key(item) in brands},
