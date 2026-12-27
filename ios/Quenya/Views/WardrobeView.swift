@@ -48,6 +48,12 @@ private struct WardrobeCollection: View {
     @State private var changing = false
     @State private var changeError: String?
 
+    private var unavailableOwnedIDs: [String] {
+        guard section == .owned else { return [] }
+        let visibleIDs = Set(items.map(\.id))
+        return owned.filter { !visibleIDs.contains($0) }.sorted()
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 16) {
@@ -66,7 +72,7 @@ private struct WardrobeCollection: View {
                             Divider()
                         }
                     }
-                } else if !items.isEmpty {
+                } else if !items.isEmpty || !unavailableOwnedIDs.isEmpty {
                     Text(section == .owned ? "Pieces you own" : "Kept across all styles")
                         .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -88,13 +94,35 @@ private struct WardrobeCollection: View {
                             .accessibilityLabel(item.title)
                             .accessibilityValue(owned.contains(item.id) ? "Owned" : "Saved")
                         }
+                        if section == .owned {
+                            ForEach(unavailableOwnedIDs, id: \.self) { itemID in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Image(systemName: "shippingbox")
+                                        .font(.title2)
+                                        .foregroundStyle(QuenyaTheme.webMuted)
+                                    Text("Listing no longer available")
+                                        .font(.subheadline)
+                                        .foregroundStyle(QuenyaTheme.webMuted)
+                                    Button("Remove from Owned") {
+                                        Task { await removeUnavailableOwned(itemID) }
+                                    }
+                                    .font(.footnote)
+                                    .disabled(changing)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
+                                .padding(12)
+                                .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 15))
+                                .accessibilityElement(children: .contain)
+                                .accessibilityLabel("Unavailable owned piece")
+                            }
+                        }
                     }
                 }
                 if loading {
                     ProgressView("Loading wardrobe").padding()
                 } else if let error {
                     ErrorPanel(message: error) { Task { await fetch(reset: offset == 0) } }
-                } else if items.isEmpty && looks.isEmpty {
+                } else if items.isEmpty && looks.isEmpty && unavailableOwnedIDs.isEmpty {
                     empty
                 } else if offset != nil {
                     Button("Show more") { Task { await fetch(reset: false) } }.frame(minHeight: 44)
@@ -185,6 +213,17 @@ private struct WardrobeCollection: View {
                     if let offset { self.offset = max(0, offset - 1) }
                 }
             }
+        } catch { changeError = error.localizedDescription }
+    }
+
+    private func removeUnavailableOwned(_ itemID: String) async {
+        guard !changing else { return }
+        changing = true
+        defer { changing = false }
+        do {
+            try await state.api.setOwned(itemId: itemID, owned: false)
+            owned.remove(itemID)
+            if let offset { self.offset = max(0, offset - 1) }
         } catch { changeError = error.localizedDescription }
     }
 }

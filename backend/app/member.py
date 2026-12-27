@@ -274,13 +274,15 @@ def wardrobe(section: Literal["saved", "owned", "outfits"], user: accounts.Curre
         else:
             if section == "owned":
                 rows = conn.execute(
-                    """SELECT i.*, 1 AS owned FROM wardrobe_owned w JOIN items i ON i.id=w.item_id
-                       WHERE w.owner_id=? ORDER BY w.created_at DESC,i.id DESC LIMIT ? OFFSET ?""",
+                    """SELECT i.*, w.item_id AS owned_item_id
+                       FROM wardrobe_owned w LEFT JOIN items i ON i.id=w.item_id
+                       WHERE w.owner_id=?
+                       ORDER BY w.created_at DESC,w.item_id DESC LIMIT ? OFFSET ?""",
                     (owner, size + 1, offset)
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    """SELECT i.*, w.item_id AS owned FROM (
+                    """SELECT i.*, w.item_id AS owned_item_id FROM (
                            SELECT s.item_id, MAX(s.created_at) AS kept_at
                            FROM swipes s JOIN profiles p ON p.id=s.profile_id
                            WHERE p.owner_id=? AND p.kind='user' AND s.liked=1 GROUP BY s.item_id
@@ -291,8 +293,11 @@ def wardrobe(section: Literal["saved", "owned", "outfits"], user: accounts.Curre
                 ).fetchall()
             for row in rows[:size]:
                 item = dict(row)
-                if item.pop("owned"):
-                    owned.append(item["id"])
+                owned_item_id = item.pop("owned_item_id")
+                if owned_item_id:
+                    owned.append(owned_item_id)
+                if item.get("id") is None:
+                    continue
                 items.append(_public_item(item))
     pieces = db.get_items_with_tags(list({i for look in looks for i in look["piece_ids"]}))
     return {"items": items, "owned_ids": owned,

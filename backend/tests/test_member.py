@@ -194,9 +194,13 @@ def test_wardrobe_is_private_and_keeps_ownership_separate(client):
         for profile in ("one", "two"):
             conn.execute("INSERT INTO profiles (id,brief_json,created_at,owner_id) "
                          "VALUES (?, '{}', ?, ?)", (profile, db.now_iso(), user["id"]))
-        for item in ("kept", "passed"):
+        for item in ("kept", "passed", "orphan"):
             conn.execute("INSERT INTO items (id,source,source_url,title,image_url,fetched_at) "
                          "VALUES (?, 'retail', ?, 'Jacket', '', ?)", (item, item, db.now_iso()))
+        conn.execute(
+            "INSERT INTO wardrobe_owned (owner_id,item_id,created_at) VALUES (?,?,?)",
+            (user["id"], "orphan", db.now_iso()),
+        )
         db.write_swipe(conn, "one", "kept", True)
         db.write_swipe(conn, "two", "kept", True)
         db.write_swipe(conn, "two", "passed", False)
@@ -211,7 +215,13 @@ def test_wardrobe_is_private_and_keeps_ownership_separate(client):
         return client.get(url, params={"section": section}, headers=headers).json()
 
     assert [i["id"] for i in fetch("saved")["items"]] == ["kept"]
+    db.delete_items(["orphan"])
     assert not fetch("owned")["items"]
+    assert fetch("owned")["owned_ids"] == ["orphan"]
+    assert client.put(
+        url, headers=a, json={"item_id": "orphan", "owned": False}
+    ).is_success
+    assert not fetch("owned")["owned_ids"]
     assert [o["id"] for o in fetch("outfits")["outfits"]] == ["like"]
     payload = {"item_id": "kept", "owned": True}
     assert client.put(url, headers=b, json=payload).status_code == 404

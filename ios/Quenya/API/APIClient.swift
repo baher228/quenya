@@ -553,13 +553,24 @@ struct WardrobePage: Decodable {
     let nextOffset: Int?
 }
 
+private struct OwnershipChange: Encodable {
+    let itemId: String
+    let owned: Bool
+}
+
 extension APIClient {
     func wardrobe(_ section: WardrobeSection, offset: Int) async throws -> WardrobePage {
         try await get("/api/account/wardrobe?section=\(section.rawValue)&offset=\(offset)")
     }
 
     func setOwned(_ item: Item, owned: Bool) async throws {
-        struct Change: Encodable { let itemId: String; let owned: Bool }
-        let _: [String: Bool] = try await put("/api/account/wardrobe", body: Change(itemId: item.id, owned: owned))
+        try await setOwned(itemId: item.id, owned: owned)
+    }
+
+    func setOwned(itemId: String, owned: Bool) async throws {
+        let _: [String: Bool] = try await put(
+            "/api/account/wardrobe",
+            body: OwnershipChange(itemId: itemId, owned: owned)
+        )
     }
 }
