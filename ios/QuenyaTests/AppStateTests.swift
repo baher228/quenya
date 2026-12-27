@@ -481,6 +481,63 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(state.canRetryBuild)
     }
 
+    func testTerminalOutfitJobFailureAllowsNewActionIDOnRetry() async throws {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        let board = makeBoard("board-a", active: true)
+        state.cache.activate(userId: "terminal-build-" + UUID().uuidString)
+        state.boards = [board]
+        let jobsPath = "/api/outfits/jobs"
+        let firstJobPath = "/api/outfits/jobs/first"
+
+        StubURLProtocol.setResponse(json: "{}")
+        StubURLProtocol.holdRequests(path: jobsPath)
+        StubURLProtocol.holdRequests(path: firstJobPath)
+        let firstBuild = Task { await state.buildOutfits() }
+        await waitForPending(path: jobsPath, count: 1)
+        let firstBody = try XCTUnwrap(StubURLProtocol.lastPendingBody(path: jobsPath))
+        let firstPayload = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: firstBody) as? [String: Any]
+        )
+        let firstActionID = try XCTUnwrap(firstPayload["action_id"] as? String)
+        StubURLProtocol.completeNext(path: jobsPath, status: 202, json: #"{"job_id":"first"}"#)
+        await waitForPending(path: firstJobPath, count: 1)
+        StubURLProtocol.completeNext(
+            path: firstJobPath,
+            status: 200,
+            json: #"{"status":"error","error":{"status_code":500,"detail":"Build failed"}}"#
+        )
+        await firstBuild.value
+
+        XCTAssertFalse(state.canRetryBuild)
+        XCTAssertNotNil(state.outfitError)
+
+        let retryJobPath = "/api/outfits/jobs/retry"
+        StubURLProtocol.setResponse(status: 202, json: #"{"job_id":"retry"}"#)
+        StubURLProtocol.holdRequests(path: jobsPath)
+        StubURLProtocol.holdRequests(path: retryJobPath)
+        let retry = Task { await state.buildOutfits() }
+        await waitForPending(path: jobsPath, count: 1)
+        let retryBody = try XCTUnwrap(StubURLProtocol.lastPendingBody(path: jobsPath))
+        let retryPayload = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: retryBody) as? [String: Any]
+        )
+        XCTAssertNotEqual(retryPayload["action_id"] as? String, firstActionID)
+        StubURLProtocol.completeNext(path: jobsPath, status: 202, json: #"{"job_id":"retry"}"#)
+        await waitForPending(path: retryJobPath, count: 1)
+        let outfit = makeOutfit(id: "retry-success", title: "Retry succeeded")
+        let result = try json(OutfitsResponse(outfits: [outfit]))
+        StubURLProtocol.completeNext(
+            path: retryJobPath,
+            status: 200,
+            json: #"{"status":"done","result":\#(result)}"#
+        )
+        await retry.value
+
+        XCTAssertEqual(state.outfits, [outfit])
+        XCTAssertFalse(state.canRetryBuild)
+    }
+
     func testDeckBuildStartsWhileTasteUpdateIsPending() async {
         let (state, session) = makeState()
         defer { session.invalidateAndCancel() }

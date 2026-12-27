@@ -9,6 +9,20 @@ struct APIError: Error, LocalizedError {
     let status: Int
     let message: String
     let requestIds: [String]
+    let terminalOutfitJobFailure: Bool
+
+    init(
+        status: Int,
+        message: String,
+        requestIds: [String],
+        terminalOutfitJobFailure: Bool = false
+    ) {
+        self.status = status
+        self.message = message
+        self.requestIds = requestIds
+        self.terminalOutfitJobFailure = terminalOutfitJobFailure
+    }
+
     var errorDescription: String? { message }
 }
 
@@ -175,7 +189,11 @@ final class APIClient {
                     withJSONObject: ["detail": detail],
                     options: [.fragmentsAllowed]
                 )
-                throw apiError(data: errorData, status: statusCode)
+                throw apiError(
+                    data: errorData,
+                    status: statusCode,
+                    terminalOutfitJobFailure: true
+                )
             default:
                 continue
             }
@@ -437,7 +455,11 @@ final class APIClient {
     }
     #endif
 
-    private func apiError(data: Data, status: Int) -> APIError {
+    private func apiError(
+        data: Data,
+        status: Int,
+        terminalOutfitJobFailure: Bool = false
+    ) -> APIError {
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let detail: Any?
         if let root, let value = root["detail"] {
@@ -453,7 +475,12 @@ final class APIClient {
             message = object["error"] as? String ?? message
             requestIds = object["request_ids"] as? [String] ?? []
         }
-        return APIError(status: status, message: message, requestIds: requestIds)
+        return APIError(
+            status: status,
+            message: message,
+            requestIds: requestIds,
+            terminalOutfitJobFailure: terminalOutfitJobFailure
+        )
     }
 
     private func escaped(_ value: String) -> String {

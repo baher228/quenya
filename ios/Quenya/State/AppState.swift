@@ -872,11 +872,19 @@ final class AppState {
         }
         let completed = await busy.run("outfits.build") {
             try await self.runOutfitGeneration(styleId: styleId, busyKey: "outfits.build") { generation in
-                let response = try await self.api.outfits(
-                    count: 1,
-                    boardId: styleId,
-                    actionId: actionID
-                )
+                let response: OutfitsResponse
+                do {
+                    response = try await self.api.outfits(
+                        count: 1,
+                        boardId: styleId,
+                        actionId: actionID
+                    )
+                } catch {
+                    if (error as? APIError)?.terminalOutfitJobFailure == true {
+                        self.completeOutfitAction(actionKey)
+                    }
+                    throw error
+                }
                 guard !Task.isCancelled,
                       self.outfitBuildID == requestID,
                       self.isCurrentOutfitGeneration(styleId: styleId, generation: generation) else { return }
@@ -996,13 +1004,21 @@ final class AppState {
         defer { if outfitBuildID == buildID { outfitLoading = false } }
         let completed = await busy.run(key) {
             try await self.runOutfitGeneration(styleId: styleId, busyKey: key) { generation in
-                let response = try await self.api.outfits(
-                    count: 1,
-                    lockedIds: request.lockedIDs,
-                    excludeIds: request.excludedIDs,
-                    boardId: styleId,
-                    actionId: actionID
-                )
+                let response: OutfitsResponse
+                do {
+                    response = try await self.api.outfits(
+                        count: 1,
+                        lockedIds: request.lockedIDs,
+                        excludeIds: request.excludedIDs,
+                        boardId: styleId,
+                        actionId: actionID
+                    )
+                } catch {
+                    if (error as? APIError)?.terminalOutfitJobFailure == true {
+                        self.completeOutfitAction(actionKey)
+                    }
+                    throw error
+                }
                 guard !Task.isCancelled,
                       self.isCurrentOutfitGeneration(styleId: styleId, generation: generation) else { return }
                 self.completeOutfitAction(actionKey)
