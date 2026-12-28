@@ -399,7 +399,8 @@ def test_update_board_brief_updates_only_target_board(monkeypatch, tmp_path):
         ),
     )
     updated_brief = ProfileBrief.model_validate(
-        _brief(text="A sharper city wardrobe")
+        _brief(text="A sharper city wardrobe", season="autumn", outerwear="required",
+               bottoms="trousers")
     )
     result = phase2_api.update_board_brief(
         "a", BoardBriefRequest(brief=updated_brief), phase2_api.BackgroundTasks()
@@ -409,7 +410,11 @@ def test_update_board_brief_updates_only_target_board(monkeypatch, tmp_path):
     assert result["route"] is None
     assert result["version"] == 2
     assert result["request_id"] == "mreq-update"
-    assert db.get_profile("a")["brief"]["text"] == "A sharper city wardrobe"
+    stored = db.get_profile("a")["brief"]
+    assert stored["text"] == "A sharper city wardrobe"
+    assert stored["season"] == "autumn"
+    assert stored["outerwear"] == "required"
+    assert stored["bottoms"] == "trousers"
     assert db.get_profile("a")["brief"]["style_refs"] == ["roadman"]
     assert db.active_profile()["id"] == "a"
     assert db.latest_taste("a")["version"] == 2

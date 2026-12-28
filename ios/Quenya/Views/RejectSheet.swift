@@ -10,7 +10,7 @@ struct RejectSheet: View {
     let outfit: Outfit
     private let reasons = [
         "Too generic", "Colours don't work together", "Too expensive",
-        "Wrong fit for me", "Too costume-y"
+        "Wrong fit for me", "Too theatrical"
     ]
 
     private var verdictKey: String { "verdict.\(outfit.id)" }
@@ -19,10 +19,9 @@ struct RejectSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    H3(text: "What's off?")
-                    Text("Choose a reason or tell us what to change in the next outfit.")
-                        .font(.system(size: 13)).foregroundStyle(QuenyaTheme.muted)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Choose one reason to send feedback, or write your own.")
+                        .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                     ForEach(reasons, id: \.self) { reason in
                         Button {
                             pendingReason = reason
@@ -41,8 +40,9 @@ struct RejectSheet: View {
                         .buttonStyle(.plain)
                         .disabled(busy)
                     }
-                    TextField("e.g. No square-toe shoes", text: $ownReason)
-                        .font(.system(size: 16))
+                    TextField("Another reason", text: $ownReason)
+                        .font(.body)
+                        .disabled(busy)
                         .focused($reasonFocused)
                         .submitLabel(.send)
                         .onSubmit {
@@ -55,10 +55,10 @@ struct RejectSheet: View {
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.webLine2, lineWidth: 1))
                         .onChange(of: ownReason) { _, value in if value.count > 200 { ownReason = String(value.prefix(200)) } }
                     PillButton(
-                        title: "Send",
+                        title: "Send feedback",
                         primary: true,
                         disabled: ownReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                        busy: busy
+                        busy: busy && !reasons.contains(pendingReason), fullWidth: true
                     ) {
                         pendingReason = ownReason.trimmingCharacters(in: .whitespacesAndNewlines)
                         Task { await submit(pendingReason) }
@@ -78,17 +78,18 @@ struct RejectSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cancel") { dismiss() }.foregroundStyle(QuenyaTheme.ink)
+                    Button("Cancel") { dismiss() }.disabled(busy).foregroundStyle(QuenyaTheme.ink)
                 }
             }
         }
         .quenyaSheet()
-        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(busy)
+        .presentationDetents([.height(570), .large])
         .keyboardDoneToolbar()
     }
 
     private func submit(_ reason: String) async {
-        guard !reason.isEmpty else { return }
+        guard !busy, !reason.isEmpty else { return }
         if await state.verdict(outfit, like: false, reason: reason, styleId: boardId) { dismiss() }
     }
 }

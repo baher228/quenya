@@ -515,6 +515,11 @@ def rank_items(
     value, plus the preferred brand boost and `live_weight` times the item's mean tag lift
     when `live_lifts` (from `app.live_taste.tag_lifts`) is given.
     """
+    # Layer classification lives in outfits, whose pool builder uses this ranker.
+    from app.outfits import matches_brief, season_score
+
+    season = brief.get("season", "any")
+    constrained = brief.get("outerwear") == "none" or brief.get("bottoms", "any") != "any"
     weights = _profile_weights(profile)
     core_weights = _profile_weights(core_profile) if core_profile else None
     preferred_keys = preferred_brand_keys(brief)
@@ -523,8 +528,12 @@ def rank_items(
         tags = tags_for(item)
         if not tags or not eligible(item, brief, profile, exclude_ids=exclude_ids):
             continue
+        if constrained and not matches_brief(item, brief):
+            continue
         item_tokens = _normalized_item_tokens(tags)
         score = _score_item(item, profile, tags, item_tokens, weights)
+        if season != "any":
+            score += season_score(item, season)
         if live_lifts and live_weight:
             score += live_weight * mean_tag_lift(item_tokens[0], live_lifts)
         boost = preferred_brand_boost(item, brief, swipe_count=swipe_count) if preferred_keys else 0

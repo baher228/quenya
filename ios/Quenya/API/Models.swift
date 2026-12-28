@@ -6,6 +6,9 @@ struct Brief: Codable, Equatable {
     var lookingFor: String
     var pieces: [String]
     var includeShoes: Bool
+    var season: String = "any"
+    var outerwear: String = "auto"
+    var bottoms: String = "any"
     var gender: String
     var condition: String
     var niche: Double
@@ -26,7 +29,7 @@ struct Brief: Codable, Equatable {
     )
 
     enum CodingKeys: String, CodingKey {
-        case text, lookingFor, pieces, includeShoes, gender, condition, niche, budgetGbp, sizes, preferredBrands
+        case text, lookingFor, pieces, includeShoes, season, outerwear, bottoms, gender, condition, niche, budgetGbp, sizes, preferredBrands
     }
 
     init(
@@ -61,6 +64,9 @@ struct Brief: Codable, Equatable {
         text = try container.decodeIfPresent(String.self, forKey: .text) ?? Brief.default.text
         lookingFor = try container.decodeIfPresent(String.self, forKey: .lookingFor) ?? Brief.default.lookingFor
         pieces = try container.decodeIfPresent([String].self, forKey: .pieces) ?? Brief.default.pieces
+        season = try container.decodeIfPresent(String.self, forKey: .season) ?? "any"
+        outerwear = try container.decodeIfPresent(String.self, forKey: .outerwear) ?? "auto"
+        bottoms = try container.decodeIfPresent(String.self, forKey: .bottoms) ?? "any"
         includeShoes = try container.decodeIfPresent(Bool.self, forKey: .includeShoes) ?? Brief.default.includeShoes
         gender = try container.decodeIfPresent(String.self, forKey: .gender) ?? Brief.default.gender
         condition = try container.decodeIfPresent(String.self, forKey: .condition) ?? Brief.default.condition
@@ -70,12 +76,25 @@ struct Brief: Codable, Equatable {
         sizes = try container.decodeIfPresent(Sizes.self, forKey: .sizes) ?? Brief.default.sizes
     }
 
+    var shoppingPreferences: [String] {
+        var choices: [String] = []
+        if season != "any" { choices.append(season.capitalized) }
+        if outerwear == "required" { choices.append("Jacket or coat") }
+        if outerwear == "none" { choices.append("No outerwear") }
+        if bottoms == "trousers" { choices.append("Long trousers") }
+        if bottoms == "shorts" { choices.append("Shorts") }
+        return choices
+    }
+
     func merged(over base: Brief = .default) -> Brief {
         var result = base
         result.text = text
         result.lookingFor = lookingFor
         result.pieces = pieces
         result.includeShoes = includeShoes
+        result.season = season
+        result.outerwear = outerwear
+        result.bottoms = bottoms
         result.gender = gender
         result.condition = condition
         result.niche = niche

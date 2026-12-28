@@ -27,6 +27,16 @@ struct WardrobeView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .animation(reduce ? nil : .easeInOut(duration: 0.24), value: section)
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear {
+            guard AppConfig.isDemo else { return }
+            switch UserDefaults.standard.string(forKey: "QuenyaScreen") {
+            case "owned": section = .owned
+            case "saved-outfits": section = .outfits
+            default: break
+            }
+        }
+        #endif
         .padding(.horizontal, 20).padding(.top, 10)
         .background(QuenyaTheme.webPhone)
     }
@@ -73,9 +83,14 @@ private struct WardrobeCollection: View {
                         }
                     }
                 } else if !items.isEmpty || !unavailableOwnedIDs.isEmpty {
-                    Text(section == .owned ? "Pieces you own" : "Kept across all styles")
-                        .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack {
+                        Text(section == .owned ? "Pieces you own" : "Saved across styles")
+                        Spacer()
+                        if section == .saved && !owned.isEmpty {
+                            Label("Owned", systemImage: "checkmark.circle.fill")
+                        }
+                    }
+                    .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
                                              count: typeSize.isAccessibilitySize ? 2 : 3), spacing: 14) {
                         ForEach(items) { item in
@@ -143,9 +158,9 @@ private struct WardrobeCollection: View {
                 ItemDetailSheet(item: item)
                 if let changeError { Text(changeError).font(.footnote) }
                 PillButton(title: owned.contains(item.id) ? "Remove from Owned" : "I own this",
-                           primary: true, busy: changing) {
+                           primary: true, busy: changing, fullWidth: true) {
                     Task { await toggleOwned(item) }
-                }.padding(.bottom, 12)
+                }.padding(.horizontal, 20).padding(.bottom, 12)
             }
             .interactiveDismissDisabled(changing)
             .quenyaSheet()
@@ -166,7 +181,7 @@ private struct WardrobeCollection: View {
                 Text("Bookmark an outfit to keep it here.")
                 Button("Go to Outfits") { state.setTab(.outfits) }
             }
-        }.multilineTextAlignment(.center).padding(.top, 64).padding(.horizontal)
+        }.buttonStyle(.bordered).controlSize(.large).multilineTextAlignment(.center).padding(.top, 64).padding(.horizontal)
     }
 
     private func fetch(reset: Bool) async {
@@ -174,12 +189,7 @@ private struct WardrobeCollection: View {
         request = key
         let owner = state.user?.id
         let target = section
-        if reset {
-            offset = 0
-            items = []
-            looks = []
-            owned = []
-        }
+        if reset { offset = 0 }
         guard let pageOffset = offset else { return }
         loading = true
         error = nil
@@ -190,6 +200,11 @@ private struct WardrobeCollection: View {
             guard state.user?.id == owner else { return }
             let page = try await state.api.wardrobe(target, offset: pageOffset)
             guard request == key, target == section, state.user?.id == owner else { return }
+            if reset {
+                items = []
+                looks = []
+                owned = []
+            }
             let seen = Set(items.map(\.id))
             let previous = Set(looks.map(\.id))
             items += page.items.filter { !seen.contains($0.id) }

@@ -3,6 +3,27 @@ import XCTest
 @testable import Quenya
 
 final class APIClientTests: XCTestCase {
+    func testShoppingPreferencesSurviveBriefRoundTrip() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        var brief = try decoder.decode(Brief.self, from: Data("{}".utf8))
+        XCTAssertTrue(brief.shoppingPreferences.isEmpty)
+        brief.season = "summer"
+        brief.outerwear = "none"
+        brief.bottoms = "shorts"
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let saved = try decoder.decode(Brief.self, from: encoder.encode(brief)).merged()
+        XCTAssertEqual(saved.shoppingPreferences, ["Summer", "No outerwear", "Shorts"])
+    }
+
+    func testTastePreferenceDirections() {
+        let result = tastePreferences(likes: ["cotton": 0.7, "logos": 0.1, "linen": 0],
+                                      avoids: ["logos": -0.8, "stripes": 0.4])
+        XCTAssertEqual(result.map { $0.0 }, ["cotton", "stripes", "logos"])
+        XCTAssertEqual(result.map { $0.1 }, [0.7, -0.4, -0.8])
+    }
+
     func testCalendarAllowances() async throws {
         let slot = #"{"remaining":1,"limit":3,"resets_at":"2026-03-29T23:00:00+00:00"}"#
         StubURLProtocol.setResponse(json: "{\"swipes\":\(slot),\"outfits\":\(slot),\"previews\":\(slot)}")

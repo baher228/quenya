@@ -67,7 +67,7 @@ struct QuenyaApp: App {
     private func openDemoScreen(_ screen: String) async {
         guard appState.authPhase == .signedIn else { return }
         switch screen {
-        case "profile":
+        case "profile", "fit":
             appState.setTab(.wardrobe)
             appState.presentedSheet = .profile
         case "photo":
@@ -75,6 +75,19 @@ struct QuenyaApp: App {
             if let upload = try? await appState.api.upload(jpegData: Data()) {
                 appState.presentedSheet = .photo(upload)
             }
+        case "owned", "saved-outfits":
+            appState.setTab(.wardrobe)
+        case "empty":
+            appState.outfits = []
+            appState.setTab(.outfits)
+        case "first-swipe", "first-outfit", "first-taste":
+            appState.boards = []
+            appState.taste = nil
+            appState.setTab(screen == "first-taste" ? .taste : (screen == "first-swipe" ? .swipe : .outfits))
+        case "first-brief", "typing":
+            appState.boards = []
+            appState.taste = nil
+            appState.setTab(.brief)
         case "new":
             appState.startNewStyle()
         case "picker":
@@ -97,7 +110,7 @@ struct QuenyaApp: App {
                 await appState.buildOutfits()
                 appState.outfitLoading = false
             }
-        case "outfits", "reject":
+        case "outfits", "reject", "history", "orders", "checkout":
             await appState.buildOutfits()
             if screen == "reject", let outfit = appState.outfits.first, let board = appState.activeBoard {
                 appState.presentedSheet = .reject(outfit, boardId: board.id)

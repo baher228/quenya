@@ -11,7 +11,6 @@ enum Parchment {
     static let body: UInt32 = 0x463630
     static let muted: UInt32 = 0x705D50
     static let accent: UInt32 = 0x74462A
-    static let selection: UInt32 = 0xF7DEB9
 }
 
 @MainActor
@@ -35,8 +34,6 @@ enum QuenyaTheme {
     static var webSoft: Color { softInk }
     static var webMuted: Color { muted }
     static var webDim: Color { muted }
-    static var webSegmentSelected: Color { Color(hex: Parchment.selection) }
-    static var webSegmentMuted: Color { muted }
 }
 
 extension Color {
@@ -212,7 +209,7 @@ struct H1: View {
 
     var body: some View {
         Text(text)
-            .font(.custom("Baskerville", size: 36, relativeTo: .largeTitle))
+            .font(.custom("Baskerville", size: 42, relativeTo: .largeTitle))
             .foregroundStyle(QuenyaTheme.ink)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
@@ -243,7 +240,7 @@ struct FieldLabel: View {
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
-                    .font(.system(size: 12))
+                    .font(.footnote)
                     .foregroundStyle(QuenyaTheme.webSoft)
             }
         }
@@ -256,6 +253,7 @@ struct PillButton: View {
     var disabled = false
     var dark = false
     var busy = false
+    var fullWidth = false
     var action: () -> Void
     @State private var tapCount = 0
 
@@ -271,21 +269,23 @@ struct PillButton: View {
         } label: {
             ZStack {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(fullWidth ? .headline : .subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(foreground)
                     .opacity(busy ? 0 : 1)
                 if busy {
                     ProgressView().controlSize(.small).tint(foreground)
                 }
             }
-                .frame(minHeight: 44)
+                .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? 50 : 44)
                 .padding(.horizontal, 20)
                 .background(primary && (!disabled || busy) ? QuenyaTheme.webText : QuenyaTheme.webSurface2, in: Capsule())
                 .overlay(Capsule().stroke(primary && !disabled ? Color.clear : QuenyaTheme.webLine, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(disabled || busy)
-        .accessibilityLabel(busy ? "Loading" : title)
+        .accessibilityLabel(title)
+        .accessibilityValue(busy ? "Loading" : "")
         .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
     }
 }
@@ -324,7 +324,8 @@ struct ChoicePill: View {
         .disabled(disabled || busy)
         .opacity(disabled && !busy ? 0.5 : 1)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityLabel(busy ? "Loading" : title)
+        .accessibilityLabel(title)
+        .accessibilityValue(busy ? "Loading" : "")
         .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
     }
 }
@@ -349,7 +350,7 @@ struct ErrorPanel: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(message).font(.system(size: 14)).foregroundStyle(QuenyaTheme.webText)
+                Text(message).font(.subheadline).foregroundStyle(QuenyaTheme.webText)
                 if !requestIds.isEmpty {
                     Text("AI request \(requestIds.joined(separator: ", "))")
                         .font(.system(size: 11, design: .monospaced))
@@ -385,7 +386,7 @@ struct LoadingLabel: View {
     var body: some View {
         HStack(spacing: 10) {
             ProgressView().tint(QuenyaTheme.sage)
-            Text(title).font(.system(size: 14)).foregroundStyle(QuenyaTheme.webSoft)
+            Text(title).font(.subheadline).foregroundStyle(QuenyaTheme.webSoft)
         }
         .padding(.vertical, 18)
     }

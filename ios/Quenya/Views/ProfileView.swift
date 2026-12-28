@@ -47,7 +47,7 @@ struct ProfileView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(fit.name.isEmpty ? "Your fit" : fit.name)
                             .font(.custom("Baskerville", size: 32, relativeTo: .title))
-                        Text("New styles use these sizes. You can adjust them in each brief.")
+                        Text("Default sizes for new styles. Adjust them in any brief.")
                             .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                     }
                     HStack(spacing: 0) {
@@ -70,7 +70,7 @@ struct ProfileView: View {
                     Divider()
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Try-on photos").font(.custom("Baskerville", size: 29, relativeTo: .title2))
-                        Text("Optional · Choose full-length photos of yourself. They’re saved privately for future try-ons. Current previews use a model.")
+                        Text("Optional, private full-length photos for future try-ons. Previews currently use a model.")
                             .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                     }
                     HStack(alignment: .top, spacing: 12) {
@@ -89,9 +89,11 @@ struct ProfileView: View {
                 } else if let error = state.busy.error("fit." + (state.user?.id ?? "")) {
                     ErrorPanel(message: error) { Task { await state.refreshFit() } }
                 } else { LoadingLabel(title: "Loading your profile") }
-                Button("Sign out") { Task { await state.signOut() } }.frame(minHeight: 44)
+                PillButton(title: "Sign out", busy: state.busy.isBusy("auth.signout"), fullWidth: true) {
+                    Task { await state.signOut() }
+                }
                 Button("Delete account", role: .destructive) { deleting = true }
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .confirmationDialog("Permanently delete your photos, fit, styles and history?",
                                         isPresented: $deleting, titleVisibility: .visible) {
                         Button("Delete account", role: .destructive) { Task { await state.deleteAccount() } }
@@ -107,6 +109,13 @@ struct ProfileView: View {
         .background(QuenyaTheme.webPhone)
         .animation(reduce ? nil : .easeOut(duration: 0.22), value: state.fitProfile?.details)
         .refreshable { await state.refreshFit() }
+        #if DEBUG && targetEnvironment(simulator)
+        .onChange(of: state.fitProfile != nil, initial: true) { _, ready in
+            if ready && AppConfig.isDemo && UserDefaults.standard.string(forKey: "QuenyaScreen") == "fit" {
+                editing = true
+            }
+        }
+        #endif
         .sheet(isPresented: $editing) {
             if let fit = state.fitProfile?.details { FitEditor(draft: fit).quenyaSheet() }
         }
@@ -121,7 +130,7 @@ struct ProfileView: View {
     }
 
     @ViewBuilder private func measurement(_ title: String, _ value: Int?) -> some View {
-        if let value { LabeledContent(title, value: "\(value) cm") }
+        if let value { LabeledContent(title) { Text("\(value) cm").foregroundStyle(QuenyaTheme.webMuted).monospacedDigit() } }
     }
 }
 
@@ -130,6 +139,7 @@ private struct FitEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var draft: FitDetails
     @State private var saving = false
+    @State private var invalidMeasurements: [String: String] = [:]
     @State private var error: String?
 
     var body: some View {
@@ -149,13 +159,17 @@ private struct FitEditor: View {
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .disabled(saving)
+            .keyboardDoneToolbar()
+            .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden).background(QuenyaTheme.webPhone)
             .navigationTitle("Edit fit").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() }
-                    else { Button("Save") { Task { await save() } } }
+                    else { Button("Save") { Task { await save() } }.disabled(!invalidMeasurements.isEmpty) }
                 }
             }
             .interactiveDismissDisabled(saving)
@@ -168,15 +182,26 @@ private struct FitEditor: View {
                 .accessibilityLabel(title).autocorrectionDisabled()
         }
     }
-    private func number(_ title: String, _ value: Binding<Int?>) -> some View {
+    @ViewBuilder private func number(_ title: String, _ value: Binding<Int?>) -> some View {
         LabeledContent(title) {
-            TextField("Optional", text: Binding(get: { value.wrappedValue.map(String.init) ?? "" },
-                set: { value.wrappedValue = Int($0) }))
+            TextField("Optional", text: Binding(
+                get: { invalidMeasurements[title] ?? value.wrappedValue.map(String.init) ?? "" },
+                set: { text in
+                    guard text.isEmpty || (Int(text) != nil && text.allSatisfy({ $0.isNumber })) else {
+                        invalidMeasurements[title] = text
+                        return
+                    }
+                    invalidMeasurements[title] = nil
+                    value.wrappedValue = Int(text)
+                }))
                 .keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel(title)
+        }
+        if invalidMeasurements[title] != nil {
+            Text("Use a whole number in centimetres.").foregroundStyle(.red).font(.footnote)
         }
     }
     private func save() async {
-        guard !saving else { return }
+        guard !saving, invalidMeasurements.isEmpty else { return }
         for (name, value, range) in [("Height", draft.height, 80...250), ("Chest", draft.chest, 40...220),
                                      ("Hips", draft.hips, 40...240), ("Inside leg", draft.inseam, 30...130)] {
             if let value, !range.contains(value) {
@@ -214,9 +239,21 @@ private struct FitPhoto: View {
         let surface = QuenyaTheme.webSurface2
         let muted = QuenyaTheme.webMuted
         VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(slot.rawValue.capitalized + " view").font(.subheadline.weight(.medium))
+                Spacer()
+                if saved {
+                    Button(role: .destructive) { confirm = true } label: {
+                        Image(systemName: "trash").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Remove \(slot.rawValue) photo")
+                    .confirmationDialog("Delete this photo?", isPresented: $confirm) {
+                        Button("Delete photo", role: .destructive) { Task { await change(nil) } }
+                    }
+                }
+            }.frame(minHeight: 26)
             PhotosPicker(selection: $selection, matching: .images) {
                 RoundedRectangle(cornerRadius: 16).fill(surface)
-                    .aspectRatio(0.83, contentMode: .fit)
+                    .aspectRatio(saved ? 0.83 : 1.2, contentMode: .fit)
                     .overlay {
                         if let image { Image(uiImage: image).resizable().scaledToFit() }
                         else if !busy {
@@ -231,18 +268,6 @@ private struct FitPhoto: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 16))
             }.accessibilityLabel("\(saved ? "Replace" : "Add") \(slot.rawValue) photo")
-            HStack {
-                Text(slot.rawValue.capitalized).font(.subheadline)
-                Spacer()
-                if saved {
-                    Button(role: .destructive) { confirm = true } label: {
-                        Image(systemName: "trash").frame(width: 44, height: 44)
-                    }.accessibilityLabel("Remove \(slot.rawValue) photo")
-                    .confirmationDialog("Delete this photo?", isPresented: $confirm) {
-                        Button("Delete photo", role: .destructive) { Task { await change(nil) } }
-                    }
-                }
-            }.frame(minHeight: 44)
             if let error { Text(error).font(.caption).foregroundStyle(QuenyaTheme.webMuted) }
         }
         .animation(reduce ? nil : .easeOut(duration: 0.24), value: image != nil)
