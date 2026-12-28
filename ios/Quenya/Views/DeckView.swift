@@ -5,14 +5,15 @@ struct DeckView: View {
     @Environment(AppState.self) private var state
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("didLearnSwipe") private var didLearnSwipe = false
     @State private var selectedItem: Item?
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button { state.picking = true } label: {
                     HStack(spacing: 8) {
-                        Text(state.activeBoard?.label ?? "Board")
-                            .font(.custom("Baskerville", size: 28))
+                        Text(state.activeBoard?.label ?? "Choose style")
+                            .font(.custom("Baskerville", size: 28, relativeTo: .title2))
                             .lineLimit(1)
                         Image(systemName: "chevron.down")
                             .font(.caption.bold())
@@ -21,11 +22,14 @@ struct DeckView: View {
                     .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Change style board")
+                .accessibilityHint("Change style")
                 Spacer()
                 if state.swipedCount > 0 && !state.deck.isEmpty && state.canBuild && !state.swipeLimitReached {
                     Button { Task { await state.deckDone() } } label: {
-                        Label(state.buildTitle, systemImage: "hanger")
+                        ViewThatFits(in: .horizontal) {
+                            Label(state.buildTitle, systemImage: "hanger").fixedSize()
+                            Image(systemName: "hanger")
+                        }
                             .font(.footnote.weight(.medium))
                             .padding(.horizontal, 13).frame(minHeight: 44)
                             .overlay(Capsule().stroke(QuenyaTheme.webLine2))
@@ -76,17 +80,17 @@ struct DeckView: View {
                     } else if state.deck.isEmpty {
                         VStack(spacing: 14) {
                             if (state.taste?.counts["swipes_since_update"] ?? 0) > 0 {
-                                Text("Enough to go on.")
+                                Text("You’ve reached the last piece.")
                                     .font(.system(size: 20, weight: .semibold))
                                     .foregroundStyle(QuenyaTheme.webText)
-                                Text("Build a look from your picks, or keep swiping.")
+                                Text(state.canBuild ? "Build an outfit from your picks or browse more pieces." : "View your outfits or browse more pieces.")
                                     .font(.system(size: 14))
                                     .foregroundStyle(QuenyaTheme.webMuted)
                                     .multilineTextAlignment(.center)
                                 PillButton(title: state.canBuild ? state.buildTitle : "View outfits", primary: true, dark: true) {
                                     Task { await state.deckDone() }
                                 }
-                                PillButton(title: "More cards", dark: true) { Task { await state.reloadDeck() } }
+                                PillButton(title: "Browse more", dark: true) { Task { await state.reloadDeck() } }
                             } else {
                                 Text("No matches yet.")
                                     .font(.system(size: 20, weight: .semibold))
@@ -125,6 +129,15 @@ struct DeckView: View {
                 }
             }
             .frame(minHeight: 190)
+            if !didLearnSwipe && !state.deck.isEmpty && !state.swipeLimitReached {
+                ViewThatFits(in: .horizontal) {
+                    Text("← Pass     ·     Tap for details     ·     Keep →").fixedSize()
+                    HStack { Text("← Pass"); Spacer(); Text("Keep →") }
+                }
+                .font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
+                .frame(maxWidth: .infinity).padding(.top, 12)
+                .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 18)
         .padding(.top, 8)
@@ -138,6 +151,7 @@ struct DeckView: View {
     private func commit(_ item: Item, liked: Bool) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7)) {
+            didLearnSwipe = true
             state.commitSwipe(item, liked: liked)
         }
     }
@@ -177,7 +191,7 @@ private struct SwipeCard: View {
                             Spacer(minLength: 8)
                             Text(gbp(item.priceGbp)).font(.headline).monospacedDigit().fixedSize()
                         }
-                        Text(item.title).font(.body).lineLimit(2)
+                        Text(item.productName).font(.body).lineLimit(2)
                         HStack(spacing: 8) {
                             Text(item.sizeLabel).foregroundStyle(QuenyaTheme.rust)
                                 .underline(item.sizeWarning != nil)
@@ -229,16 +243,16 @@ private struct SwipeCard: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: 18))
             .offset(x: dragX, y: dragY)
-            .rotationEffect(.degrees(Double(dragX / 22)))
+            .rotationEffect(.degrees(reduceMotion ? 0 : Double(dragX / 22)))
             .gesture(
                 DragGesture(minimumDistance: 8)
                     .onChanged { value in
-                        guard depth == 0 else { return }
+                        guard depth == 0, !committed else { return }
                         dragX = value.translation.width
                         dragY = value.translation.height * 0.12
                     }
                     .onEnded { value in
-                        guard depth == 0 else { return }
+                        guard depth == 0, !committed else { return }
                         let dx = value.translation.width
                         if abs(dx) > 90 || abs(value.predictedEndTranslation.width) > 250 {
                             let direction = dx == 0
@@ -246,7 +260,7 @@ private struct SwipeCard: View {
                                 : (dx > 0 ? 1 : -1)
                             flyOut(liked: direction > 0, width: geometry.size.width)
                         } else {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7)) {
                                 dragX = 0
                                 dragY = 0
                             }
@@ -256,11 +270,12 @@ private struct SwipeCard: View {
             .accessibilityElement(children: .combine)
             .accessibilityHidden(depth != 0)
             .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Double tap for details. Swipe up or down for Keep and Pass actions.")
             .accessibilityAction { onOpen() }
             .accessibilityAction(named: "Pass") { flyOut(liked: false, width: geometry.size.width) }
             .accessibilityAction(named: "Keep") { flyOut(liked: true, width: geometry.size.width) }
             .onTapGesture {
-                if depth == 0 && abs(dragX) < 5 { onOpen() }
+                if depth == 0 && !committed && abs(dragX) < 5 { onOpen() }
             }
         }
     }
@@ -279,7 +294,7 @@ private struct SwipeCard: View {
             Text(title)
                 .font(.system(size: 12, weight: .heavy))
                 .tracking(1.2)
-        .foregroundStyle(QuenyaTheme.webPhone)
+                .foregroundStyle(QuenyaTheme.webPhone)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(color, in: Capsule())

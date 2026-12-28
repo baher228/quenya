@@ -48,7 +48,12 @@ _BASE_LAYER = re.compile(
     re.I,
 )
 _VEST_WORD = re.compile(r"\bvests?\b", re.I)
-_WARM_SHORTS = re.compile(r"\bshorts?\b", re.I)
+_WARM_SHORTS = re.compile(r"\b(?:shorts|bermudas?|jorts|cut[- ]offs?)\b", re.I)
+_LONG_BOTTOM = re.compile(
+    r"\b(?:trousers?|jeans|pants|chinos?|joggers?|sweatpants|trackpants|"
+    r"leggings|slacks|cords|cargos|dungarees|carpenters)\b", re.I,
+)
+_NOT_LONG = re.compile(r"\b(?:capris?|cropped|culottes|skorts?|skirts?|three[- ]quarter)\b", re.I)
 _SHORTS_BRIEF = re.compile(r"\bshorts?\b", re.I)
 # How many shorts may enter the stylist pool; the rest of the bottom quota is
 # filled with non-shorts. Skipped when the brief asks for shorts.
@@ -189,6 +194,70 @@ def warmth(item: dict[str, Any]) -> Literal["warm", "cold"] | None:
     return None
 
 
+def matches_brief(item: dict[str, Any], brief: dict[str, Any]) -> bool:
+    """Explicit silhouette choices override seasonal suggestions."""
+    if brief.get("outerwear") == "none" and (
+        tags_for(item).get("slot") == "outerwear" or layer_role(item) == "outer"
+    ):
+        return False
+    bottoms = brief.get("bottoms", "any")
+    if bottoms == "any":
+        return True
+    slot = tags_for(item).get("slot")
+    if bottoms == "shorts" and warmth(item) == "cold":
+        return False
+    if slot != "bottom":
+        return slot != "dress" or brief.get("looking_for") == "pieces"
+    text = " ".join(_item_texts(item))
+    if _WARM_SHORTS.search(text):
+        return bottoms == "shorts"
+    return bottoms == "trousers" and bool(_LONG_BOTTOM.search(text)) and not _NOT_LONG.search(text)
+
+
+_SEASON_WEIGHTS = {
+    "summer": {"warm": 0.55, "cold": -1.5},
+    "winter": {"warm": -1.5, "cold": 0.55},
+    "spring": {"warm": 0.1, "cold": -0.4},
+    "autumn": {"warm": -0.4, "cold": 0.1},
+}
+
+
+def season_score(item: dict[str, Any], season: str) -> float:
+    climate = warmth(item)
+    if climate:
+        return _SEASON_WEIGHTS[season][climate]
+    role = layer_role(item)
+    if role in {"outer", "mid"}:
+        return -0.35 if season == "summer" else 0.3
+    return 0.0
+
+
+def shopping_notes(brief: dict[str, Any]) -> list[str]:
+    notes = []
+    season = brief.get("season", "any")
+    if season != "any":
+        notes.append(f"Dress for {season}. Prefer seasonally appropriate fabrics and layers")
+    if brief.get("outerwear") == "required":
+        notes.append("Every outfit must include an outer layer (jacket or coat)")
+    elif brief.get("outerwear") == "none":
+        notes.append("No jackets or coats")
+    if brief.get("bottoms") in {"shorts", "trousers"}:
+        name = "shorts" if brief["bottoms"] == "shorts" else "full-length trousers"
+        notes.append(f"Every outfit must include {name}, not a dress")
+    return notes
+
+
+def missing_requirements(pieces: list[dict[str, Any]], brief: dict[str, Any]) -> list[str]:
+    missing = []
+    if brief.get("outerwear") == "required" and not any(layer_role(p) == "outer" for p in pieces):
+        missing.append("a jacket or coat")
+    if brief.get("bottoms") in {"shorts", "trousers"} and not any(
+        tags_for(p).get("slot") == "bottom" and matches_brief(p, brief) for p in pieces
+    ):
+        missing.append("shorts" if brief["bottoms"] == "shorts" else "long trousers")
+    return missing
+
+
 def base_layer_subtype(item: dict[str, Any]) -> Literal["tee", "shirt", "polo", "other"]:
     texts = (item.get("title"), tags_for(item).get("category"))
     for value in texts:
@@ -297,8 +366,10 @@ def build_pool(
         if slot == "dress" and brief.get("gender") == "menswear":
             continue
         slot_items = by_slot.get(slot, [])
-        if slot == "bottom" and not _SHORTS_BRIEF.search(
-            str(brief.get("text") or "")
+        if (
+            slot == "bottom" and brief.get("bottoms") != "shorts"
+            and brief.get("season") != "summer"
+            and not _SHORTS_BRIEF.search(str(brief.get("text") or ""))
         ):
             selected: list[dict[str, Any]] = []
             skipped_shorts: list[dict[str, Any]] = []
@@ -337,7 +408,7 @@ def build_pool(
             pool[item["id"]] = item
     for item_id in locked_ids:
         item = next((item for item in items if item["id"] == item_id), None)
-        if item and tags_for(item) and is_outfit_eligible(item):
+        if item and tags_for(item) and is_outfit_eligible(item) and matches_brief(item, brief):
             pool[item_id] = item
     return list(pool.values())
 
@@ -495,6 +566,7 @@ def validate_outfits(
     price_ceiling: float,
     *,
     include_shoes: bool = True,
+    brief: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     by_id = {item["id"]: item for item in pool}
     valid: list[dict[str, Any]] = []
@@ -514,6 +586,10 @@ def validate_outfits(
             reasons.append("does not include all locked ids")
         existing = [piece for piece in pieces if piece]
         reasons.extend(outfit_errors(existing, include_shoes))
+        if brief:
+            reasons.extend(f"needs {name}" for name in missing_requirements(existing, brief))
+            if any(not matches_brief(piece, brief) for piece in existing):
+                reasons.append("conflicts with the requested outerwear or bottoms")
         total = sum(float(piece["price_gbp"] or 0) for piece in existing)
         if total > price_ceiling:
             reasons.append("exceeds the price ceiling")

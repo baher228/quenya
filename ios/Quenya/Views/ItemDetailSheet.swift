@@ -21,7 +21,7 @@ struct ItemDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     RemoteImage(path: item.imagePath, contentMode: .fit, preview: item.imagePreview)
-                        .frame(height: 312)
+                        .containerRelativeFrame(.vertical) { height, _ in min(430, max(228, height * 0.50)) }
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(alignment: .firstTextBaseline) {
@@ -29,7 +29,7 @@ struct ItemDetailSheet: View {
                             Spacer()
                             Text(gbp(item.priceGbp)).font(.headline).monospacedDigit()
                         }
-                        Text(item.title).font(.body)
+                        Text(item.productName).font(.body)
                         Text(provenance).font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                         if let warning = item.sizeWarning {
                             Label(warning, systemImage: "ruler")
@@ -61,11 +61,11 @@ struct ItemDetailSheet: View {
                         .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                     }
 
-                    VStack(alignment: .leading, spacing: 9) {
-                        FieldLabel(text: "Suggest a correction")
-                        HStack(spacing: 8) {
+                    DisclosureGroup("Suggest a correction") {
+                        VStack(alignment: .leading, spacing: 10) {
                             TextField("e.g. This is a 90s cut", text: $note)
-                                .font(.system(size: 16))
+                                .font(.body)
+                                .accessibilityLabel("What should we change?")
                                 .focused($noteFocused)
                                 .submitLabel(.done)
                                 .onSubmit { noteFocused = false }
@@ -74,13 +74,13 @@ struct ItemDetailSheet: View {
                                 .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.webLine2, lineWidth: 1))
                                 .onChange(of: note) { _, value in if value.count > 300 { note = String(value.prefix(300)) } }
-                            PillButton(title: "Fix", primary: true, disabled: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, busy: busy.isBusy("item.tags")) {
+                            PillButton(title: "Send correction", primary: true, disabled: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, busy: busy.isBusy("item.tags"), fullWidth: true) {
                                 Task { await correct() }
                             }
                         }
                         if requestId != nil {
-                            Text("Tags updated")
-                                .font(.system(size: 11, design: .monospaced)).foregroundStyle(QuenyaTheme.muted)
+                            Label("Item details updated", systemImage: "checkmark.circle")
+                                .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                         }
                         if let error = busy.error("item.tags") {
                             ErrorPanel(message: error) { Task { await correct() } }
@@ -118,8 +118,8 @@ struct ItemDetailSheet: View {
 
     private func tagRow(_ title: String, _ value: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(QuenyaTheme.muted).frame(width: 68, alignment: .leading)
-            Text(value.isEmpty ? "—" : value).font(.system(size: 12)).foregroundStyle(QuenyaTheme.ink).frame(maxWidth: .infinity, alignment: .leading)
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(QuenyaTheme.muted).frame(width: 82, alignment: .leading)
+            Text(value.isEmpty ? "—" : value).font(.footnote).foregroundStyle(QuenyaTheme.ink).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 7)
     }

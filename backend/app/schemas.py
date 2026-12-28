@@ -28,6 +28,9 @@ class ProfileBrief(StrictModel):
     looking_for: LookingFor
     pieces: list[Slot] = Field(default_factory=list)
     include_shoes: bool = True
+    season: Literal["any", "spring", "summer", "autumn", "winter"] = "any"
+    outerwear: Literal["auto", "required", "none"] = "auto"
+    bottoms: Literal["any", "trousers", "shorts"] = "any"
     gender: BriefGender
     condition: BriefCondition
     niche: float = Field(ge=0, le=1)

@@ -82,15 +82,9 @@ struct RootTabs: View {
 
     private var signedInContent: some View {
         TabView(selection: selection) {
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    BoardStrip()
-                    ProfileButton().padding(.trailing, 16)
-                }
-                BriefView()
-            }
-            .background(chromeBackground.ignoresSafeArea())
-            .destination(.brief)
+            BriefView()
+                .id(state.briefMode == .edit ? state.activeBoard?.id : nil)
+                .destination(.brief)
             swipeContent.destination(.swipe)
             OutfitsView().destination(.outfits)
             WardrobeView().id(state.user?.id).destination(.wardrobe)
@@ -122,16 +116,30 @@ struct RootTabs: View {
             DeckView()
                 .id(state.deckKey)
         } else {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack { H3(text: "Start with a brief."); Spacer(); ProfileButton() }
-                Text("Say what you're after first. Swipes and outfits come from it.")
-                    .foregroundStyle(QuenyaTheme.muted)
-                PillButton(title: "Write a brief", primary: true) { state.setTab(.brief) }
+            ScrollView {
+                VStack(spacing: 16) {
+                    HStack { H1(text: "Swipe"); Spacer(); ProfileButton() }
+                    FirstStylePrompt(message: "Describe what you like to see pieces picked for you.")
+                }
+                .padding(18)
             }
-            .padding(22)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(QuenyaTheme.cream)
         }
+    }
+}
+
+struct FirstStylePrompt: View {
+    @Environment(AppState.self) private var state
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            H3(text: "Start with a style")
+            Text(message).foregroundStyle(QuenyaTheme.webMuted)
+            PillButton(title: "Write a brief", primary: true, fullWidth: true) { state.setTab(.brief) }
+        }
+        .padding(18)
+        .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 20))
     }
 }
 

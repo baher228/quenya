@@ -225,9 +225,10 @@ struct InviteView: View {
                     Spacer(minLength: max(130, proxy.size.height * 0.55))
                     Text("Quenya")
                         .font(.custom("Baskerville", size: 84, relativeTo: .largeTitle))
+                        .opacity(panel == nil ? 1 : 0)
                         .tracking(-4).lineLimit(1).minimumScaleFactor(0.45)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Find pieces you love. See them together.")
+                    Text("Swipe on pieces. Build your outfits.")
                         .font(.body).multilineTextAlignment(.center)
                         .foregroundStyle(QuenyaTheme.webSoft).padding(.top, 8)
                     actions.padding(.top, 32)
@@ -262,8 +263,17 @@ struct InviteView: View {
                 NavigationStack {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
-                            Text(selection == .invite ? "Your invitation" : open ? "Join or sign in" : "Sign in")
-                                .font(.custom("Baskerville", size: 37, relativeTo: .largeTitle))
+                            HStack {
+                                Text(selection == .invite ? "Your invitation" : open ? "Join or sign in" : "Sign in")
+                                    .font(.custom("Baskerville", size: 35, relativeTo: .largeTitle))
+                                    .accessibilityAddTraits(.isHeader)
+                                Spacer(minLength: 4)
+                                Button { panel = nil } label: {
+                                    Image(systemName: "xmark").font(.body.weight(.medium))
+                                        .frame(width: 44, height: 44)
+                                        .background(QuenyaTheme.webSurface2, in: Circle())
+                                }.accessibilityLabel("Close").disabled(working)
+                            }.padding(.top, 24)
                             if selection == .account {
                                 MemberLogin(initialOptions: options)
                             } else {
@@ -274,13 +284,9 @@ struct InviteView: View {
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .background(QuenyaTheme.webPhone)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Close", systemImage: "xmark") { panel = nil }
-                        }
-                    }
                 }
-                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(selection == .invite ? 298 : 366), .large])
+                .interactiveDismissDisabled(working)
+                .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(selection == .invite ? 300 : 330), .large])
                 .presentationDragIndicator(.visible)
                 .quenyaSheet()
             }
@@ -290,7 +296,8 @@ struct InviteView: View {
     private var actions: some View {
         VStack(spacing: 4) {
             if options == nil && !unavailable {
-                ProgressView("Loading sign-in options").frame(minHeight: 102)
+                ProgressView("Loading sign-in options").frame(minHeight: 54)
+                Button("I have an invite") { panel = .invite }.frame(minHeight: 44)
             } else {
                 Button { panel = open ? .account : .invite } label: {
                     Text(open ? "Get started" : "Use an invite")
@@ -319,18 +326,11 @@ struct InviteView: View {
                 .padding().background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(QuenyaTheme.webLine2))
                 .focused($focused).submitLabel(.go).onSubmit(redeem)
-            Button(action: redeem) {
-                Group {
-                    if working { ProgressView().tint(QuenyaTheme.webPhone) }
-                    else { Text("Continue").font(.body.weight(.semibold)) }
-                }
-                .foregroundStyle(QuenyaTheme.webPhone)
-                .frame(maxWidth: .infinity).padding(.vertical, 16)
-                .background(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? QuenyaTheme.webMuted : QuenyaTheme.ink, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(working || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            PillButton(title: "Continue", primary: true,
+                       disabled: input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       busy: working, fullWidth: true, action: redeem)
+            Text("Paste the link or code from your invitation.")
+                .font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
         }
     }
 

@@ -34,7 +34,7 @@ struct ProfileButton: View {
         Button { state.presentedSheet = .profile } label: {
             Group {
                 if let initial = state.fitProfile?.details.name.first {
-                    Text(String(initial).uppercased()).font(.custom("Baskerville", size: 22))
+                    Text(String(initial).uppercased()).font(.custom("Baskerville", fixedSize: 22))
                 } else {
                     Image(systemName: "person").font(.body)
                 }

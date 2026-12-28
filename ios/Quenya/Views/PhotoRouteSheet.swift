@@ -3,6 +3,7 @@ import SwiftUI
 struct PhotoRouteSheet: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let upload: UploadResult
     @State private var pendingAssignment: Assignment?
     @State private var tapCount = 0
@@ -27,53 +28,45 @@ struct PhotoRouteSheet: View {
                     Text(upload.read.oneLine).font(.body).foregroundStyle(QuenyaTheme.muted)
                     Text(upload.route.reason).font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                     if let matchingBoard {
-                        routeButton("Add to \(matchingBoard.label)", isSelected: pendingAssignment?.boardId == matchingBoard.id) {
-                            await assign(Assignment(boardId: matchingBoard.id, label: nil, title: "Add to \(matchingBoard.label)"))
-                        }
+                        routeButton(Assignment(boardId: matchingBoard.id, label: nil, title: "Add to \(matchingBoard.label)"))
                     } else if state.canCreateStyle {
-                        routeButton("Start a “\(upload.route.label)” board", isSelected: pendingAssignment?.label == upload.route.label) {
-                            await assign(Assignment(boardId: nil, label: upload.route.label, title: "Start a “\(upload.route.label)” board"))
-                        }
+                        routeButton(Assignment(boardId: nil, label: upload.route.label, title: "Create style “\(upload.route.label)”"))
                     }
                     if let active = state.activeBoard {
-                        routeButton("Keep it on \(active.label)", isSelected: pendingAssignment?.boardId == active.id) {
-                            await assign(Assignment(boardId: active.id, label: nil, title: "Keep it on \(active.label)"))
-                        }
+                        routeButton(Assignment(boardId: active.id, label: nil, title: "Add to \(active.label)"))
                     }
                     if let error = state.busy.error("photo.assign"), let pendingAssignment {
                         ErrorPanel(message: error) { Task { await assign(pendingAssignment) } }
                     }
-                    PillButton(title: "Decide later", disabled: state.busy.isBusy("photo.assign")) {
-                        state.presentedSheet = nil
-                        dismiss()
-                    }
-                    .frame(maxWidth: .infinity)
                 }
                 .quenyaPage()
                 .padding(18)
                 .frame(maxHeight: .infinity, alignment: .topLeading)
             }
             .background(QuenyaTheme.webPhone)
-            .navigationTitle("Inspiration photo")
+            .navigationTitle("Choose a style")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(state.busy.isBusy("photo.assign"))
+                }
+            }
+            .interactiveDismissDisabled(state.busy.isBusy("photo.assign"))
             .navigationBarTitleDisplayMode(.inline)
         }
         .quenyaSheet()
-        .presentationDetents([.medium, .large])
+        .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(345), .large])
         .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
     }
 
-    private func routeButton(_ title: String, isSelected: Bool, action: @escaping () async -> Void) -> some View {
-        Button {
+    private func routeButton(_ assignment: Assignment) -> some View {
+        let isSelected = pendingAssignment == assignment
+        let title = assignment.title
+        return Button {
             tapCount += 1
-            pendingAssignment = Assignment(
-                boardId: title.hasPrefix("Add to ") ? matchingBoard?.id : title.hasPrefix("Keep it on ") ? state.activeBoard?.id : nil,
-                label: title.hasPrefix("Start a ") ? upload.route.label : nil,
-                title: title
-            )
-            Task { await action() }
+            Task { await assign(assignment) }
         } label: {
             HStack {
-                Text(title).foregroundStyle(QuenyaTheme.ink).opacity(isSelected && state.busy.isBusy("photo.assign") ? 0 : 1)
+                Text(title).foregroundStyle(QuenyaTheme.ink)
                 Spacer()
                 if isSelected && state.busy.isBusy("photo.assign") {
                     ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
@@ -87,7 +80,8 @@ struct PhotoRouteSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(state.busy.isBusy("photo.assign"))
-        .accessibilityLabel(isSelected && state.busy.isBusy("photo.assign") ? "Loading" : title)
+        .accessibilityLabel(title)
+        .accessibilityValue(isSelected && state.busy.isBusy("photo.assign") ? "Loading" : "")
     }
 
     private func assign(_ assignment: Assignment) async {

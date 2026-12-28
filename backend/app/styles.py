@@ -120,7 +120,16 @@ def style_notes(brief: dict[str, Any]) -> list[str]:
 
 
 def style_queries(brief: dict[str, Any]) -> list[str]:
-    return [
+    # Source explicit requests before generic style searches fill the fetch budget.
+    specific = []
+    season = brief.get("season", "any")
+    if brief.get("bottoms") in {"shorts", "trousers"}:
+        specific.append(brief["bottoms"])
+    if brief.get("outerwear") == "required":
+        light = season == "summer" or brief.get("bottoms") == "shorts"
+        jacket = "winter coat" if season == "winter" else "jacket"
+        specific.append("lightweight jacket" if light else jacket)
+    return specific + [
         query
         for entry in _referenced_entries(brief)
         for query in entry.get("queries", [])[:2]

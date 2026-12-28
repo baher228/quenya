@@ -785,3 +785,57 @@ def test_stylist_pool_shows_second_hand_size_against_shopper():
     assert any(line.startswith("tee |") and "| size XL, 2 sizes up" in line for line in lines)
     assert not any(line.startswith("jeans |") and "| size" in line for line in lines)
     assert "one or two sizes up" in STYLIST_SYSTEM
+
+
+@pytest.mark.parametrize(("season", "expected"), [("summer", "shorts"), ("winter", "jeans")])
+def test_season_prioritises_without_hiding_options(season, expected):
+    pieces = [_piece("jeans", "bottom", "jeans"), _piece("shorts", "bottom", "shorts")]
+    scores = {}
+    ranked = rank_items(pieces, {"season": season, "budget_gbp": 300}, {}, taste_scores=scores)
+    assert len(ranked) == 2
+    assert ranked[0]["id"] == expected
+    assert scores[expected] == max(scores.values())
+
+
+def test_explicit_silhouette_overrides_season_and_locks():
+    brief = {"budget_gbp": 300, "season": "summer", "outerwear": "none", "bottoms": "trousers"}
+    items = [
+        _piece("coat", "outerwear", "parka"),
+        _piece("jacket", "top", "chore jacket"),
+        _piece("shorts", "bottom", "denim shorts"),
+        _piece("cropped", "bottom", "cropped trousers"),
+        _piece("dress", "dress", "linen dress"),
+        _piece("skirt", "bottom", "midi skirt"),
+        _piece("jeans", "bottom", "straight jeans"),
+        _piece("shirt", "top", "short sleeve shirt"),
+    ]
+    assert {i["id"] for i in rank_items(items, brief, {})} == {"jeans", "shirt"}
+    pool = build_pool(items, brief, {}, ["jacket", "shorts"], [])
+    assert {i["id"] for i in pool} == {"jeans", "shirt"}
+
+
+def test_required_jacket_and_shorts_are_checked_after_styling():
+    brief = {"outerwear": "required", "bottoms": "shorts"}
+    pool = [
+        _piece("tee", "top", "tee"),
+        _piece("shorts", "bottom", "bermuda shorts"),
+        _piece("jacket", "outerwear", "light jacket"),
+    ]
+    valid, errors = validate_outfits(
+        [{"piece_ids": ["tee", "shorts"]}], pool, 1, [], 300, include_shoes=False, brief=brief,
+    )
+    assert not valid and "jacket or coat" in errors[0]
+    valid, errors = validate_outfits(
+        [{"piece_ids": ["tee", "shorts", "jacket"]}], pool, 1, [], 300,
+        include_shoes=False, brief=brief,
+    )
+    assert valid and not errors
+
+def test_short_outfit_sources_a_light_jacket_only():
+    from app.styles import style_queries
+
+    brief = {"season": "spring", "outerwear": "required", "bottoms": "shorts"}
+    assert style_queries(brief) == ["shorts", "lightweight jacket"]
+    assert not outfits.matches_brief(_piece("p", "outerwear", "puffer coat"), brief)
+    assert outfits.matches_brief(_piece("j", "outerwear", "light jacket"), brief)
+    assert "spring" in " ".join(outfits.shopping_notes(brief))
