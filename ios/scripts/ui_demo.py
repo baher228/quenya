@@ -89,6 +89,31 @@ keeps = ["gorp-92", "quiet-12", "techno-55", "quiet-8", "techno-61", "graphic-14
 owned = set(keeps[2:6])
 
 
+def demo_looks(brief, locked, excluded):
+    """Try the editorial sets first, then lighter sets within the same brief."""
+    products = {i["id"]: i for i in items + look}
+    tops = ["graphic-142", "graphic-141", "techno-48", "people-113", "people-121"]
+    jackets = ["gorp-92", "gorp-105", "demo-jacket", None]
+    if brief.get("outerwear") == "none":
+        jackets = [None]
+    elif brief.get("outerwear") == "required":
+        jackets.remove(None)
+    # The fixture only has one pair each of trousers and trainers.
+    replaceable = set(tops + jackets)
+    for jacket in jackets:
+        for top in tops:
+            slots = [("outerwear", jacket), ("top", top),
+                     ("shoes", "techno-55" if brief.get("include_shoes", True) else None),
+                     ("bottom", "quiet-8")]
+            ids = {key for _, key in slots if key}
+            if not locked <= ids or ids & excluded & replaceable:
+                continue
+            pieces = [dict(products[key], tags=dict(products[key].get("tags", {}), slot=slot))
+                      for slot, key in slots if key]
+            if round(sum(i["price_gbp"] for i in pieces), 2) <= brief.get("budget_gbp", 300):
+                yield pieces
+
+
 def response(path, query, body):
     if path == "/api/account/wardrobe":
         if body:
@@ -105,7 +130,8 @@ def response(path, query, body):
             fit.update(body)
             return fit
         return dict(details=fit, photos=list(portraits), connected=True)
-    board = next(b for b in boards if b["active"])
+    board_id = body.get("board_id") or query.get("board_id", [None])[0]
+    board = next(b for b in boards if (b["id"] == board_id if board_id else b["active"]))
     if path == "/api/brands":
         term = query.get("q", [""])[0].casefold()
         return dict(brands=sorted({i["brand"] for i in items if term in i["brand"].casefold()})[:8])
@@ -161,15 +187,14 @@ def response(path, query, body):
     if path == "/api/outfits/jobs":
         job = str(len(jobs)+1)
         results = []
-        for index, title in enumerate(["Sunday walk", "Soft layers", "Late lunch"][:body["count"]]):
-            if body["count"] == 1:
-                index = (int(job) - 1) % 3
-                title = ["Sunday walk", "Soft layers", "Late lunch"][index]
-            pieces = look.copy()
-            if index:
-                pieces[1] = dict(next(i for i in items if i["id"] == ["", "graphic-141", "techno-48"][index]), tags={"slot": "top"})
-            if sum(i["price_gbp"] for i in pieces) > board["brief"].get("budget_gbp", 300):
-                continue
+        choices = list(demo_looks(board["brief"], set(body.get("locked_ids", [])),
+                                  set(body.get("exclude_ids", []))))
+        titles = ["Sunday walk", "Soft layers", "Late lunch"]
+        prior = sum(o["board_id"] == board["id"] for o in outfits.values())
+        for offset in range(min(body["count"], len(choices), len(titles))):
+            index = (prior + offset) % min(len(choices), len(titles))
+            title = titles[index]
+            pieces = choices[index]
             outfit = dict(id=job+"-"+str(index), title=title, board_id=board["id"], mood="Relaxed",
                           why="Soft textures balance clean lines.", pieces=pieces,
                           total_gbp=sum(i["price_gbp"] for i in pieces))
@@ -196,6 +221,7 @@ def response(path, query, body):
             outfit["total_gbp"] = sum(i["price_gbp"] for i in outfit["pieces"])
         else:
             outfit["verdict"] = body["verdict"]
+            outfit["reason"] = body.get("reason")
         return dict(outfit=outfit)
     if path == "/api/checkout":
         outfit = outfits[body["outfit_id"]]

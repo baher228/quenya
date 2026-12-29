@@ -45,7 +45,6 @@ struct ToastMessage: Identifiable {
     let id = UUID()
     let title: String
     let lines: [String]
-    var isTaste: Bool
 }
 
 private struct VerdictAttempt {
@@ -575,7 +574,7 @@ final class AppState {
                 result = try await self.api.updateBrief(boardId: board.id, brief: brief)
                 self.cancelDeckFetch()
                 self.cache.invalidate(board.id)
-                self.announce(result.taste)
+                self.refreshAfterTasteUpdate(result.taste)
             } else {
                 result = try await self.api.createProfile(brief, newBoard: true)
             }
@@ -813,7 +812,7 @@ final class AppState {
             do {
                 let result = try await self.api.updateTaste(boardId: requestStyleId)
                 guard self.cache.userId == requestUserId, self.activeBoard?.id == requestStyleId else { return }
-                self.announce(result, styleId: requestStyleId)
+                self.refreshAfterTasteUpdate(result, styleId: requestStyleId)
             }
             catch let error as APIError where error.status == 409 { }
             catch { throw error }
@@ -824,21 +823,18 @@ final class AppState {
         updating = false
     }
 
-    func announce(_ version: TasteVersion?, styleId: String? = nil) {
-        guard let version else { return }
+    private func refreshAfterTasteUpdate(_ version: TasteVersion?, styleId: String? = nil) {
+        guard version != nil else { return }
         let requestStyleId = styleId ?? activeBoard?.id
-        let changes = Array((version.changes ?? version.profile.changes).prefix(3))
-        toast = ToastMessage(title: "Taste v\(version.version)", lines: changes, isTaste: true)
         Task {
             async let tasteTask = refreshTaste(styleId: requestStyleId)
             async let boardsTask = refreshBoards()
             _ = await (tasteTask, boardsTask)
         }
-        dismissToastLater(id: toast?.id)
     }
 
     func showToast(_ title: String, lines: [String] = []) {
-        toast = ToastMessage(title: title, lines: lines, isTaste: false)
+        toast = ToastMessage(title: title, lines: lines)
         dismissToastLater(id: toast?.id)
     }
 
@@ -1091,7 +1087,7 @@ final class AppState {
             updated.verdict = like ? "like" : "reject"
             if !like { updated.reason = reason }
             self.replace(outfit, with: updated, styleId: styleId)
-            if self.activeBoard?.id == styleId { self.announce(result.taste) }
+            if self.activeBoard?.id == styleId { self.refreshAfterTasteUpdate(result.taste) }
         }
     }
 
@@ -1110,7 +1106,7 @@ final class AppState {
                 presentedSheet = .photo(result)
             }
         } else {
-            announce(result.taste)
+            refreshAfterTasteUpdate(result.taste)
         }
     }
 
@@ -1120,14 +1116,14 @@ final class AppState {
             let result = try await self.api.assignUpload(uploadId: upload.uploadId, boardId: boardId, label: label)
             if self.activeBoard?.id != result.board.id { self.boardChanged() }
             else { await self.refreshBoards() }
-            self.announce(result.taste)
+            self.refreshAfterTasteUpdate(result.taste)
             self.presentedSheet = nil
         }
     }
 
     func correctTags(item: Item, note: String) async throws -> TagCorrectionResult {
         let result = try await api.correctTags(itemId: item.id, note: note)
-        announce(result.taste)
+        refreshAfterTasteUpdate(result.taste)
         return result
     }
 

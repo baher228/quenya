@@ -16,7 +16,6 @@ private struct TabDestination: ViewModifier {
                 if state.selectedTab == tab, let toast = state.toast {
                     ToastView(toast: toast) {
                         state.toast = nil
-                        state.setTab(.taste)
                     }
                 }
             }

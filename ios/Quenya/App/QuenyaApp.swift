@@ -98,7 +98,7 @@ struct QuenyaApp: App {
         case "picker":
             appState.setTab(.swipe)
             appState.picking = true
-        case "swipe", "item":
+        case "swipe", "item", "keep":
             appState.picking = false
             appState.setTab(.swipe)
             await appState.ensureDeck()
@@ -115,7 +115,7 @@ struct QuenyaApp: App {
                 await appState.buildOutfits()
                 appState.outfitLoading = false
             }
-        case "outfits", "reject", "history", "orders", "checkout":
+        case "outfits", "notes", "reject", "history", "orders", "checkout":
             await appState.buildOutfits()
             if screen == "reject", let outfit = appState.outfits.first, let board = appState.activeBoard {
                 appState.presentedSheet = .reject(outfit, boardId: board.id)

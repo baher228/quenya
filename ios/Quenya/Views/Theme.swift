@@ -7,18 +7,24 @@ struct ThemePalette {
 }
 
 enum AppTheme: String, CaseIterable {
-    case bordeaux, gallery, juniper, blueprint, parchment, afterHours
+    case parchment, parchmentBordeaux, espresso, bordeaux, gallery, juniper, blueprint, afterHours
 
-    var title: String { self == .afterHours ? "After hours" : rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .parchmentBordeaux: "Parchment · Bordeaux"
+        case .afterHours: "After hours"
+        default: rawValue.capitalized
+        }
+    }
 
     var palette: ThemePalette {
         switch self {
         case .bordeaux:
             ThemePalette(
-                canvas: 0xF8F3EF, card: 0xFFFDF9, inset: 0xEDDCDB,
-                line: 0xDECBC9, border: 0x946E76,
+                canvas: 0xFFFAF2, card: 0xFFFFFF, inset: 0xF3E6DB,
+                line: 0xE5D4C8, border: 0x946E76,
                 ink: 0x341824, softInk: 0x493136, muted: 0x72505A,
-                accent: 0x8E3047, action: 0x802541, warning: 0xAD3823
+                accent: 0x683B38, action: 0x51252A, warning: 0xAD3823
             )
         case .gallery:
             ThemePalette(
@@ -41,12 +47,21 @@ enum AppTheme: String, CaseIterable {
                 ink: 0x16284E, softInk: 0x2F446A, muted: 0x455A78,
                 accent: 0x813621, action: 0x2E478E, warning: 0xA22C37
             )
-        case .parchment:
+        case .parchment, .parchmentBordeaux:
             ThemePalette(
                 canvas: 0xFCF3E6, card: 0xFFF9F0, inset: 0xF4E8D7,
                 line: 0xDDCDBB, border: 0xBDA992,
                 ink: 0x271C18, softInk: 0x463630, muted: 0x705D50,
-                accent: 0x74462A, action: 0x245840, warning: 0x993925
+                accent: 0x74462A,
+                action: self == .parchment ? 0x245840 : AppTheme.bordeaux.palette.action,
+                warning: 0x993925
+            )
+        case .espresso:
+            ThemePalette(
+                canvas: 0xFCF4EB, card: 0xFFFAF5, inset: 0xF7EBDF,
+                line: 0xDACEBF, border: 0x907D70,
+                ink: 0x120E0B, softInk: 0x342A24, muted: 0x635346,
+                accent: 0x583C31, action: 0x30211E, warning: 0x98392C
             )
         case .afterHours:
             ThemePalette(
@@ -71,7 +86,7 @@ final class ThemeSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        selection = defaults.string(forKey: Self.key).flatMap(AppTheme.init(rawValue:)) ?? .bordeaux
+        selection = defaults.string(forKey: Self.key).flatMap(AppTheme.init(rawValue:)) ?? .parchment
     }
 }
 
@@ -90,6 +105,7 @@ enum QuenyaTheme {
     static var muted: Color { Color(hex: palette.muted) }
     static var accent: Color { Color(hex: palette.accent) }
     static var action: Color { Color(hex: palette.action) }
+    static var keep: Color { Color(hex: colorScheme == .dark ? 0x83CBA0 : 0x245840) }
     static var warning: Color { Color(hex: palette.warning) }
 }
 

@@ -209,7 +209,7 @@ private struct SwipeCard: View {
                 }
                 VStack {
                     HStack {
-                        stamp("KEEP", color: QuenyaTheme.action, leading: true)
+                        stamp("KEEP", color: QuenyaTheme.keep, leading: true)
                         Spacer()
                         stamp("PASS", color: QuenyaTheme.warning, leading: false)
                     }
@@ -230,19 +230,26 @@ private struct SwipeCard: View {
                                 QuenyaTheme.warning.opacity(pass * 0.32),
                                 .clear,
                                 .clear,
-                                QuenyaTheme.action.opacity(keep * 0.32)
+                                QuenyaTheme.keep.opacity(keep * 0.32)
                             ],
                             startPoint: .leading,
                             endPoint: .trailing
                         ))
                     RoundedRectangle(cornerRadius: 18)
-                        .stroke(QuenyaTheme.action.opacity(keep), lineWidth: 2)
+                        .stroke(QuenyaTheme.keep.opacity(keep), lineWidth: 2)
                     RoundedRectangle(cornerRadius: 18)
                         .stroke(QuenyaTheme.warning.opacity(pass), lineWidth: 2)
                 }
                     .allowsHitTesting(false)
             }
             .contentShape(RoundedRectangle(cornerRadius: 18))
+            #if DEBUG && targetEnvironment(simulator)
+            .onAppear {
+                if depth == 0 && AppConfig.isDemo && UserDefaults.standard.string(forKey: "QuenyaScreen") == "keep" {
+                    dragX = 90
+                }
+            }
+            #endif
             .offset(x: dragX, y: dragY)
             .rotationEffect(.degrees(reduceMotion ? 0 : Double(dragX / 22)))
             .gesture(
