@@ -34,23 +34,49 @@ struct RootTabs: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(QuenyaTheme.cream.ignoresSafeArea())
             case .signedIn:
-                signedInContent
-                    .disabled(state.switchingStyle != nil)
-                    .overlay {
-                        if let target = state.switchingStyle,
-                           state.selectedTab == .taste || state.selectedTab == .outfits {
-                            StyleSwitchStatus(name: target.label)
+                Group {
+                    if state.needsProfileSetup {
+                        if let profile = state.fitProfile {
+                            ProfileSetupView(draft: profile.details)
+                        } else if let error = state.busy.error("fit." + (state.user?.id ?? "")) {
+                            ErrorPanel(message: error) { Task { await state.refreshFit() } }
+                                .padding(24)
+                        } else {
+                            ProgressView("Checking your profile…")
                         }
+                    } else {
+                        signedInContent
+                            .disabled(state.switchingStyle != nil)
+                            .overlay {
+                                if let target = state.switchingStyle,
+                                   state.selectedTab == .taste || state.selectedTab == .outfits {
+                                    StyleSwitchStatus(name: target.label)
+                                }
+                            }
+                            .alert("Couldn’t switch styles", isPresented: Binding(
+                                get: { state.failedStyle != nil && (state.selectedTab == .taste || state.selectedTab == .outfits) },
+                                set: { if !$0 { state.failedStyle = nil } }
+                            ), presenting: state.failedStyle) { board in
+                                Button("Retry") { Task { _ = await state.activateFromStrip(board) } }
+                                Button("Cancel", role: .cancel) {}
+                            } message: { board in
+                                Text(state.busy.error("style.activate.\(board.id)") ?? "Please try again.")
+                            }
                     }
-                    .alert("Couldn’t switch styles", isPresented: Binding(
-                        get: { state.failedStyle != nil && (state.selectedTab == .taste || state.selectedTab == .outfits) },
-                        set: { if !$0 { state.failedStyle = nil } }
-                    ), presenting: state.failedStyle) { board in
-                        Button("Retry") { Task { _ = await state.activateFromStrip(board) } }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { board in
-                        Text(state.busy.error("style.activate.\(board.id)") ?? "Please try again.")
-                    }
+                }
+                .id(state.user?.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task {
+                    #if DEBUG && targetEnvironment(simulator)
+                    if AppConfig.isDemo && UserDefaults.standard.string(forKey: "QuenyaScreen") == "registration" { return }
+                    #endif
+                    await state.refreshFit()
+                }
+                .task {
+                    let owner = state.user?.id
+                    let options = try? await state.api.signInOptions()
+                    if !Task.isCancelled, state.user?.id == owner { state.loginEnabled = options?.clientId != nil }
+                }
             }
         }
         .background(chromeBackground.ignoresSafeArea())
@@ -96,8 +122,6 @@ struct RootTabs: View {
             await state.preloadSwipeImages()
         }
         .task(id: state.user?.id) { await state.refreshAllowances() }
-        .task(id: state.user?.id) { await state.refreshFit() }
-        .task(id: state.user?.id) { state.loginEnabled = (try? await state.api.signInOptions())?.clientId != nil }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await state.refreshAllowances() }
         }

@@ -2,17 +2,6 @@ import AuthenticationServices
 import CryptoKit
 import SwiftUI
 
-struct SignInOptions: Decodable {
-    let domain: String?
-    let clientId: String?
-    let openSignup: Bool?
-}
-
-struct LoginCode: Encodable {
-    let code: String
-    let verifier: String
-}
-
 struct AuthorizationFlow {
     let state = UUID().uuidString
     let verifier = UUID().uuidString + UUID().uuidString
@@ -73,6 +62,7 @@ private final class BrowserLogin: NSObject, ASWebAuthenticationPresentationConte
 struct MemberLogin: View {
     @Environment(AppState.self) private var state
     var linking = false
+    var signInOnly = false
     var initialOptions: SignInOptions?
     @State private var loaded: SignInOptions?
     private var options: SignInOptions? { initialOptions ?? loaded }
@@ -109,13 +99,13 @@ struct MemberLogin: View {
                 if busy == label { ProgressView().tint(label == "Apple" ? .white : QuenyaTheme.ink) }
                 else if label == "Apple" { Image(systemName: "apple.logo") }
                 else if label == "email" { Image(systemName: "envelope") }
-                Text(linking ? "Connect with \(label)" : "Continue with \(label)")
+                Text(linking ? "Connect with \(label)" : signInOnly ? "Sign in with \(label)" : "Sign up with \(label)")
             }
             .font(.body.weight(.medium))
             .foregroundStyle(label == "Apple" ? Color.white : QuenyaTheme.ink)
             .frame(maxWidth: .infinity).padding(.vertical, 15)
-            .background(label == "Apple" ? Color.black : Color.clear, in: Capsule())
-            .overlay(Capsule().stroke(label == "Apple" ? .clear : QuenyaTheme.webLine2))
+            .background(label == "Apple" ? Color.black : Color.white, in: Capsule())
+            .overlay(Capsule().stroke(label == "Apple" ? .clear : RegistrationStyle.line))
         }.buttonStyle(.plain)
     }
 
@@ -135,7 +125,8 @@ struct MemberLogin: View {
         defer { busy = nil }
         do {
             let callback = try await BrowserLogin(window: window).open(url)
-            let code = try flow.result(callback)
+            var code = try flow.result(callback)
+            if signInOnly { code.signInOnly = true }
             guard owner == state.user?.id else { return }
             if linking {
                 try await state.api.connect(code)
@@ -189,7 +180,7 @@ private struct WelcomeCollage: View {
 
     private func tile(_ name: String, _ width: CGFloat, _ ratio: CGFloat,
                       zoom: CGFloat, angle: Double = 0) -> some View {
-        QuenyaTheme.webSurface2
+        RegistrationStyle.field
             .frame(width: width, height: width * ratio)
             .overlay {
                 if let data = NSDataAsset(name: "Welcome-" + name), let photo = UIImage(data: data.data) {
@@ -201,9 +192,47 @@ private struct WelcomeCollage: View {
     }
 }
 
+enum RegistrationStyle {
+    static let paper = Color(hex: 0xFBFBF9)
+    static let field = Color(hex: 0xF0F0ED)
+    static let line = Color(hex: 0xCECEC8)
+    static let secondary = Color(hex: 0x5F605C)
+}
+
+struct RegistrationHeading: View {
+    let step: Int?
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let step {
+                HStack(spacing: 6) {
+                    ForEach(1...2, id: \.self) { i in
+                        Capsule().fill(i <= step ? QuenyaTheme.sage : RegistrationStyle.line)
+                            .frame(height: 3)
+                    }
+                }
+                .accessibilityHidden(true)
+                Text(step == 1 ? "1 of 2  ·  Account" : "2 of 2  ·  Profile")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(QuenyaTheme.sage)
+                    .padding(.bottom, 16)
+            }
+            Text(title)
+                .font(.custom("Baskerville", size: 44, relativeTo: .largeTitle))
+                .tracking(-1.2)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle).foregroundStyle(RegistrationStyle.secondary).lineSpacing(3)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct InviteView: View {
     private enum Panel: String, Identifiable {
-        case account, invite, debug
+        case account, signIn, invite, debug
         var id: String { rawValue }
     }
 
@@ -215,17 +244,29 @@ struct InviteView: View {
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
+
     private var open: Bool { options?.openSignup == true && options?.clientId != nil }
     private var working: Bool { state.busy.isBusy("auth.invite") }
 
     var body: some View {
+        NavigationStack {
+            welcome
+                .navigationDestination(item: $panel) { selection in
+                    if selection == .debug { DebugSettingsView() }
+                    else { accountPage(selection) }
+                }
+        }
+        .preferredColorScheme(.light)
+        .task { await load() }
+    }
+
+    private var welcome: some View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                     Spacer(minLength: max(130, proxy.size.height * 0.55))
                     Text("Quenya")
                         .font(.custom("Baskerville", size: 84, relativeTo: .largeTitle))
-                        .opacity(panel == nil ? 1 : 0)
                         .tracking(-4).lineLimit(1).minimumScaleFactor(0.45)
                         .accessibilityAddTraits(.isHeader)
                     Text("Swipe on pieces. Build your outfits.")
@@ -254,43 +295,72 @@ struct InviteView: View {
             .scrollClipDisabled()
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background(QuenyaTheme.webPhone.ignoresSafeArea())
-        .preferredColorScheme(.light)
-        .task { await load() }
-        .sheet(item: $panel) { selection in
-            if selection == .debug { DebugSettingsView().quenyaSheet() }
-            else {
-                NavigationStack {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
-                            HStack {
-                                Text(selection == .invite ? "Your invitation" : open ? "Join or sign in" : "Sign in")
-                                    .font(.custom("Baskerville", size: 35, relativeTo: .largeTitle))
-                                    .accessibilityAddTraits(.isHeader)
-                                Spacer(minLength: 4)
-                                Button { panel = nil } label: {
-                                    Image(systemName: "xmark").font(.body.weight(.medium))
-                                        .frame(width: 44, height: 44)
-                                        .background(QuenyaTheme.webSurface2, in: Circle())
-                                }.accessibilityLabel("Close").disabled(working)
-                            }.padding(.top, 24)
-                            if selection == .account {
-                                MemberLogin(initialOptions: options)
-                            } else {
-                                inviteForm
-                            }
-                            feedback
-                        }.padding(.horizontal, 24)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .background(QuenyaTheme.webPhone)
+        .background(RegistrationStyle.paper.ignoresSafeArea())
+    }
+
+    private var collectionStrip: some View {
+        HStack(spacing: 5) {
+            ForEach(["people-1", "people-120", "people-67"], id: \.self) { name in
+                if let data = NSDataAsset(name: "Welcome-" + name), let photo = UIImage(data: data.data) {
+                    Color.clear
+                        .aspectRatio(0.88, contentMode: .fit)
+                        .overlay {
+                            Image(uiImage: photo).resizable().scaledToFill()
+                                .scaleEffect(name == "people-67" ? 1.68 : 1.42, anchor: .init(x: 0.5, y: 0.26))
+                        }
+                        .clipped()
                 }
-                .interactiveDismissDisabled(working)
-                .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(selection == .invite ? 300 : 330), .large])
-                .presentationDragIndicator(.visible)
-                .quenyaSheet()
             }
         }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .accessibilityHidden(true)
+    }
+
+    private func accountPage(_ selection: Panel) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                switch selection {
+                case .account:
+                    RegistrationHeading(step: 1, title: "Create your account",
+                                        subtitle: "Save your favourite pieces and build outfits around them.")
+                case .invite:
+                    RegistrationHeading(step: 1, title: "Your invitation",
+                                        subtitle: "Paste the link or code from your invitation to join Quenya.")
+                default:
+                    RegistrationHeading(step: nil, title: "Welcome back",
+                                        subtitle: "Sign in with the account you used to join Quenya.")
+                }
+                if !typeSize.isAccessibilitySize && !focused {
+                    collectionStrip
+                }
+                if selection == .invite {
+                    inviteForm
+                } else {
+                    MemberLogin(signInOnly: selection == .signIn, initialOptions: options)
+                        .id(selection)
+                }
+                feedback
+                if selection != .signIn && options?.clientId != nil {
+                    Button("Already a member? Sign in") { panel = .signIn }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                } else if selection == .signIn && open {
+                    Button("New to Quenya? Sign up") { panel = .account }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+            .font(.body)
+            .frame(maxWidth: 440)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text("Quenya").font(.custom("Baskerville", fixedSize: 29)).tracking(-1)
+            }
+        }
+        .background(RegistrationStyle.paper.ignoresSafeArea())
     }
 
     private var actions: some View {
@@ -300,22 +370,30 @@ struct InviteView: View {
                 Button("I have an invite") { panel = .invite }.frame(minHeight: 44)
             } else {
                 Button { panel = open ? .account : .invite } label: {
-                    Text(open ? "Get started" : "Use an invite")
+                    Text(open ? "Create account" : "Use an invite")
                         .font(.body.weight(.semibold)).foregroundStyle(QuenyaTheme.webPhone)
                         .frame(maxWidth: .infinity).padding(.vertical, 17)
                         .background(QuenyaTheme.ink, in: Capsule())
                 }
                 if open {
-                    Button("I have an invite") { panel = .invite }.frame(minHeight: 44)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 24) { returningActions }
+                        VStack(spacing: 0) { returningActions }
+                    }
                 } else if options?.clientId != nil {
-                    Button("Already a member? Sign in") { panel = .account }.frame(minHeight: 44)
+                    Button("Already a member? Sign in") { panel = .signIn }.frame(minHeight: 44)
                 } else if unavailable {
                     Button("Retry loading sign-in options") { Task { await load() } }.frame(minHeight: 44)
                 } else {
-                    Text("Private beta").foregroundStyle(QuenyaTheme.webMuted).frame(minHeight: 44)
+                    Text("Private beta · Invite required").foregroundStyle(QuenyaTheme.webMuted).frame(minHeight: 44)
                 }
             }
         }.font(.subheadline.weight(.medium)).buttonStyle(.plain).disabled(working)
+    }
+
+    @ViewBuilder private var returningActions: some View {
+        Button("Sign in") { panel = .signIn }.fixedSize().frame(minHeight: 44)
+        Button("I have an invite") { panel = .invite }.fixedSize().frame(minHeight: 44)
     }
 
     private var inviteForm: some View {
@@ -323,14 +401,19 @@ struct InviteView: View {
             TextField("Invite link or code", text: $input,
                       prompt: Text("Invite link or code").foregroundColor(QuenyaTheme.webMuted))
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .padding().background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(QuenyaTheme.webLine2))
+                .padding().background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? QuenyaTheme.sage : RegistrationStyle.line))
                 .focused($focused).submitLabel(.go).onSubmit(redeem)
-            PillButton(title: "Continue", primary: true,
-                       disabled: input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                       busy: working, fullWidth: true, action: redeem)
-            Text("Paste the link or code from your invitation.")
-                .font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
+            let empty = input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            Button(action: redeem) {
+                Text("Continue").font(.headline).opacity(working ? 0 : 1)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(empty ? RegistrationStyle.secondary : Color.white)
+                    .background(empty ? RegistrationStyle.field : QuenyaTheme.ink, in: Capsule())
+                    .overlay { if working { ProgressView().tint(.white) } }
+            }
+            .buttonStyle(.plain)
+            .disabled(empty || working)
         }
     }
 
@@ -348,8 +431,9 @@ struct InviteView: View {
         unavailable = false
         #if DEBUG && targetEnvironment(simulator)
         if AppConfig.isDemo, let mode = UserDefaults.standard.string(forKey: "WelcomePreview") {
-            options = SignInOptions(domain: "demo.invalid", clientId: "demo", openSignup: mode != "beta")
-            if mode == "invite" || mode == "account" { panel = Panel(rawValue: mode) }
+            options = mode == "private" ? SignInOptions(domain: nil, clientId: nil, openSignup: false)
+                : SignInOptions(domain: "demo.invalid", clientId: "demo", openSignup: mode != "beta")
+            if ["invite", "account", "signIn"].contains(mode) { panel = Panel(rawValue: mode) }
             return
         }
         #endif

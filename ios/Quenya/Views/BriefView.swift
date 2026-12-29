@@ -483,7 +483,7 @@ private struct PreferenceRow: View {
                 Text(title).foregroundStyle(QuenyaTheme.ink)
                 if typeSize < .xxLarge { Spacer(minLength: 0) }
                 HStack(spacing: 8) {
-                    Text(label)
+                    Text(label).multilineTextAlignment(.leading)
                     Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.medium))
                 }
                 .foregroundStyle(QuenyaTheme.webMuted)

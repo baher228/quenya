@@ -96,6 +96,20 @@ final class AppState {
     var fitProfile: FitProfile?
     var loginEnabled = false
 
+    var needsProfileSetup: Bool {
+        user?.role == "tester" && boards.isEmpty && fitProfile?.hasSavedProfile != true
+    }
+
+    func completeProfile(_ details: FitDetails) async {
+        guard needsProfileSetup, fitProfile != nil, let owner = user?.id else { return }
+        await busy.run("setup." + owner) {
+            let result = try await self.api.saveFit(details)
+            guard self.user?.id == owner, self.needsProfileSetup else { return }
+            self.selectedTab = .brief
+            self.updateFitDetails(result)
+        }
+    }
+
     private var newBrief: Brief {
         var brief = Brief.default
         brief.text = ""
@@ -107,9 +121,9 @@ final class AppState {
         guard let fit = fitProfile?.details else { return sizes }
         var result = sizes
         let defaults = Brief.default.sizes
-        if result.tops == defaults.tops, !fit.tops.isEmpty { result.tops = fit.tops }
-        if result.waist == defaults.waist, !fit.waist.isEmpty { result.waist = fit.waist }
-        if result.shoes == defaults.shoes, !fit.shoes.isEmpty { result.shoes = fit.shoes }
+        if result.tops == defaults.tops || result.tops.isEmpty { result.tops = fit.tops }
+        if result.waist == defaults.waist || result.waist.isEmpty { result.waist = fit.waist }
+        if result.shoes == defaults.shoes || result.shoes.isEmpty { result.shoes = fit.shoes }
         return result
     }
 
@@ -128,6 +142,7 @@ final class AppState {
 
     func updateFitDetails(_ details: FitDetails) {
         fitProfile?.details = details
+        fitProfile?.profileSaved = true
         if briefMode == .new { currentBrief.sizes = sizesWithFitDefaults(currentBrief.sizes) }
     }
     var boards: [Board] = []
@@ -296,13 +311,20 @@ final class AppState {
                 cache.activate(userId: refreshedUser.id)
             }
             user = refreshedUser
-            authPhase = .signedIn
             let boardsRefreshed = await refreshBoards()
-            guard !Task.isCancelled, launchID == requestID else { return }
+            guard !Task.isCancelled, launchID == requestID, user?.id == refreshedUser.id else { return }
+            guard boardsRefreshed || cachedSession?.userId == refreshedUser.id else {
+                authPhase = .failed("Couldn’t load your styles. Please try again.")
+                return
+            }
+            // A cached session can already be editing a second style during refresh.
+            if authPhase != .signedIn || briefMode == .edit || cachedSession?.boards.isEmpty == true {
+                syncBriefWithActiveBoard()
+            }
+            authPhase = .signedIn
             if let styleId = activeBoard?.id { startDeckFetch(for: styleId) }
             let tasteRefreshed = await refreshTaste()
             guard !Task.isCancelled, launchID == requestID else { return }
-            syncBriefWithActiveBoard()
             if boardsRefreshed && tasteRefreshed { saveSessionSnapshot() }
         } catch is CancellationError {
             return
@@ -349,15 +371,17 @@ final class AppState {
             }
             self.user = redeemedUser
             self.cache.activate(userId: redeemedUser.id)
+            guard await self.refreshBoards(), self.user?.id == redeemedUser.id else {
+                throw APIError(status: 0, message: "Couldn’t load your styles. Please try again.", requestIds: [])
+            }
+            self.syncBriefWithActiveBoard()
             self.authPhase = .signedIn
-            let boardsRefreshed = await self.refreshBoards()
             if let styleId = self.activeBoard?.id {
                 self.picking = false
                 self.startDeckFetch(for: styleId)
             }
             let tasteRefreshed = await self.refreshTaste()
-            self.syncBriefWithActiveBoard()
-            if boardsRefreshed && tasteRefreshed { self.saveSessionSnapshot() }
+            if tasteRefreshed { self.saveSessionSnapshot() }
         }
         if !completed {
             // An invite can be single-use. Keep a redeemed session on a transient /me failure.
@@ -460,17 +484,15 @@ final class AppState {
     func setTab(_ tab: AppTab) {
         if tab == .swipe, activeBoard != nil { picking = false }
         selectedTab = tab
-        if tab == .brief, let board = activeBoard {
-            briefMode = .edit
-            currentBrief = board.brief.merged()
-        } else if tab == .brief {
-            briefMode = .new
-            currentBrief = newBrief
+        // A tab round trip must keep the SwiftUI editor (including selected photos) alive.
+        if tab == .brief, activeBoard == nil, briefMode == .edit {
+            syncBriefWithActiveBoard()
         }
     }
 
     func startNewStyle() {
         guard canCreateStyle else { return }
+        briefError = nil
         briefMode = .new
         currentBrief = newBrief
         selectedTab = .brief
@@ -482,7 +504,7 @@ final class AppState {
         failedStyle = nil
         for key in busy.errors.keys where key.hasPrefix("style.activate.") { busy.clearError(key) }
         guard activeBoard?.id != target.id else {
-            if briefMode == .new { currentBrief = target.brief.merged() }
+            if selectedTab == .brief && briefMode == .new { currentBrief = target.brief.merged() }
             return true
         }
 
@@ -514,7 +536,10 @@ final class AppState {
         taste = nil
         tasteUpdateError = nil
         toast = nil
-        currentBrief = selected.brief.merged()
+        if briefMode == .edit || selectedTab == .brief {
+            currentBrief = selected.brief.merged()
+            briefError = nil
+        }
         boardChanged(refreshList: false)
         saveSessionSnapshot()
         return true
@@ -525,6 +550,7 @@ final class AppState {
         guard await activate(board) else { return false }
         if wasOnBrief {
             selectedTab = .brief
+            briefError = nil
             briefMode = .edit
         }
         return true

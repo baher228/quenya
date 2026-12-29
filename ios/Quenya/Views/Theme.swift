@@ -77,7 +77,9 @@ struct ProductCaption: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(item.displayBrand).font(.subheadline.weight(.semibold))
-            Text(item.productName).font(.subheadline).foregroundStyle(QuenyaTheme.softInk)
+            let name = Text(item.productName).font(.subheadline).foregroundStyle(QuenyaTheme.softInk)
+            if typeSize.isAccessibilitySize { name.lineLimit(nil) }
+            else { name.lineLimit(2, reservesSpace: true) }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 9) { priceAndSize }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 3) { priceAndSize }

@@ -1,6 +1,49 @@
 import Foundation
 import CryptoKit
 
+struct SignInOptions: Decodable {
+    let domain: String?
+    let clientId: String?
+    let openSignup: Bool?
+}
+
+struct LoginCode: Encodable {
+    let code: String
+    let verifier: String
+    var signInOnly: Bool? = nil
+}
+
+struct FitDetails: Codable, Equatable {
+    static func validSize(_ value: String) -> Bool {
+        value.range(of: "^[A-Za-z0-9 /.-]{0,8}$", options: .regularExpression) != nil
+    }
+
+    var name = ""
+    var height: Int?
+    var chest: Int?
+    var hips: Int?
+    var inseam: Int?
+    var tops = ""
+    var waist = ""
+    var shoes = ""
+}
+
+enum FitSlot: String, Codable, CaseIterable {
+    case front, side
+}
+
+struct FitProfile: Decodable {
+    var details: FitDetails
+    var photos: [FitSlot]
+    var connected: Bool
+    var profileSaved: Bool? = nil
+
+    var hasSavedProfile: Bool {
+        // Support servers predating profile_saved without erasing an existing fit.
+        profileSaved ?? (details != FitDetails() || !photos.isEmpty)
+    }
+}
+
 struct Brief: Codable, Equatable {
     var text: String
     var lookingFor: String

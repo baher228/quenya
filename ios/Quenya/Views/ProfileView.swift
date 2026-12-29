@@ -1,30 +1,10 @@
 import PhotosUI
 import SwiftUI
 
-struct FitDetails: Codable, Equatable {
-    var name = ""
-    var height: Int?
-    var chest: Int?
-    var hips: Int?
-    var inseam: Int?
-    var tops = ""
-    var waist = ""
-    var shoes = ""
-}
-
-enum FitSlot: String, Codable, CaseIterable {
-    case front, side
-}
-
-struct FitProfile: Decodable {
-    var details: FitDetails
-    var photos: [FitSlot]
-    var connected: Bool
-}
-
 struct ProfileView: View {
     @Environment(AppState.self) private var state
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing = false
     @State private var deleting = false
     @State private var connecting = false
@@ -50,7 +30,8 @@ struct ProfileView: View {
                         Text("Default sizes for new styles. Adjust them in any brief.")
                             .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                     }
-                    HStack(spacing: 0) {
+                    let sizes = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 0))
+                    sizes {
                         size("Tops", fit.tops)
                         Divider()
                         size("Waist · in", fit.waist)
@@ -73,7 +54,8 @@ struct ProfileView: View {
                         Text("Optional, private full-length photos for future try-ons. Previews currently use a model.")
                             .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                     }
-                    HStack(alignment: .top, spacing: 12) {
+                    let photos = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                    photos {
                         ForEach(FitSlot.allCases, id: \.self) { slot in
                             FitPhoto(slot: slot, saved: profile.photos.contains(slot))
                         }
@@ -98,7 +80,7 @@ struct ProfileView: View {
                                         isPresented: $deleting, titleVisibility: .visible) {
                         Button("Delete account", role: .destructive) { Task { await state.deleteAccount() } }
                     }
-                if state.busy.isBusy("auth.delete") || state.busy.isBusy("auth.signout") {
+                if state.busy.isBusy("auth.delete") {
                     ProgressView()
                 }
                 if let message = state.busy.error("auth.delete") { ErrorPanel(message: message) }
@@ -145,7 +127,8 @@ private struct FitEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Display name") { TextField("First name or nickname", text: $draft.name) }
+                Section("Display name") { TextField("First name or nickname", text: $draft.name,
+                              prompt: Text("First name or nickname").foregroundColor(QuenyaTheme.webMuted)) }
                 Section("Usual sizes") {
                     field("Tops", $draft.tops)
                     field("Waist · inches", $draft.waist)
@@ -157,8 +140,11 @@ private struct FitEditor: View {
                     number("Hips", $draft.hips)
                     number("Inside leg", $draft.inseam)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+
             }
+            .alert("Couldn’t save fit", isPresented: Binding(
+                get: { error != nil }, set: { if !$0 { error = nil } }
+            )) { Button("OK") { error = nil } } message: { Text(error ?? "") }
             .environment(\.defaultMinListRowHeight, 48)
             .disabled(saving)
             .keyboardDoneToolbar()
@@ -209,9 +195,7 @@ private struct FitEditor: View {
                 return
             }
         }
-        guard draft.name.count <= 50, [draft.tops, draft.waist, draft.shoes].allSatisfy({
-            $0.range(of: "^[A-Za-z0-9 /.-]{0,8}$", options: .regularExpression) != nil
-        }) else { error = "Use up to 50 characters for your name and 8 for each size."; return }
+        guard draft.name.count <= 50, [draft.tops, draft.waist, draft.shoes].allSatisfy(FitDetails.validSize) else { error = "Use up to 50 characters for your name. Each size can contain up to 8 letters, numbers, spaces, dots, slashes or hyphens."; return }
         saving = true
         defer { saving = false }
         let owner = state.user?.id
@@ -250,10 +234,10 @@ private struct FitPhoto: View {
                         Button("Delete photo", role: .destructive) { Task { await change(nil) } }
                     }
                 }
-            }.frame(minHeight: 26)
+            }.frame(minHeight: 44)
             PhotosPicker(selection: $selection, matching: .images) {
                 RoundedRectangle(cornerRadius: 16).fill(surface)
-                    .aspectRatio(saved ? 0.83 : 1.2, contentMode: .fit)
+                    .aspectRatio(1, contentMode: .fit)
                     .overlay {
                         if let image { Image(uiImage: image).resizable().scaledToFit() }
                         else if !busy {
@@ -311,5 +295,120 @@ private struct FitPhoto: View {
             state.fitProfile?.photos.removeAll { $0 == slot }
             if jpeg != nil { state.fitProfile?.photos.append(slot) }
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+struct ProfileSetupView: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State var draft: FitDetails
+    @FocusState private var focus: Field?
+    @State private var attempted = false
+    @State private var linking = false
+    private enum Field: Hashable { case name, tops, waist, shoes }
+
+    private var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var key: String { "setup." + (state.user?.id ?? "") }
+    private var saving: Bool { state.busy.isBusy(key) }
+    private var invalidName: Bool { name.isEmpty || name.count > 50 || name.contains(where: { $0.isNewline }) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text("Quenya")
+                    .font(.custom("Baskerville", fixedSize: 29)).tracking(-1)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityHidden(true)
+                RegistrationHeading(step: 2, title: "Set up your profile",
+                                    subtitle: "Add your sizes now or later in Profile.")
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("First name or nickname").font(.headline)
+                    TextField("First name or nickname", text: $draft.name,
+                              prompt: Text("e.g. Alex").foregroundColor(RegistrationStyle.secondary))
+                        .textContentType(.nickname).textInputAutocapitalization(.words)
+                        .autocorrectionDisabled().focused($focus, equals: .name)
+                        .submitLabel(.next).onSubmit { focus = .tops }
+                        .padding(16)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14)
+                            .stroke(focus == .name ? QuenyaTheme.sage : RegistrationStyle.line,
+                                    lineWidth: focus == .name ? 2 : 1))
+                    if invalidName && (attempted || name.count > 50) {
+                        Text("Enter a name of up to 50 characters.").font(.footnote).foregroundStyle(QuenyaTheme.rust)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Usual sizes").font(.headline) + Text("  Optional").font(.subheadline).foregroundColor(RegistrationStyle.secondary)
+                    VStack(spacing: 0) {
+                        size("Tops", "e.g. M", $draft.tops, .tops, .waist)
+                        Divider()
+                        size("Waist (inches)", "e.g. 32", $draft.waist, .waist, .shoes)
+                        Divider()
+                        size("Shoes (UK)", "e.g. 8.5", $draft.shoes, .shoes, nil)
+                    }
+                    .padding(.horizontal, 16)
+                    .background(RegistrationStyle.field, in: RoundedRectangle(cornerRadius: 16))
+                }
+                if state.fitProfile?.connected == false && state.loginEnabled {
+                    DisclosureGroup("Connect a sign-in method", isExpanded: $linking) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Link this invite to an account so you can sign in again on another device.")
+                                .font(.subheadline).foregroundStyle(RegistrationStyle.secondary)
+                            MemberLogin(linking: true)
+                        }.padding(.top, 12)
+                    }
+                }
+            }
+            .frame(maxWidth: 440, alignment: .leading)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .disabled(saving)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            VStack {
+                if let error = state.busy.error(key) { ErrorPanel(message: error) }
+                PillButton(title: "Finish setup", primary: true, busy: saving, fullWidth: true, action: submit)
+            }
+            .frame(maxWidth: 440)
+            .padding(.horizontal, 24).padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(RegistrationStyle.paper)
+        }
+        .foregroundStyle(QuenyaTheme.ink)
+        .background(RegistrationStyle.paper.ignoresSafeArea())
+    }
+
+    private func size(_ label: String, _ example: String, _ value: Binding<String>,
+                      _ field: Field, _ next: Field?) -> some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading, spacing: 4) {
+            layout {
+                Text(label).fixedSize(horizontal: false, vertical: true)
+                TextField(example, text: value, prompt: Text(example).foregroundColor(RegistrationStyle.secondary))
+                    .accessibilityLabel(label)
+                    .multilineTextAlignment(stacked ? .leading : .trailing)
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    .focused($focus, equals: field).submitLabel(next == nil ? .done : .next)
+                    .onSubmit { focus = next }
+                    .frame(minHeight: 44)
+            }
+            if !FitDetails.validSize(value.wrappedValue) {
+                Text("Use up to 8 letters, numbers, spaces, dots, slashes or hyphens.")
+                    .font(.footnote).foregroundStyle(QuenyaTheme.rust)
+            }
+        }.padding(.vertical, 6)
+    }
+
+    private func submit() {
+        attempted = true
+        guard !invalidName else { focus = .name; return }
+        guard FitDetails.validSize(draft.tops) else { focus = .tops; return }
+        guard FitDetails.validSize(draft.waist) else { focus = .waist; return }
+        guard FitDetails.validSize(draft.shoes) else { focus = .shoes; return }
+        focus = nil
+        draft.name = name
+        Task { await state.completeProfile(draft) }
     }
 }

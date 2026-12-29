@@ -84,6 +84,11 @@ struct QuenyaApp: App {
             appState.boards = []
             appState.taste = nil
             appState.setTab(screen == "first-taste" ? .taste : (screen == "first-swipe" ? .swipe : .outfits))
+        case "registration":
+            appState.boards = []
+            appState.taste = nil
+            appState.fitProfile = FitProfile(details: FitDetails(), photos: [], connected: false, profileSaved: false)
+            appState.setTab(.brief)
         case "first-brief", "typing":
             appState.boards = []
             appState.taste = nil
