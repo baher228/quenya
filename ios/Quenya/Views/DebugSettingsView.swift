@@ -18,9 +18,9 @@ struct DebugSettingsView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                        .foregroundStyle(QuenyaTheme.webText)
-                        .tint(QuenyaTheme.sage)
-                        .listRowBackground(QuenyaTheme.webSurface)
+                        .foregroundStyle(QuenyaTheme.ink)
+                        .tint(QuenyaTheme.action)
+                        .listRowBackground(QuenyaTheme.card)
                     Text("Current: \(state.currentBaseURLText())")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(QuenyaTheme.muted)
@@ -43,14 +43,14 @@ struct DebugSettingsView: View {
                         }
                     }
                 }
-                .listRowBackground(QuenyaTheme.webSurface)
+                .listRowBackground(QuenyaTheme.card)
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .background(QuenyaTheme.webPhone)
+            .background(QuenyaTheme.canvas)
             .quenyaPage()
             .dismissKeyboardOnTap()
-            .foregroundStyle(QuenyaTheme.webText)
+            .foregroundStyle(QuenyaTheme.ink)
             .navigationTitle("Debug settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

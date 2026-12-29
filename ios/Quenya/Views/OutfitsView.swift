@@ -32,11 +32,11 @@ struct OutfitsView: View {
             outfitList
         }
         .safeAreaPadding(.top, 8)
-        .background(QuenyaTheme.webPhone)
+        .background(QuenyaTheme.canvas)
         .overlay {
             GeometryReader { geometry in
                 let inset = geometry.safeAreaInsets.top
-                QuenyaTheme.webPhone
+                QuenyaTheme.canvas
                     .frame(height: inset)
                     .offset(y: -inset)
             }
@@ -54,7 +54,7 @@ struct OutfitsView: View {
     @ViewBuilder private var allowanceLabel: some View {
         if let q = state.allowances?.outfits, q.remaining > 0 {
             Text("\(q.remaining) of \(q.limit) outfits left this week")
-                .font(.footnote.monospacedDigit()).foregroundStyle(QuenyaTheme.webMuted)
+                .font(.footnote.monospacedDigit()).foregroundStyle(QuenyaTheme.muted)
         }
     }
 
@@ -82,7 +82,7 @@ struct OutfitsView: View {
                     ) { Task { await state.buildOutfits() } }
                 } else if !state.canBuild, let quota = state.allowances?.outfits {
                     Text("New outfits on \(quota.resetLabel). Your saved outfits and swaps are still available.")
-                        .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
+                        .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                 } else if let error = state.outfitError {
                     ErrorPanel(message: error) { Task { await state.buildOutfits() } }
                 } else if state.outfits.isEmpty {
@@ -90,7 +90,7 @@ struct OutfitsView: View {
                         VStack(alignment: .leading, spacing: 14) {
                             H3(text: board.label)
                             Text("Build an outfit from your brief. Keep pieces in Swipe to guide the selection.")
-                                .font(.body).foregroundStyle(QuenyaTheme.webMuted)
+                                .font(.body).foregroundStyle(QuenyaTheme.muted)
                             allowanceLabel
                             PillButton(title: state.buildTitle, primary: true, fullWidth: true) {
                                 Task { await state.buildOutfits() }
@@ -100,7 +100,7 @@ struct OutfitsView: View {
                         }
                         .padding(18)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 20))
+                        .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 20))
                     } else {
                         FirstStylePrompt(message: "Tell us what you like and how much you want to spend.")
                     }
@@ -138,7 +138,7 @@ struct OutfitsView: View {
         }
         .animation(reduceMotion || showingAssembly || state.outfitError != nil
                    ? nil : .easeOut(duration: 0.28), value: showingAssembly)
-        .background(QuenyaTheme.webPhone)
+        .background(QuenyaTheme.canvas)
         .onChange(of: state.outfitLoading, initial: true) { _, loading in
             if loading { preparingPhotos = true }
         }
@@ -230,9 +230,9 @@ struct OutfitsView: View {
                 .font(.headline)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 6)
-                .foregroundStyle(QuenyaTheme.webPhone)
+                .foregroundStyle(QuenyaTheme.canvas)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(QuenyaTheme.ink, in: Capsule())
+                .background(QuenyaTheme.action, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityHint("Review a simulated order")
@@ -245,7 +245,7 @@ struct OutfitsView: View {
                 } label: {
                     Label(state.allowances?.outfits.remaining == 1 ? state.buildTitle : "New outfit", systemImage: "plus").font(.subheadline.weight(.medium))
                         .padding(.horizontal, 16).frame(minHeight: 44)
-                        .overlay(Capsule().stroke(QuenyaTheme.webLine2))
+                        .overlay(Capsule().stroke(QuenyaTheme.border))
                 }
                 .disabled(busy || (!state.canBuild && !state.canRetryRebuild(outfit)))
                 Spacer()
@@ -296,14 +296,14 @@ struct OutfitsView: View {
             if !outfit.why.isEmpty {
                 Divider().padding(.top, 8)
                 DisclosureGroup("Why it works") {
-                    Text(outfit.why).font(.body).foregroundStyle(QuenyaTheme.webMuted)
+                    Text(outfit.why).font(.body).foregroundStyle(QuenyaTheme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                 }
                 .frame(minHeight: 44)
             }
             HStack(spacing: 7) {
                 if outfit.verdict == "reject" {
-                    verdictLabel("Not for me · \(outfit.reason ?? "Rejected")", color: QuenyaTheme.webMuted)
+                    verdictLabel("Not for me · \(outfit.reason ?? "Rejected")", color: QuenyaTheme.muted)
                 } else {
                     compactButton("Not for me", disabled: outfitActionBusy(outfit)) {
                         guard let boardId = state.activeBoard?.id else { return }
@@ -323,7 +323,7 @@ struct OutfitsView: View {
             if outfit.verdict == "reject" {
                 Text("We’ll use your feedback on the next outfit.")
                     .font(.system(size: 12))
-                    .foregroundStyle(QuenyaTheme.webMuted)
+                    .foregroundStyle(QuenyaTheme.muted)
             }
         }
         .padding(.horizontal, 6)
@@ -347,7 +347,7 @@ struct OutfitsView: View {
         } label: {
             Text(title).font(.custom("Baskerville", size: 18))
                 .padding(.horizontal, 15).frame(minHeight: 44)
-                .overlay(Capsule().stroke(QuenyaTheme.webLine2))
+                .overlay(Capsule().stroke(QuenyaTheme.border))
         }
         .disabled(outfitActionBusy(outfit))
     }
@@ -366,19 +366,19 @@ struct OutfitsView: View {
             ZStack {
                 Text(title)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(primary ? QuenyaTheme.webPhone : QuenyaTheme.webText)
+                    .foregroundStyle(primary ? QuenyaTheme.canvas : QuenyaTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .opacity(busy ? 0 : 1)
                 if busy {
                     ProgressView().controlSize(.mini)
-                        .tint(primary ? QuenyaTheme.webPhone : QuenyaTheme.webText)
+                        .tint(primary ? QuenyaTheme.canvas : QuenyaTheme.ink)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.horizontal, 6)
-            .background(primary ? QuenyaTheme.webText : QuenyaTheme.webSurface2, in: Capsule())
-            .overlay(Capsule().stroke(primary ? Color.clear : QuenyaTheme.webLine, lineWidth: 1))
+            .background(primary ? QuenyaTheme.action : QuenyaTheme.inset, in: Capsule())
+            .overlay(Capsule().stroke(primary ? Color.clear : QuenyaTheme.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(disabled || busy)
@@ -396,7 +396,7 @@ struct OutfitsView: View {
             .minimumScaleFactor(0.65)
             .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.horizontal, 6)
-            .overlay(Capsule().stroke(outlined ? QuenyaTheme.webText : QuenyaTheme.webLine, lineWidth: 1))
+            .overlay(Capsule().stroke(outlined ? QuenyaTheme.ink : QuenyaTheme.line, lineWidth: 1))
     }
 
     private func toggleLock(_ outfit: Outfit, _ itemId: String) {
@@ -457,7 +457,7 @@ private struct CheckoutSheetView: View {
                     Text(order == nil ? outfit.title : "Test order confirmed")
                         .font(.custom("Baskerville", size: 34))
                     Text("Simulation only. No payment, purchases or deliveries.")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(QuenyaTheme.rust)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(QuenyaTheme.accent)
                     if let order {
                         OrderCard(order: order) { self.order = $0 }
                     } else {
@@ -474,7 +474,7 @@ private struct CheckoutSheetView: View {
                                         if let approved = line.confirmation {
                                             Text("Size \(approved.size)").font(.footnote)
                                         } else {
-                                            Text(line.size.map { "Size \($0) unconfirmed" } ?? "Size unconfirmed").font(.footnote).foregroundStyle(QuenyaTheme.rust)
+                                            Text(line.size.map { "Size \($0) unconfirmed" } ?? "Size unconfirmed").font(.footnote).foregroundStyle(QuenyaTheme.accent)
                                         }
                                     }
                                     Spacer()
@@ -509,7 +509,7 @@ private struct CheckoutSheetView: View {
                 }
                 .padding(20).quenyaPage()
             }
-            .background(QuenyaTheme.cream)
+            .background(QuenyaTheme.canvas)
             .navigationTitle("Test checkout").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() }.disabled(busy) }
             .interactiveDismissDisabled(busy)
@@ -557,7 +557,7 @@ private struct OrderHistoryView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     Label("Simulation only. No payments or deliveries.", systemImage: "info.circle")
-                        .font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
+                        .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                     if let issue { ErrorPanel(message: issue, retry: { Task { await load() } }) }
                     if loading { LoadingLabel(title: "Checking your orders") }
                     else if issue == nil && orders.isEmpty {
@@ -565,7 +565,7 @@ private struct OrderHistoryView: View {
                             Image(systemName: "shippingbox").font(.largeTitle)
                             H3(text: "No test orders yet")
                             Text("Review an outfit and confirm a test order to track it here.")
-                                .font(.body).foregroundStyle(QuenyaTheme.webMuted)
+                                .font(.body).foregroundStyle(QuenyaTheme.muted)
                             PillButton(title: "Back to outfits", primary: true) { dismiss() }
                         }
                         .multilineTextAlignment(.center)
@@ -581,7 +581,7 @@ private struct OrderHistoryView: View {
                     }
                 }.padding(20).quenyaPage()
             }
-            .background(QuenyaTheme.cream)
+            .background(QuenyaTheme.canvas)
             .navigationTitle("Test orders").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
@@ -644,7 +644,7 @@ private struct OrderCard: View {
                 }
             }
             if busy { ProgressView() }
-            if let issue { Text(issue).foregroundStyle(QuenyaTheme.rust) }
+            if let issue { Text(issue).foregroundStyle(QuenyaTheme.accent) }
             LabeledContent("Order total", value: gbp(Double(order.totalPence) / 100)).font(.headline)
             DisclosureGroup("Order history") {
                 Text(order.id).textSelection(.enabled).font(.caption.monospaced())
@@ -780,10 +780,10 @@ private struct OutfitAssembly: View {
         let still = Glide(distance: layer.travel, progress: 0)
         return ZStack {
             Canvas { context, _ in
-                let ink = QuenyaTheme.webText
+                let ink = QuenyaTheme.ink
                 context.fill(piece.body, with: .color(ink.opacity(piece.tone)))
                 context.fill(piece.inset, with: .color(ink.opacity(0.48)))
-                context.stroke(piece.seams, with: .color(QuenyaTheme.webPhone.opacity(0.32)),
+                context.stroke(piece.seams, with: .color(QuenyaTheme.canvas.opacity(0.32)),
                                style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round))
             }
             .frame(width: 120, height: layer.height)
@@ -976,7 +976,7 @@ private struct OutfitLayout: View {
                             if !cached, let q = state.allowances?.previews {
                                 Text(q.remaining == 0 ? "New preview on \(q.resetLabel)" :
                                     "\(q.remaining) of \(q.limit) model previews left this week")
-                                    .font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
+                                    .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                             }
                             if cached || state.allowances?.previews.remaining != 0 {
                                 Button(cached ? "View model preview" : "Preview on AI model") {
@@ -1078,7 +1078,7 @@ private struct OutfitLayout: View {
                                 Image(systemName: pinned ? "lock.fill" : "arrow.left.arrow.right")
                                     .font(.subheadline)
                                     .padding(5)
-                                    .background(QuenyaTheme.cream.opacity(0.92), in: Circle())
+                                    .background(QuenyaTheme.canvas.opacity(0.92), in: Circle())
                                     .frame(width: 44, height: 44, alignment: .topTrailing)
                                     .contentShape(Rectangle())
                             }
@@ -1126,7 +1126,7 @@ private struct OutfitHistory: View {
                                     if look.verdict == "like" { Image(systemName: "bookmark.fill") }
                                     Text(gbp(look.totalGbp)).font(.subheadline.bold()).monospacedDigit()
                                     Image(systemName: "chevron.right").font(.footnote)
-                                        .foregroundStyle(QuenyaTheme.webMuted).accessibilityHidden(true)
+                                        .foregroundStyle(QuenyaTheme.muted).accessibilityHidden(true)
                                 }
                                 HStack {
                                     ForEach(look.pieces) { item in
@@ -1151,7 +1151,7 @@ private struct OutfitHistory: View {
                 }
                 .padding(18)
             }
-            .background(QuenyaTheme.webPhone)
+            .background(QuenyaTheme.canvas)
             .navigationTitle("Outfit history")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }

@@ -437,10 +437,14 @@ final class ShoppingPresentationTests: XCTestCase {
             }
             return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
         }
-        for paper in [Parchment.paper, Parchment.card, Parchment.inset] {
-            for text in [Parchment.ink, Parchment.body, Parchment.muted, Parchment.accent] {
-                let contrast = (luminance(paper) + 0.05) / (luminance(text) + 0.05)
-                XCTAssertGreaterThanOrEqual(contrast, 4.5)
+        for theme in AppTheme.allCases {
+            let p = theme.palette
+            for surface in [p.canvas, p.card, p.inset] {
+                for text in [p.ink, p.softInk, p.muted, p.accent, p.action, p.warning] {
+                    let a = luminance(surface) + 0.05
+                    let b = luminance(text) + 0.05
+                    XCTAssertGreaterThanOrEqual(max(a, b) / min(a, b), 4.5, theme.title)
+                }
             }
         }
     }

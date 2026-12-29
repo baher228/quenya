@@ -39,11 +39,11 @@ struct StylePickerView: View {
                                     }
                                     Spacer()
                                     if state.busy.isBusy(key) {
-                                        ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
+                                        ProgressView().controlSize(.small).tint(QuenyaTheme.action)
                                     } else {
                                         Image(systemName: board.active ? "checkmark" : "chevron.right")
                                             .accessibilityHidden(true)
-                                            .foregroundStyle(QuenyaTheme.rust)
+                                            .foregroundStyle(QuenyaTheme.accent)
                                     }
                                 }
                                 .padding(.vertical, 17)
@@ -67,7 +67,7 @@ struct StylePickerView: View {
                                         Text("Write a brief").font(.footnote).foregroundStyle(QuenyaTheme.muted)
                                     }
                                     Spacer()
-                                    Image(systemName: "plus").foregroundStyle(QuenyaTheme.rust)
+                                    Image(systemName: "plus").foregroundStyle(QuenyaTheme.accent)
                                 }
                                 .padding(16)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -76,7 +76,7 @@ struct StylePickerView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                    .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 20))
                     if let board = state.boards.first(where: { state.busy.error("style.activate.\($0.id)") != nil }),
                        let error = state.busy.error("style.activate.\(board.id)") {
                         ErrorPanel(message: error) { Task { await state.selectBoardForSwipe(board) } }
@@ -92,7 +92,7 @@ struct StylePickerView: View {
             .padding(18)
         }
         .scrollContentBackground(.hidden)
-        .background(QuenyaTheme.webPhone.ignoresSafeArea())
+        .background(QuenyaTheme.canvas.ignoresSafeArea())
         .sheet(isPresented: $showingDebug) { DebugSettingsView() }
         .quenyaSheet()
     }

@@ -33,7 +33,7 @@ struct ItemDetailSheet: View {
                         Text(provenance).font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                         if let warning = item.sizeWarning {
                             Label(warning, systemImage: "ruler")
-                                .font(.subheadline.weight(.medium)).foregroundStyle(QuenyaTheme.rust)
+                                .font(.subheadline.weight(.medium)).foregroundStyle(QuenyaTheme.accent)
                             Text("Check the size and measurements on the original listing.")
                                 .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                         } else if let size = item.size, !size.isEmpty {
@@ -47,7 +47,7 @@ struct ItemDetailSheet: View {
                                 .padding(.horizontal, 14)
                                 .frame(maxWidth: .infinity, minHeight: 48)
                                 .background(QuenyaTheme.ink, in: Capsule())
-                                .foregroundStyle(QuenyaTheme.cream)
+                                .foregroundStyle(QuenyaTheme.canvas)
                         }
                     }
                     if let tags {
@@ -58,7 +58,7 @@ struct ItemDetailSheet: View {
                             tagRow("Colour", tags.colours.joined(separator: ", ") + (tags.era == "unknown" ? "" : " · \(tags.era)"))
                         }
                         .padding(12)
-                        .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+                        .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 16))
                     }
 
                     DisclosureGroup("Suggest a correction") {
@@ -71,8 +71,8 @@ struct ItemDetailSheet: View {
                                 .onSubmit { noteFocused = false }
                                 .textInputAutocapitalization(.sentences)
                                 .padding(12)
-                                .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.webLine2, lineWidth: 1))
+                                .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.border, lineWidth: 1))
                                 .onChange(of: note) { _, value in if value.count > 300 { note = String(value.prefix(300)) } }
                             PillButton(title: "Send correction", primary: true, disabled: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, busy: busy.isBusy("item.tags"), fullWidth: true) {
                                 Task { await correct() }
@@ -91,12 +91,12 @@ struct ItemDetailSheet: View {
                 .quenyaPage()
                 .padding(18)
             }
-            .background(QuenyaTheme.webPhone)
+            .background(QuenyaTheme.canvas)
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
             .navigationTitle("Listing")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(QuenyaTheme.webPhone, for: .navigationBar)
+            .toolbarBackground(QuenyaTheme.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

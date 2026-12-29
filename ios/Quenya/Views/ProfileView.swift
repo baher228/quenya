@@ -5,6 +5,7 @@ struct ProfileView: View {
     @Environment(AppState.self) private var state
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var choosingTheme = false
     @State private var editing = false
     @State private var deleting = false
     @State private var connecting = false
@@ -19,16 +20,28 @@ struct ProfileView: View {
                     if state.fitProfile != nil {
                         Button("Edit fit") { editing = true }
                             .padding(.horizontal, 18).frame(minHeight: 44)
-                            .overlay(Capsule().stroke(QuenyaTheme.webLine2))
+                            .overlay(Capsule().stroke(QuenyaTheme.border))
                     }
                 }
+                Button { choosingTheme = true } label: {
+                    HStack(spacing: 12) {
+                        ThemeSample(theme: ThemeSettings.shared.selection)
+                        Text("Theme")
+                        Spacer()
+                        Text(ThemeSettings.shared.selection.title).foregroundStyle(QuenyaTheme.muted)
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(QuenyaTheme.muted)
+                    }
+                    .padding(16)
+                    .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
                 if let profile = state.fitProfile {
                     let fit = profile.details
                     VStack(alignment: .leading, spacing: 6) {
                         Text(fit.name.isEmpty ? "Your fit" : fit.name)
                             .font(.custom("Baskerville", size: 32, relativeTo: .title))
                         Text("Default sizes for new styles. Adjust them in any brief.")
-                            .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
+                            .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                     }
                     let sizes = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 0))
                     sizes {
@@ -39,7 +52,7 @@ struct ProfileView: View {
                         size("Shoes · UK", fit.shoes)
                     }
                     .padding(.vertical, 16)
-                    .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 18))
+                    .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 18))
                     if [fit.height, fit.chest, fit.hips, fit.inseam].contains(where: { $0 != nil }) {
                         VStack(spacing: 10) {
                             measurement("Height", fit.height)
@@ -52,7 +65,7 @@ struct ProfileView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Try-on photos").font(.custom("Baskerville", size: 29, relativeTo: .title2))
                         Text("Optional, private full-length photos for future try-ons. Previews currently use a model.")
-                            .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
+                            .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                     }
                     let photos = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
                     photos {
@@ -88,13 +101,17 @@ struct ProfileView: View {
             .quenyaPage().padding(20)
             .disabled(state.busy.isBusy("auth.delete") || state.busy.isBusy("auth.signout"))
         }
-        .background(QuenyaTheme.webPhone)
+        .background(QuenyaTheme.canvas)
         .animation(reduce ? nil : .easeOut(duration: 0.22), value: state.fitProfile?.details)
         .refreshable { await state.refreshFit() }
+        .navigationDestination(isPresented: $choosingTheme) { ThemePicker() }
         #if DEBUG && targetEnvironment(simulator)
         .onChange(of: state.fitProfile != nil, initial: true) { _, ready in
-            if ready && AppConfig.isDemo && UserDefaults.standard.string(forKey: "QuenyaScreen") == "fit" {
-                editing = true
+            guard ready && AppConfig.isDemo else { return }
+            switch UserDefaults.standard.string(forKey: "QuenyaScreen") {
+            case "fit": editing = true
+            case "theme": choosingTheme = true
+            default: break
             }
         }
         #endif
@@ -105,14 +122,14 @@ struct ProfileView: View {
 
     private func size(_ title: String, _ value: String) -> some View {
         VStack(spacing: 5) {
-            Text(title).font(.caption).foregroundStyle(QuenyaTheme.webMuted)
+            Text(title).font(.caption).foregroundStyle(QuenyaTheme.muted)
             Text(value.isEmpty ? "—" : value).font(.custom("Baskerville", size: 28, relativeTo: .title2))
                 .lineLimit(1).minimumScaleFactor(0.65)
         }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private func measurement(_ title: String, _ value: Int?) -> some View {
-        if let value { LabeledContent(title) { Text("\(value) cm").foregroundStyle(QuenyaTheme.webMuted).monospacedDigit() } }
+        if let value { LabeledContent(title) { Text("\(value) cm").foregroundStyle(QuenyaTheme.muted).monospacedDigit() } }
     }
 }
 
@@ -128,7 +145,7 @@ private struct FitEditor: View {
         NavigationStack {
             Form {
                 Section("Display name") { TextField("First name or nickname", text: $draft.name,
-                              prompt: Text("First name or nickname").foregroundColor(QuenyaTheme.webMuted)) }
+                              prompt: Text("First name or nickname").foregroundColor(QuenyaTheme.muted)) }
                 Section("Usual sizes") {
                     field("Tops", $draft.tops)
                     field("Waist · inches", $draft.waist)
@@ -149,7 +166,7 @@ private struct FitEditor: View {
             .disabled(saving)
             .keyboardDoneToolbar()
             .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden).background(QuenyaTheme.webPhone)
+            .scrollContentBackground(.hidden).background(QuenyaTheme.canvas)
             .navigationTitle("Edit fit").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
@@ -183,7 +200,7 @@ private struct FitEditor: View {
                 .keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel(title)
         }
         if invalidMeasurements[title] != nil {
-            Text("Use a whole number in centimetres.").foregroundStyle(.red).font(.footnote)
+            Text("Use a whole number in centimetres.").foregroundStyle(QuenyaTheme.warning).font(.footnote)
         }
     }
     private func save() async {
@@ -220,8 +237,8 @@ private struct FitPhoto: View {
     @State private var error: String?
 
     var body: some View {
-        let surface = QuenyaTheme.webSurface2
-        let muted = QuenyaTheme.webMuted
+        let surface = QuenyaTheme.inset
+        let muted = QuenyaTheme.muted
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(slot.rawValue.capitalized + " view").font(.subheadline.weight(.medium))
@@ -252,7 +269,7 @@ private struct FitPhoto: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 16))
             }.accessibilityLabel("\(saved ? "Replace" : "Add") \(slot.rawValue) photo")
-            if let error { Text(error).font(.caption).foregroundStyle(QuenyaTheme.webMuted) }
+            if let error { Text(error).font(.caption).foregroundStyle(QuenyaTheme.muted) }
         }
         .animation(reduce ? nil : .easeOut(duration: 0.24), value: image != nil)
         .disabled(busy)
@@ -324,21 +341,21 @@ struct ProfileSetupView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("First name or nickname").font(.headline)
                     TextField("First name or nickname", text: $draft.name,
-                              prompt: Text("e.g. Alex").foregroundColor(RegistrationStyle.secondary))
+                              prompt: Text("e.g. Alex").foregroundColor(QuenyaTheme.muted))
                         .textContentType(.nickname).textInputAutocapitalization(.words)
                         .autocorrectionDisabled().focused($focus, equals: .name)
                         .submitLabel(.next).onSubmit { focus = .tops }
                         .padding(16)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                        .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 14))
                         .overlay(RoundedRectangle(cornerRadius: 14)
-                            .stroke(focus == .name ? QuenyaTheme.sage : RegistrationStyle.line,
+                            .stroke(focus == .name ? QuenyaTheme.action : QuenyaTheme.border,
                                     lineWidth: focus == .name ? 2 : 1))
                     if invalidName && (attempted || name.count > 50) {
-                        Text("Enter a name of up to 50 characters.").font(.footnote).foregroundStyle(QuenyaTheme.rust)
+                        Text("Enter a name of up to 50 characters.").font(.footnote).foregroundStyle(QuenyaTheme.accent)
                     }
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Usual sizes").font(.headline) + Text("  Optional").font(.subheadline).foregroundColor(RegistrationStyle.secondary)
+                    Text("Usual sizes").font(.headline) + Text("  Optional").font(.subheadline).foregroundColor(QuenyaTheme.muted)
                     VStack(spacing: 0) {
                         size("Tops", "e.g. M", $draft.tops, .tops, .waist)
                         Divider()
@@ -347,13 +364,13 @@ struct ProfileSetupView: View {
                         size("Shoes (UK)", "e.g. 8.5", $draft.shoes, .shoes, nil)
                     }
                     .padding(.horizontal, 16)
-                    .background(RegistrationStyle.field, in: RoundedRectangle(cornerRadius: 16))
+                    .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 16))
                 }
                 if state.fitProfile?.connected == false && state.loginEnabled {
                     DisclosureGroup("Connect a sign-in method", isExpanded: $linking) {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Link this invite to an account so you can sign in again on another device.")
-                                .font(.subheadline).foregroundStyle(RegistrationStyle.secondary)
+                                .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                             MemberLogin(linking: true)
                         }.padding(.top, 12)
                     }
@@ -373,10 +390,10 @@ struct ProfileSetupView: View {
             .frame(maxWidth: 440)
             .padding(.horizontal, 24).padding(.vertical, 12)
             .frame(maxWidth: .infinity)
-            .background(RegistrationStyle.paper)
+            .background(QuenyaTheme.canvas)
         }
         .foregroundStyle(QuenyaTheme.ink)
-        .background(RegistrationStyle.paper.ignoresSafeArea())
+        .background(QuenyaTheme.canvas.ignoresSafeArea())
     }
 
     private func size(_ label: String, _ example: String, _ value: Binding<String>,
@@ -386,7 +403,7 @@ struct ProfileSetupView: View {
         return VStack(alignment: .leading, spacing: 4) {
             layout {
                 Text(label).fixedSize(horizontal: false, vertical: true)
-                TextField(example, text: value, prompt: Text(example).foregroundColor(RegistrationStyle.secondary))
+                TextField(example, text: value, prompt: Text(example).foregroundColor(QuenyaTheme.muted))
                     .accessibilityLabel(label)
                     .multilineTextAlignment(stacked ? .leading : .trailing)
                     .textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -396,7 +413,7 @@ struct ProfileSetupView: View {
             }
             if !FitDetails.validSize(value.wrappedValue) {
                 Text("Use up to 8 letters, numbers, spaces, dots, slashes or hyphens.")
-                    .font(.footnote).foregroundStyle(QuenyaTheme.rust)
+                    .font(.footnote).foregroundStyle(QuenyaTheme.accent)
             }
         }.padding(.vertical, 6)
     }
@@ -410,5 +427,59 @@ struct ProfileSetupView: View {
         focus = nil
         draft.name = name
         Task { await state.completeProfile(draft) }
+    }
+}
+
+private struct ThemeSample: View {
+    let theme: AppTheme
+
+    var body: some View {
+        let p = theme.palette
+        HStack(spacing: -6) {
+            ForEach([p.inset, p.action, p.ink], id: \.self) { rgb in
+                Circle().fill(Color(hex: rgb)).frame(width: 22, height: 22)
+                    .overlay(Circle().stroke(QuenyaTheme.card, lineWidth: 1))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ThemePicker: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Theme").font(.custom("Baskerville", size: 42, relativeTo: .largeTitle))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Applies across Quenya on this device.")
+                    .font(.subheadline).foregroundStyle(QuenyaTheme.muted).padding(.bottom, 12)
+                ForEach(AppTheme.allCases, id: \.self) { theme in
+                    let selected = ThemeSettings.shared.selection == theme
+                    Button {
+                        ThemeSettings.shared.selection = theme
+                    } label: {
+                        HStack(spacing: 16) {
+                            ThemeSample(theme: theme)
+                            Text(theme.title)
+                            Spacer()
+                            if selected {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(QuenyaTheme.action).accessibilityHidden(true)
+                            }
+                        }
+                        .padding(18)
+                        .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16)
+                            .stroke(selected ? QuenyaTheme.action : QuenyaTheme.line, lineWidth: selected ? 1.5 : 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .quenyaPage().padding(20)
+        }
+        .foregroundStyle(QuenyaTheme.ink)
+        .background(QuenyaTheme.canvas)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

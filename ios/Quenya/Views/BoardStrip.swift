@@ -55,7 +55,7 @@ struct StyleMenu: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
-                        .foregroundStyle(QuenyaTheme.sage)
+                        .foregroundStyle(QuenyaTheme.action)
                 }
             }
             .frame(minHeight: 44)

@@ -38,7 +38,7 @@ struct WardrobeView: View {
         }
         #endif
         .padding(.horizontal, 20).padding(.top, 10)
-        .background(QuenyaTheme.webPhone)
+        .background(QuenyaTheme.canvas)
     }
 }
 
@@ -72,7 +72,7 @@ private struct WardrobeCollection: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(look.title).font(.custom("Baskerville", size: 25, relativeTo: .title2))
                             Text("\(look.pieces.count) \(look.pieces.count == 1 ? "piece" : "pieces") · \(gbp(look.totalGbp)) when saved")
-                                .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
+                                .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                             HStack(spacing: 6) {
                                 ForEach(look.pieces) { item in
                                     Button { state.presentedSheet = .item(item) } label: {
@@ -92,18 +92,18 @@ private struct WardrobeCollection: View {
                             Label("Owned", systemImage: "checkmark.circle.fill")
                         }
                     }
-                    .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
+                    .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
                                              count: typeSize.isAccessibilitySize ? 2 : 3), spacing: 14) {
                         ForEach(items) { item in
                             Button { editing = item } label: {
-                                RoundedRectangle(cornerRadius: 15).fill(QuenyaTheme.webSurface2)
+                                RoundedRectangle(cornerRadius: 15).fill(QuenyaTheme.inset)
                                     .aspectRatio(0.81, contentMode: .fit)
                                     .overlay { GarmentImage(item: item, pixelBucket: 400).padding(9) }
                                     .overlay(alignment: .topTrailing) {
                                         if section == .saved && owned.contains(item.id) {
                                             Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(QuenyaTheme.ink, QuenyaTheme.webPhone).padding(5)
+                                                .foregroundStyle(QuenyaTheme.ink, QuenyaTheme.canvas).padding(5)
                                         }
                                     }
                             }
@@ -117,13 +117,13 @@ private struct WardrobeCollection: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Image(systemName: "shippingbox")
                                         .font(.title2)
-                                        .foregroundStyle(QuenyaTheme.webMuted)
+                                        .foregroundStyle(QuenyaTheme.muted)
                                     Text("Listing no longer available")
                                         .font(.subheadline)
-                                        .foregroundStyle(QuenyaTheme.webMuted)
+                                        .foregroundStyle(QuenyaTheme.muted)
                                     Text("Owned piece \(index + 1)")
                                         .font(.caption)
-                                        .foregroundStyle(QuenyaTheme.webMuted)
+                                        .foregroundStyle(QuenyaTheme.muted)
                                     Button("Remove from Owned") {
                                         Task { await removeUnavailableOwned(itemID) }
                                     }
@@ -132,7 +132,7 @@ private struct WardrobeCollection: View {
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
                                 .padding(12)
-                                .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 15))
+                                .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 15))
                                 .accessibilityElement(children: .contain)
                                 .accessibilityLabel("Unavailable owned piece \(index + 1)")
                             }
@@ -190,9 +190,9 @@ private struct WardrobeCollection: View {
                         PillButton(title: "Go to Outfits", primary: true, fullWidth: true) { state.setTab(.outfits) }
                     }
                 }
-                .foregroundStyle(QuenyaTheme.webMuted)
+                .foregroundStyle(QuenyaTheme.muted)
                 .padding(18)
-                .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 20))
+                .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 20))
             }
         }
     }

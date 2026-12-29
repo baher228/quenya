@@ -24,7 +24,7 @@ struct QuenyaApp: App {
         WindowGroup {
             RootTabs()
                 .environment(appState)
-                .tint(QuenyaTheme.webText)
+                .tint(QuenyaTheme.action)
                 .task {
                     #if DEBUG && targetEnvironment(simulator)
                     if AppConfig.isDemo {
@@ -67,7 +67,7 @@ struct QuenyaApp: App {
     private func openDemoScreen(_ screen: String) async {
         guard appState.authPhase == .signedIn else { return }
         switch screen {
-        case "profile", "fit":
+        case "profile", "fit", "theme":
             appState.setTab(.wardrobe)
             appState.presentedSheet = .profile
         case "photo":

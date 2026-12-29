@@ -34,7 +34,7 @@ struct TasteView: View {
                         Button(state.briefMode == .new ? "Draft" : "Edit") { state.setTab(.brief) }
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 18).frame(minHeight: 44)
-                            .overlay(Capsule().stroke(QuenyaTheme.webLine2))
+                            .overlay(Capsule().stroke(QuenyaTheme.border))
                             .accessibilityHint(state.briefMode == .new ? "Resume your new style" : "Edit your style brief")
                     }
                     ProfileButton()
@@ -45,10 +45,10 @@ struct TasteView: View {
                 }
                 if state.updating {
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
+                        ProgressView().controlSize(.small).tint(QuenyaTheme.action)
                         Text("Updating your taste…")
                             .font(.footnote)
-                            .foregroundStyle(QuenyaTheme.webMuted)
+                            .foregroundStyle(QuenyaTheme.muted)
                     }
                 }
                 if let error = state.tasteUpdateError {
@@ -164,7 +164,7 @@ struct TasteView: View {
             .quenyaPage()
             .padding(18)
         }
-        .background(QuenyaTheme.cream)
+        .background(QuenyaTheme.canvas)
         .refreshable { await refresh() }
         .task { if state.activeBoard != nil && state.taste == nil && !state.refreshingTaste { await refresh() } }
     }
@@ -184,7 +184,7 @@ struct TasteView: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.down").font(.footnote.bold())
-                        .foregroundStyle(QuenyaTheme.sage).accessibilityHidden(true)
+                        .foregroundStyle(QuenyaTheme.action).accessibilityHidden(true)
                 }
             }
             .buttonStyle(.plain)
@@ -233,7 +233,7 @@ struct TasteView: View {
         }
         .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 17))
+        .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 17))
     }
 
     private func refresh() async {

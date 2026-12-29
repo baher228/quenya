@@ -3,7 +3,7 @@ import SwiftUI
 struct RootTabs: View {
     @Environment(AppState.self) private var state
 
-    private var chromeBackground: Color { QuenyaTheme.webPhone }
+    private var chromeBackground: Color { QuenyaTheme.canvas }
 
     private var selection: Binding<AppTab> {
         Binding(
@@ -17,11 +17,11 @@ struct RootTabs: View {
             switch state.authPhase {
             case .loading:
                 VStack(spacing: 12) {
-                    ProgressView().tint(QuenyaTheme.sage)
+                    ProgressView().tint(QuenyaTheme.action)
                     Text("Checking your session…").foregroundStyle(QuenyaTheme.muted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(QuenyaTheme.cream.ignoresSafeArea())
+                .background(QuenyaTheme.canvas.ignoresSafeArea())
             case .signedOut:
                 InviteView()
             case .failed(let message):
@@ -32,7 +32,7 @@ struct RootTabs: View {
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(QuenyaTheme.cream.ignoresSafeArea())
+                .background(QuenyaTheme.canvas.ignoresSafeArea())
             case .signedIn:
                 Group {
                     if state.needsProfileSetup {
@@ -80,7 +80,7 @@ struct RootTabs: View {
             }
         }
         .background(chromeBackground.ignoresSafeArea())
-        .preferredColorScheme(.light)
+        .preferredColorScheme(QuenyaTheme.colorScheme)
         .sheet(item: Binding(
             get: { state.presentedSheet },
             set: { state.presentedSheet = $0 }
@@ -147,7 +147,7 @@ struct RootTabs: View {
                 }
                 .padding(18)
             }
-            .background(QuenyaTheme.cream)
+            .background(QuenyaTheme.canvas)
         }
     }
 }
@@ -159,11 +159,11 @@ struct FirstStylePrompt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             H3(text: "Start with a style")
-            Text(message).foregroundStyle(QuenyaTheme.webMuted)
+            Text(message).foregroundStyle(QuenyaTheme.muted)
             PillButton(title: "Write a brief", primary: true, fullWidth: true) { state.setTab(.brief) }
         }
         .padding(18)
-        .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 20))
+        .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
@@ -173,9 +173,9 @@ private struct StyleSwitchStatus: View {
 
     var body: some View {
         ZStack {
-            QuenyaTheme.webPhone.opacity(0.92).ignoresSafeArea()
+            QuenyaTheme.canvas.opacity(0.92).ignoresSafeArea()
             VStack(spacing: 14) {
-                ProgressView().tint(QuenyaTheme.webText)
+                ProgressView().tint(QuenyaTheme.ink)
                 Text("Switching to \(name)")
                     .font(.custom("Baskerville", size: 23, relativeTo: .title3))
                     .multilineTextAlignment(.center)
