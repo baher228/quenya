@@ -1065,7 +1065,7 @@ private struct OutfitLayout: View {
                         // Reserve room for two captions, the tabs and the shopping controls.
                         // When type grows or space runs out the page still scrolls.
                         .containerRelativeFrame(.vertical) { height, _ in
-                            min(210, max(134, (height - 404) / 2))
+                            min(210, max(134, (height - 442) / 2))
                         }
                         .overlay {
                             garment(item)
@@ -1124,7 +1124,9 @@ private struct OutfitHistory: View {
                                     Text(look.title).font(.custom("Baskerville", size: 23, relativeTo: .title3))
                                     Spacer()
                                     if look.verdict == "like" { Image(systemName: "bookmark.fill") }
-                                    Text(gbp(look.totalGbp)).font(.subheadline.bold())
+                                    Text(gbp(look.totalGbp)).font(.subheadline.bold()).monospacedDigit()
+                                    Image(systemName: "chevron.right").font(.footnote)
+                                        .foregroundStyle(QuenyaTheme.webMuted).accessibilityHidden(true)
                                 }
                                 HStack {
                                     ForEach(look.pieces) { item in
@@ -1135,6 +1137,7 @@ private struct OutfitHistory: View {
                             }.contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityHint("Open outfit and refresh availability")
                     }
                     if loading {
                         ProgressView()

@@ -137,6 +137,7 @@ struct DeckView: View {
                 .font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
                 .frame(maxWidth: .infinity).padding(.top, 12)
                 .accessibilityHidden(true)
+                .zIndex(-1) // A dragged card can extend beyond the deck’s bounds.
             }
         }
         .padding(.horizontal, 18)

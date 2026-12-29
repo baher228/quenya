@@ -27,8 +27,11 @@ def test_fit_and_photos_are_private(client):
     _, b = session()
     path = "/api/account/fit"
     assert client.get(path).status_code == 401
+    assert client.get(path, headers=a).json()["profile_saved"] is False
     assert client.put(path, headers=a, json={"height": 300}).status_code == 422
     assert client.put(path, headers=a, json={"height": 181, "tops": "M"}).is_success
+    assert client.get(path, headers=a).json()["profile_saved"] is True
+    assert client.get(path, headers=b).json()["profile_saved"] is False
     assert client.get(path, headers=b).json()["details"]["height"] is None
     assert client.get(path, headers=a).json()["details"]["height"] == 181
     url = "/api/account/photos/front"
@@ -67,7 +70,10 @@ def test_registration_policy_and_linking(client, monkeypatch):
     cfg["open_signup"] = True
     assert client.post(exchange, json=payload).status_code == 403
     subject = str(uuid.uuid4())
+    login = {**payload, "sign_in_only": True}
+    assert client.post(exchange, json=login).status_code == 403
     new = client.post(exchange, json=payload).json()
+    assert client.post(exchange, json=login).json()["user"]["id"] == new["user"]["id"]
     assert new["user"]["role"] == "tester"
     assert accounts.user_for_session(new["token"])["id"] == new["user"]["id"]
     assert client.post(exchange, json=payload).json()["user"] == new["user"]

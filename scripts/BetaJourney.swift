@@ -15,6 +15,12 @@ struct BetaJourney {
         let token = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
         let auth = try await api.invite(token)
         store.save(auth.token)
+        let initial = try await api.fit()
+        try require(initial.profileSaved == false, "Fresh invite needs profile setup")
+        let details = FitDetails(name: "Alex", tops: "M", waist: "32", shoes: "9")
+        try require(try await api.saveFit(details) == details, "Profile save")
+        let returning = try await APIClient(baseURL: local, tokenStore: store).fit()
+        try require(returning.profileSaved == true && returning.details == details, "Profile on return")
         let matches = try await api.brands(query: "Studio")
         try require(matches.contains("Studio"), "First-time brand search")
         var brief = Brief.default

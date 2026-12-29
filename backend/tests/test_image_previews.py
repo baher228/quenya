@@ -53,7 +53,11 @@ def test_uniqlo_swatch_uses_matching_product_and_discards_old_preview(monkeypatc
     assert images.uniqlo_product_photo(chip.replace("01_483819", "01_999999")) is None
 
 
-def test_model_preview_uses_full_uniqlo_photo_for_legacy_chips(monkeypatch):
+def test_model_preview_uses_full_uniqlo_photo_for_legacy_chips(monkeypatch, tmp_path):
+    # Keep real allowance checks, but never reuse a local preview or reservation.
+    monkeypatch.delenv("QUENYA_DATABASE_URL", raising=False)
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "look.sqlite")
+    db.init_db()
     monkeypatch.setenv("QUENYA_LOOK_API_KEY", "fixture")
     monkeypatch.setattr(look_preview.rate_limit, "check_and_hit", lambda *args, **kwargs: False)
     base = "https://image.uniqlo.com/UQ/ST3/WesternCommon/imagesgoods/483819"

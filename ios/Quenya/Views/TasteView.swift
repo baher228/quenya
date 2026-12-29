@@ -31,11 +31,11 @@ struct TasteView: View {
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     if state.activeBoard != nil {
-                        Button("Edit") { state.setTab(.brief) }
+                        Button(state.briefMode == .new ? "Draft" : "Edit") { state.setTab(.brief) }
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 18).frame(minHeight: 44)
                             .overlay(Capsule().stroke(QuenyaTheme.webLine2))
-                            .accessibilityHint("Edit your style brief")
+                            .accessibilityHint(state.briefMode == .new ? "Resume your new style" : "Edit your style brief")
                     }
                     ProfileButton()
                 }

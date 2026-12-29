@@ -3,6 +3,60 @@ import XCTest
 
 @MainActor
 final class AppStateTests: XCTestCase {
+    func testSetupRetriesAndOnlyUsesEnteredSizesInFirstBrief() async {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        state.user = User(id: "first", name: "Tester", role: "tester", maxStyles: 2)
+        state.authPhase = .signedIn
+        state.fitProfile = FitProfile(details: FitDetails(), photos: [], connected: true, profileSaved: false)
+        state.selectedTab = .swipe
+        let details = FitDetails(name: "Alex", tops: "XS", shoes: "7.5")
+        StubURLProtocol.setResponse(status: 503, json: #"{"detail":"Offline"}"#)
+        await state.completeProfile(details)
+        XCTAssertTrue(state.needsProfileSetup)
+        XCTAssertNotNil(state.busy.error("setup.first"))
+        StubURLProtocol.setResponse(json: #"{"name":"Alex","tops":"XS","waist":"","shoes":"7.5"}"#)
+        await state.completeProfile(details)
+        XCTAssertEqual(StubURLProtocol.lastRequest?.httpMethod, "PUT")
+        XCTAssertEqual(state.fitProfile?.details, details)
+        XCTAssertEqual(state.currentBrief.sizes, Sizes(tops: "XS", waist: "", shoes: "7.5"))
+        XCTAssertEqual(state.selectedTab, .brief)
+        XCTAssertFalse(state.needsProfileSetup)
+    }
+
+    func testReturningMembersBypassSetup() {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        state.user = User(id: "member", name: "Tester", role: "tester", maxStyles: 2)
+        state.boards = [makeBoard("old", active: true)]
+        XCTAssertFalse(state.needsProfileSetup)
+        state.boards = []
+        state.fitProfile = FitProfile(details: FitDetails(), photos: [], connected: true, profileSaved: true)
+        XCTAssertFalse(state.needsProfileSetup)
+        state.fitProfile = FitProfile(details: FitDetails(name: "Alex"), photos: [], connected: false)
+        XCTAssertFalse(state.needsProfileSetup)
+        XCTAssertTrue(FitDetails.validSize("7.5"))
+        XCTAssertFalse(FitDetails.validSize("too long for a size"))
+    }
+
+    func testNewStyleSurvivesTabRoundTripUntilExplicitSelection() async {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        let board = makeBoard("existing", active: true)
+        state.boards = [board]
+        state.startNewStyle()
+        state.currentBrief.text = "Loose linen shirts"
+        state.setTab(.swipe)
+        await state.selectBoardForSwipe(board)
+        state.setTab(.brief)
+        XCTAssertEqual(state.briefMode, .new)
+        XCTAssertEqual(state.currentBrief.text, "Loose linen shirts")
+        let selected = await state.activateFromStrip(board)
+        XCTAssertTrue(selected)
+        XCTAssertEqual(state.briefMode, .edit)
+        XCTAssertEqual(state.currentBrief, board.brief.merged())
+    }
+
     func testFitDefaultsAndFailedDeletion() async {
         let (state, session) = makeState()
         defer { session.invalidateAndCancel() }
@@ -70,6 +124,24 @@ final class AppStateTests: XCTestCase {
         await login.value
         XCTAssertEqual(state.api.tokenStore.token(), "saved")
         guard case .failed = state.authPhase else { return XCTFail("Expected a retryable failure") }
+    }
+
+    func testBoardLoadFailureDoesNotPresentAnEmptyBriefAfterLogin() async {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        state.api.tokenStore.clear()
+        StubURLProtocol.setResponse(json: #"{"token":"saved","user":{"id":"u","name":"Tester","role":"tester"}}"#)
+        StubURLProtocol.holdRequests(path: "/api/me")
+        StubURLProtocol.holdRequests(path: "/api/boards")
+        let login = Task { await state.redeemInvite("invite") }
+        await waitForPending(path: "/api/me", count: 1)
+        StubURLProtocol.completeNext(path: "/api/me", status: 200, json: #"{"id":"u","name":"Tester","role":"tester"}"#)
+        await waitForPending(path: "/api/boards", count: 1)
+        XCTAssertNotEqual(state.authPhase, .signedIn)
+        StubURLProtocol.completeNext(path: "/api/boards", status: 503, json: #"{"detail":"Offline"}"#)
+        await login.value
+        XCTAssertEqual(state.api.tokenStore.token(), "saved")
+        guard case .failed = state.authPhase else { return XCTFail("Expected retry, not a new style") }
     }
 
     func testTesterStyleLimitSurfacesInBriefError() async {

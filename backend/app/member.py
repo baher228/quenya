@@ -43,6 +43,7 @@ def options(response: Response):
 class Exchange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(min_length=1, max_length=2048)
+    sign_in_only: bool = False
     verifier: str = Field(pattern=r"^[A-Za-z0-9._~-]{43,128}$")
 
 
@@ -87,6 +88,10 @@ def exchange(body: Exchange, request: Request, response: Response):
         if not row:
             if not cfg["open_signup"]:
                 raise HTTPException(403, "Use your invite first, then connect sign-in in Profile.")
+            if body.sign_in_only:
+                raise HTTPException(
+                    403, "No Quenya account is linked. Sign up or use your invite first."
+                )
             owner = uuid.uuid4().hex
             inserted = conn.execute(
                 "INSERT INTO member_identities (owner_id,pool,subject) VALUES (?,?,?) "
@@ -158,7 +163,8 @@ def fit(user: accounts.CurrentUser, response: Response):
         row = conn.execute("SELECT details FROM member_fit WHERE owner_id=?", owner).fetchone()
         photos = conn.execute("SELECT slot FROM member_photos WHERE owner_id=?", owner).fetchall()
         linked = conn.execute("SELECT 1 FROM member_identities WHERE owner_id=?", owner).fetchone()
-    return {"details": Fit.model_validate_json(row["details"]) if row else Fit(),
+    return {"profile_saved": row is not None,
+            "details": Fit.model_validate_json(row["details"]) if row else Fit(),
             "photos": [p["slot"] for p in photos], "connected": bool(linked)}
 
 

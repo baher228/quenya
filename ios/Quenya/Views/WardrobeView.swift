@@ -71,6 +71,8 @@ private struct WardrobeCollection: View {
                     ForEach(looks) { look in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(look.title).font(.custom("Baskerville", size: 25, relativeTo: .title2))
+                            Text("\(look.pieces.count) \(look.pieces.count == 1 ? "piece" : "pieces") · \(gbp(look.totalGbp)) when saved")
+                                .font(.subheadline).foregroundStyle(QuenyaTheme.webMuted)
                             HStack(spacing: 6) {
                                 ForEach(look.pieces) { item in
                                     Button { state.presentedSheet = .item(item) } label: {
@@ -168,20 +170,31 @@ private struct WardrobeCollection: View {
     }
 
     private var empty: some View {
-        VStack(spacing: 15) {
-            Image(systemName: section == .outfits ? "hanger" : "tshirt").font(.largeTitle)
-            switch section {
-            case .saved:
-                Text("Keep a piece in Swipe to save it here.")
-                Button("Browse pieces") { state.setTab(.swipe) }
-            case .owned:
-                Text("Open a saved piece and choose “I own this” to add it here.")
-                Button("View saved pieces") { selection = .saved }
-            case .outfits:
-                Text("Bookmark an outfit to keep it here.")
-                Button("Go to Outfits") { state.setTab(.outfits) }
+        Group {
+            if state.activeBoard == nil && section != .owned {
+                FirstStylePrompt(message: "Your style guides the pieces and outfits you can save here.")
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch section {
+                    case .saved:
+                        H3(text: "No saved pieces yet")
+                        Text("Swipe right on a piece to save it here.")
+                        PillButton(title: "Browse pieces", primary: true, fullWidth: true) { state.setTab(.swipe) }
+                    case .owned:
+                        H3(text: "Your own pieces")
+                        Text("Open a saved piece and choose “I own this” to add it here.")
+                        PillButton(title: "View saved pieces", primary: true, fullWidth: true) { selection = .saved }
+                    case .outfits:
+                        H3(text: "No saved outfits yet")
+                        Text("Tap the bookmark on an outfit to save the whole look here.")
+                        PillButton(title: "Go to Outfits", primary: true, fullWidth: true) { state.setTab(.outfits) }
+                    }
+                }
+                .foregroundStyle(QuenyaTheme.webMuted)
+                .padding(18)
+                .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 20))
             }
-        }.buttonStyle(.bordered).controlSize(.large).multilineTextAlignment(.center).padding(.top, 64).padding(.horizontal)
+        }
     }
 
     private func fetch(reset: Bool) async {
