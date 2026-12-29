@@ -1,39 +1,96 @@
 import SwiftUI
 import UIKit
 
-enum Parchment {
-    static let paper: UInt32 = 0xFCF3E6
-    static let card: UInt32 = 0xFFF9F0
-    static let inset: UInt32 = 0xF4E8D7
-    static let rule: UInt32 = 0xDDCDBB
-    static let border: UInt32 = 0xBDA992
-    static let ink: UInt32 = 0x271C18
-    static let body: UInt32 = 0x463630
-    static let muted: UInt32 = 0x705D50
-    static let accent: UInt32 = 0x74462A
+struct ThemePalette {
+    let canvas, card, inset, line, border: UInt32
+    let ink, softInk, muted, accent, action, warning: UInt32
+}
+
+enum AppTheme: String, CaseIterable {
+    case bordeaux, gallery, juniper, blueprint, parchment, afterHours
+
+    var title: String { self == .afterHours ? "After hours" : rawValue.capitalized }
+
+    var palette: ThemePalette {
+        switch self {
+        case .bordeaux:
+            ThemePalette(
+                canvas: 0xF8F3EF, card: 0xFFFDF9, inset: 0xEDDCDB,
+                line: 0xDECBC9, border: 0x946E76,
+                ink: 0x341824, softInk: 0x493136, muted: 0x72505A,
+                accent: 0x8E3047, action: 0x802541, warning: 0xAD3823
+            )
+        case .gallery:
+            ThemePalette(
+                canvas: 0xFFFFFF, card: 0xF2F3F6, inset: 0xE6E9EF,
+                line: 0xD1D5DF, border: 0x797E8A,
+                ink: 0x11141A, softInk: 0x323640, muted: 0x515865,
+                accent: 0x1948BB, action: 0x1C4FCE, warning: 0xAE293F
+            )
+        case .juniper:
+            ThemePalette(
+                canvas: 0xE7EFEA, card: 0xFAFDF8, inset: 0xD4E4D9,
+                line: 0xBFCFC5, border: 0x638074,
+                ink: 0x102F28, softInk: 0x27493E, muted: 0x446056,
+                accent: 0x794227, action: 0x17604C, warning: 0xA63830
+            )
+        case .blueprint:
+            ThemePalette(
+                canvas: 0xE4ECF8, card: 0xF8FAFF, inset: 0xCFDDF1,
+                line: 0xB8C6DD, border: 0x5B7396,
+                ink: 0x16284E, softInk: 0x2F446A, muted: 0x455A78,
+                accent: 0x813621, action: 0x2E478E, warning: 0xA22C37
+            )
+        case .parchment:
+            ThemePalette(
+                canvas: 0xFCF3E6, card: 0xFFF9F0, inset: 0xF4E8D7,
+                line: 0xDDCDBB, border: 0xBDA992,
+                ink: 0x271C18, softInk: 0x463630, muted: 0x705D50,
+                accent: 0x74462A, action: 0x245840, warning: 0x993925
+            )
+        case .afterHours:
+            ThemePalette(
+                canvas: 0x19181D, card: 0x292931, inset: 0x36363F,
+                line: 0x464550, border: 0x85858E,
+                ink: 0xF7F3EB, softInk: 0xE5E1DD, muted: 0xC2BFC8,
+                accent: 0xF3B788, action: 0xEAC58E, warning: 0xF39499
+            )
+        }
+    }
 }
 
 @MainActor
+@Observable
+final class ThemeSettings {
+    static let shared = ThemeSettings()
+    static let key = "appearance.theme"
+    private let defaults: UserDefaults
+    var selection: AppTheme {
+        didSet { defaults.set(selection.rawValue, forKey: Self.key) }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        selection = defaults.string(forKey: Self.key).flatMap(AppTheme.init(rawValue:)) ?? .bordeaux
+    }
+}
+
+// Resolve during view rendering so changes update open screens without resetting their state.
+@MainActor
 enum QuenyaTheme {
-    static var cream: Color { Color(hex: Parchment.paper) }
-    static var surface: Color { Color(hex: Parchment.inset) }
-    static var line: Color { Color(hex: Parchment.rule) }
-    static var ink: Color { Color(hex: Parchment.ink) }
-    static var softInk: Color { Color(hex: Parchment.body) }
-    static var muted: Color { Color(hex: Parchment.muted) }
-    static var rust: Color { Color(hex: Parchment.accent) }
-    static let rustSoft = Color(hex: 0x993925)
-    static let sage = Color(hex: 0x245840)
-    static let coral = rustSoft
-    static var webPhone: Color { cream }
-    static var webSurface: Color { Color(hex: Parchment.card) }
-    static var webSurface2: Color { surface }
-    static var webLine: Color { line }
-    static var webLine2: Color { Color(hex: Parchment.border) }
-    static var webText: Color { ink }
-    static var webSoft: Color { softInk }
-    static var webMuted: Color { muted }
-    static var webDim: Color { muted }
+    private static var palette: ThemePalette { ThemeSettings.shared.selection.palette }
+    static var colorScheme: ColorScheme { ThemeSettings.shared.selection == .afterHours ? .dark : .light }
+    static var canvas: Color { Color(hex: palette.canvas) }
+    static var card: Color { Color(hex: palette.card) }
+    static var inset: Color { Color(hex: palette.inset) }
+    static var line: Color { Color(hex: palette.line) }
+    static var border: Color { Color(hex: palette.border) }
+    static var ink: Color { Color(hex: palette.ink) }
+    static var softInk: Color { Color(hex: palette.softInk) }
+    static var muted: Color { Color(hex: palette.muted) }
+    static var accent: Color { Color(hex: palette.accent) }
+    static var action: Color { Color(hex: palette.action) }
+    static var warning: Color { Color(hex: palette.warning) }
 }
 
 extension Color {
@@ -95,7 +152,7 @@ struct ProductCaption: View {
     @ViewBuilder private var priceAndSize: some View {
         Text(gbp(item.priceGbp)).font(.body.weight(.semibold)).monospacedDigit()
         Text(item.sizeLabel).font(.footnote).underline(item.sizeWarning != nil)
-            .foregroundStyle(QuenyaTheme.rust)
+            .foregroundStyle(QuenyaTheme.accent)
             .accessibilityLabel(item.sizeWarning ?? item.sizeLabel)
     }
 }
@@ -106,9 +163,9 @@ extension View {
     }
 
     func quenyaSheet() -> some View {
-        background(QuenyaTheme.webPhone.ignoresSafeArea())
-            .presentationBackground(QuenyaTheme.webPhone)
-            .preferredColorScheme(.light)
+        background(QuenyaTheme.canvas.ignoresSafeArea())
+            .presentationBackground(QuenyaTheme.canvas)
+            .preferredColorScheme(QuenyaTheme.colorScheme)
     }
 
     func skeletonPulse(enabled: Bool = true) -> some View {
@@ -145,7 +202,7 @@ struct SkeletonBlock: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(QuenyaTheme.webLine)
+            .fill(QuenyaTheme.line)
     }
 }
 
@@ -182,7 +239,7 @@ struct SlowHint: View {
             if visible {
                 Text(text)
                     .font(.system(size: 12))
-                    .foregroundStyle(QuenyaTheme.webMuted)
+                    .foregroundStyle(QuenyaTheme.muted)
                     .transition(.opacity)
             }
         }
@@ -202,7 +259,7 @@ struct Eyebrow: View {
         Text(text.uppercased())
             .font(.system(size: 12, weight: .medium))
             .tracking(1.4)
-            .foregroundStyle(QuenyaTheme.rust)
+            .foregroundStyle(QuenyaTheme.accent)
     }
 }
 
@@ -238,12 +295,12 @@ struct FieldLabel: View {
         HStack {
             Text(text)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(QuenyaTheme.webMuted)
+                .foregroundStyle(QuenyaTheme.muted)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
                     .font(.footnote)
-                    .foregroundStyle(QuenyaTheme.webSoft)
+                    .foregroundStyle(QuenyaTheme.softInk)
             }
         }
     }
@@ -261,7 +318,7 @@ struct PillButton: View {
 
     private var foreground: Color {
         if disabled && !busy { return QuenyaTheme.muted }
-        return primary ? QuenyaTheme.webPhone : QuenyaTheme.webText
+        return primary ? QuenyaTheme.canvas : QuenyaTheme.ink
     }
 
     var body: some View {
@@ -281,8 +338,8 @@ struct PillButton: View {
             }
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? 50 : 44)
                 .padding(.horizontal, 20)
-                .background(primary && (!disabled || busy) ? QuenyaTheme.webText : QuenyaTheme.webSurface2, in: Capsule())
-                .overlay(Capsule().stroke(primary && !disabled ? Color.clear : QuenyaTheme.webLine, lineWidth: 1))
+                .background(primary && (!disabled || busy) ? QuenyaTheme.action : QuenyaTheme.inset, in: Capsule())
+                .overlay(Capsule().stroke(primary && !disabled ? Color.clear : QuenyaTheme.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(disabled || busy)
@@ -310,17 +367,17 @@ struct ChoicePill: View {
             ZStack {
                 Text(title)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(selected ? QuenyaTheme.webPhone : outlined ? QuenyaTheme.sage : QuenyaTheme.webSoft)
+                    .foregroundStyle(selected ? QuenyaTheme.canvas : outlined ? QuenyaTheme.action : QuenyaTheme.softInk)
                     .opacity(busy ? 0 : 1)
                 if busy {
                     ProgressView().controlSize(.small)
-                        .tint(selected ? QuenyaTheme.webPhone : outlined ? QuenyaTheme.sage : QuenyaTheme.webSoft)
+                        .tint(selected ? QuenyaTheme.canvas : outlined ? QuenyaTheme.action : QuenyaTheme.softInk)
                 }
             }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(selected ? QuenyaTheme.webText : (outlined ? Color.clear : QuenyaTheme.webSurface2), in: Capsule())
-                .overlay(Capsule().stroke(outlined ? QuenyaTheme.sage.opacity(0.35) : .clear, lineWidth: 1))
+                .background(selected ? QuenyaTheme.ink : (outlined ? Color.clear : QuenyaTheme.inset), in: Capsule())
+                .overlay(Capsule().stroke(outlined ? QuenyaTheme.action.opacity(0.35) : .clear, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(disabled || busy)
@@ -352,7 +409,7 @@ struct ErrorPanel: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(message).font(.subheadline).foregroundStyle(QuenyaTheme.webText)
+                Text(message).font(.subheadline).foregroundStyle(QuenyaTheme.ink)
                 if !requestIds.isEmpty {
                     Text("AI request \(requestIds.joined(separator: ", "))")
                         .font(.system(size: 11, design: .monospaced))
@@ -377,7 +434,7 @@ struct ErrorPanel: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(QuenyaTheme.coral.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
+        .background(QuenyaTheme.warning.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -387,8 +444,8 @@ struct LoadingLabel: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ProgressView().tint(QuenyaTheme.sage)
-            Text(title).font(.subheadline).foregroundStyle(QuenyaTheme.webSoft)
+            ProgressView().tint(QuenyaTheme.action)
+            Text(title).font(.subheadline).foregroundStyle(QuenyaTheme.softInk)
         }
         .padding(.vertical, 18)
     }

@@ -30,11 +30,11 @@ struct RejectSheet: View {
                             HStack {
                                 Text(reason).foregroundStyle(QuenyaTheme.ink)
                                 Spacer()
-                                if busy && pendingReason == reason { ProgressView().tint(QuenyaTheme.sage) }
-                                else { Image(systemName: "arrow.right").foregroundStyle(QuenyaTheme.rust) }
+                                if busy && pendingReason == reason { ProgressView().tint(QuenyaTheme.action) }
+                                else { Image(systemName: "arrow.right").foregroundStyle(QuenyaTheme.accent) }
                             }
                             .padding(13)
-                            .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                            .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 13))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -51,8 +51,8 @@ struct RejectSheet: View {
                             Task { await submit(pendingReason) }
                         }
                         .padding(12)
-                        .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.webLine2, lineWidth: 1))
+                        .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.border, lineWidth: 1))
                         .onChange(of: ownReason) { _, value in if value.count > 200 { ownReason = String(value.prefix(200)) } }
                     PillButton(
                         title: "Send feedback",
@@ -71,7 +71,7 @@ struct RejectSheet: View {
                 .quenyaPage()
                 .padding(20)
             }
-            .background(QuenyaTheme.webPhone)
+            .background(QuenyaTheme.canvas)
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
             .navigationTitle("Not for me")

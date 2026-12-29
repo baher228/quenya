@@ -39,9 +39,9 @@ struct ProfileButton: View {
                     Image(systemName: "person").font(.body)
                 }
             }
-            .foregroundStyle(QuenyaTheme.webPhone)
+            .foregroundStyle(QuenyaTheme.canvas)
             .frame(width: 36, height: 36)
-            .background(QuenyaTheme.sage, in: Circle())
+            .background(QuenyaTheme.action, in: Circle())
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }

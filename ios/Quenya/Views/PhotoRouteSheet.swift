@@ -43,7 +43,7 @@ struct PhotoRouteSheet: View {
                 .padding(18)
                 .frame(maxHeight: .infinity, alignment: .topLeading)
             }
-            .background(QuenyaTheme.webPhone)
+            .background(QuenyaTheme.canvas)
             .navigationTitle("Choose a style")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -69,13 +69,13 @@ struct PhotoRouteSheet: View {
                 Text(title).foregroundStyle(QuenyaTheme.ink)
                 Spacer()
                 if isSelected && state.busy.isBusy("photo.assign") {
-                    ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
+                    ProgressView().controlSize(.small).tint(QuenyaTheme.action)
                 } else {
-                    Image(systemName: "arrow.right").foregroundStyle(QuenyaTheme.rust)
+                    Image(systemName: "arrow.right").foregroundStyle(QuenyaTheme.accent)
                 }
             }
             .padding(13)
-            .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 13))
+            .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 13))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

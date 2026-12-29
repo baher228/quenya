@@ -223,7 +223,7 @@ struct RemoteImage: View {
                         .scaleEffect(contentMode == .fit ? 1 : 1.03)
                         .clipped()
                 } else {
-                    Rectangle().fill(QuenyaTheme.surface)
+                    Rectangle().fill(QuenyaTheme.inset)
                 }
                 if let displayedImage {
                     Image(uiImage: displayedImage)

@@ -79,7 +79,7 @@ struct MemberLogin: View {
                 ProgressView().frame(height: 44)
             }
             if let error {
-                Text(error).font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
+                Text(error).font(.footnote).foregroundStyle(QuenyaTheme.muted)
                 if options == nil { Button("Retry") { Task { await load() } } }
             }
         }
@@ -104,8 +104,8 @@ struct MemberLogin: View {
             .font(.body.weight(.medium))
             .foregroundStyle(label == "Apple" ? Color.white : QuenyaTheme.ink)
             .frame(maxWidth: .infinity).padding(.vertical, 15)
-            .background(label == "Apple" ? Color.black : Color.white, in: Capsule())
-            .overlay(Capsule().stroke(label == "Apple" ? .clear : RegistrationStyle.line))
+            .background(label == "Apple" ? Color.black : QuenyaTheme.card, in: Capsule())
+            .overlay(Capsule().stroke(label == "Apple" ? .clear : QuenyaTheme.border))
         }.buttonStyle(.plain)
     }
 
@@ -180,7 +180,7 @@ private struct WelcomeCollage: View {
 
     private func tile(_ name: String, _ width: CGFloat, _ ratio: CGFloat,
                       zoom: CGFloat, angle: Double = 0) -> some View {
-        RegistrationStyle.field
+        QuenyaTheme.inset
             .frame(width: width, height: width * ratio)
             .overlay {
                 if let data = NSDataAsset(name: "Welcome-" + name), let photo = UIImage(data: data.data) {
@@ -190,13 +190,6 @@ private struct WelcomeCollage: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: width * 0.1, style: .continuous))
     }
-}
-
-enum RegistrationStyle {
-    static let paper = Color(hex: 0xFBFBF9)
-    static let field = Color(hex: 0xF0F0ED)
-    static let line = Color(hex: 0xCECEC8)
-    static let secondary = Color(hex: 0x5F605C)
 }
 
 struct RegistrationHeading: View {
@@ -209,21 +202,21 @@ struct RegistrationHeading: View {
             if let step {
                 HStack(spacing: 6) {
                     ForEach(1...2, id: \.self) { i in
-                        Capsule().fill(i <= step ? QuenyaTheme.sage : RegistrationStyle.line)
+                        Capsule().fill(i <= step ? QuenyaTheme.action : QuenyaTheme.border)
                             .frame(height: 3)
                     }
                 }
                 .accessibilityHidden(true)
                 Text(step == 1 ? "1 of 2  ·  Account" : "2 of 2  ·  Profile")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(QuenyaTheme.sage)
+                    .foregroundStyle(QuenyaTheme.action)
                     .padding(.bottom, 16)
             }
             Text(title)
                 .font(.custom("Baskerville", size: 44, relativeTo: .largeTitle))
                 .tracking(-1.2)
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle).foregroundStyle(RegistrationStyle.secondary).lineSpacing(3)
+            Text(subtitle).foregroundStyle(QuenyaTheme.muted).lineSpacing(3)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -256,7 +249,7 @@ struct InviteView: View {
                     else { accountPage(selection) }
                 }
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(QuenyaTheme.colorScheme)
         .task { await load() }
     }
 
@@ -271,7 +264,7 @@ struct InviteView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text("Swipe on pieces. Build your outfits.")
                         .font(.body).multilineTextAlignment(.center)
-                        .foregroundStyle(QuenyaTheme.webSoft).padding(.top, 8)
+                        .foregroundStyle(QuenyaTheme.softInk).padding(.top, 8)
                     actions.padding(.top, 32)
                     if panel == nil { feedback }
                     HStack(spacing: 24) {
@@ -280,7 +273,7 @@ struct InviteView: View {
                         }
                         if state.isDebug { Button("Debug") { panel = .debug } }
                     }
-                    .font(.footnote).foregroundStyle(QuenyaTheme.webMuted)
+                    .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                     .frame(minHeight: 44).padding(.top, 8)
                 }
                 .frame(maxWidth: 430)
@@ -295,7 +288,7 @@ struct InviteView: View {
             .scrollClipDisabled()
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background(RegistrationStyle.paper.ignoresSafeArea())
+        .background(QuenyaTheme.canvas.ignoresSafeArea())
     }
 
     private var collectionStrip: some View {
@@ -360,7 +353,7 @@ struct InviteView: View {
                 Text("Quenya").font(.custom("Baskerville", fixedSize: 29)).tracking(-1)
             }
         }
-        .background(RegistrationStyle.paper.ignoresSafeArea())
+        .background(QuenyaTheme.canvas.ignoresSafeArea())
     }
 
     private var actions: some View {
@@ -371,9 +364,9 @@ struct InviteView: View {
             } else {
                 Button { panel = open ? .account : .invite } label: {
                     Text(open ? "Create account" : "Use an invite")
-                        .font(.body.weight(.semibold)).foregroundStyle(QuenyaTheme.webPhone)
+                        .font(.body.weight(.semibold)).foregroundStyle(QuenyaTheme.canvas)
                         .frame(maxWidth: .infinity).padding(.vertical, 17)
-                        .background(QuenyaTheme.ink, in: Capsule())
+                        .background(QuenyaTheme.action, in: Capsule())
                 }
                 if open {
                     ViewThatFits(in: .horizontal) {
@@ -385,7 +378,7 @@ struct InviteView: View {
                 } else if unavailable {
                     Button("Retry loading sign-in options") { Task { await load() } }.frame(minHeight: 44)
                 } else {
-                    Text("Private beta · Invite required").foregroundStyle(QuenyaTheme.webMuted).frame(minHeight: 44)
+                    Text("Private beta · Invite required").foregroundStyle(QuenyaTheme.muted).frame(minHeight: 44)
                 }
             }
         }.font(.subheadline.weight(.medium)).buttonStyle(.plain).disabled(working)
@@ -399,18 +392,18 @@ struct InviteView: View {
     private var inviteForm: some View {
         VStack(spacing: 16) {
             TextField("Invite link or code", text: $input,
-                      prompt: Text("Invite link or code").foregroundColor(QuenyaTheme.webMuted))
+                      prompt: Text("Invite link or code").foregroundColor(QuenyaTheme.muted))
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .padding().background(Color.white, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? QuenyaTheme.sage : RegistrationStyle.line))
+                .padding().background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? QuenyaTheme.action : QuenyaTheme.border))
                 .focused($focused).submitLabel(.go).onSubmit(redeem)
             let empty = input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             Button(action: redeem) {
                 Text("Continue").font(.headline).opacity(working ? 0 : 1)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .foregroundStyle(empty ? RegistrationStyle.secondary : Color.white)
-                    .background(empty ? RegistrationStyle.field : QuenyaTheme.ink, in: Capsule())
-                    .overlay { if working { ProgressView().tint(.white) } }
+                    .foregroundStyle(empty ? QuenyaTheme.muted : QuenyaTheme.canvas)
+                    .background(empty ? QuenyaTheme.inset : QuenyaTheme.action, in: Capsule())
+                    .overlay { if working { ProgressView().tint(QuenyaTheme.canvas) } }
             }
             .buttonStyle(.plain)
             .disabled(empty || working)

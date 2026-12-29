@@ -3,6 +3,20 @@ import XCTest
 
 @MainActor
 final class AppStateTests: XCTestCase {
+    func testThemeDefaultsAndRestoresOnThisDevice() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = ThemeSettings(defaults: defaults)
+        XCTAssertEqual(settings.selection, .bordeaux)
+        for choice in AppTheme.allCases {
+            settings.selection = choice
+            XCTAssertEqual(ThemeSettings(defaults: defaults).selection, choice)
+        }
+        defaults.set("retired", forKey: ThemeSettings.key)
+        XCTAssertEqual(ThemeSettings(defaults: defaults).selection, .bordeaux)
+    }
+
     func testSetupRetriesAndOnlyUsesEnteredSizesInFirstBrief() async {
         let (state, session) = makeState()
         defer { session.invalidateAndCancel() }

@@ -76,7 +76,7 @@ struct BriefView: View {
                 if editingDescription {
                     Button("Done") { editingDescription = false }
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(QuenyaTheme.sage)
+                        .foregroundStyle(QuenyaTheme.action)
                         .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                 } else {
                     Text("Required").font(.footnote).foregroundStyle(QuenyaTheme.muted)
@@ -89,7 +89,7 @@ struct BriefView: View {
                 .foregroundStyle(QuenyaTheme.ink)
                 .scrollContentBackground(.hidden)
                 .focused($editingDescription)
-                .tint(QuenyaTheme.sage)
+                .tint(QuenyaTheme.action)
                 .accessibilityLabel("Describe your style, required")
                 .accessibilityHint("For example, boxy jackets, loose jeans and muted colours.")
                 .accessibilityIdentifier("brief.description")
@@ -107,11 +107,11 @@ struct BriefView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 14))
+                .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 14))
                 .overlay {
                     RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(showDescriptionError ? QuenyaTheme.coral :
-                                      editingDescription ? QuenyaTheme.sage : QuenyaTheme.webLine2,
+                        .strokeBorder(showDescriptionError ? QuenyaTheme.warning :
+                                      editingDescription ? QuenyaTheme.action : QuenyaTheme.border,
                                       lineWidth: editingDescription || showDescriptionError ? 2 : 1)
                         .allowsHitTesting(false)
                 }
@@ -123,7 +123,7 @@ struct BriefView: View {
 
             if showDescriptionError {
                 Label("Describe your style in at least 3 characters.", systemImage: "exclamationmark.circle")
-                    .font(.footnote).foregroundStyle(QuenyaTheme.coral)
+                    .font(.footnote).foregroundStyle(QuenyaTheme.warning)
             } else if draft.text.count >= 500 {
                 Text("\(draft.text.count)/600").font(.footnote).foregroundStyle(QuenyaTheme.muted)
             } else if state.briefMode == .new {
@@ -193,7 +193,7 @@ struct BriefView: View {
                                     in: 0...Double(Self.budgetSteps.count - 1),
                                     step: 1
                                 )
-                                .tint(QuenyaTheme.sage)
+                                .tint(QuenyaTheme.action)
                                 .accessibilityLabel(draft.lookingFor == "outfits" ? "Budget per outfit" : "Total budget")
                                 .accessibilityValue(gbp(draft.budgetGbp))
                             }
@@ -225,7 +225,7 @@ struct BriefView: View {
                                 Slider(value: $draft.niche, in: 0...1)
                                     .accessibilityLabel("How experimental?")
                                     .accessibilityValue(nicheWord)
-                                    .tint(QuenyaTheme.sage)
+                                    .tint(QuenyaTheme.action)
                             }
                             BrandPicker(selection: $draft.preferredBrands)
                                 .id(state.briefMode == .edit ? state.activeBoard?.id : nil)
@@ -249,7 +249,7 @@ struct BriefView: View {
                                             .overlay(alignment: .topTrailing) {
                                                 Image(systemName: "xmark.circle.fill")
                                                     .symbolRenderingMode(.palette)
-                                                    .foregroundStyle(QuenyaTheme.webPhone, QuenyaTheme.webText)
+                                                    .foregroundStyle(QuenyaTheme.canvas, QuenyaTheme.ink)
                                                     .padding(4)
                                             }
                                         }
@@ -257,7 +257,7 @@ struct BriefView: View {
                                         .accessibilityLabel("Remove photo \(index + 1)")
                                     }
                                     if photoData.count < 3 {
-                                        PhotosPicker(selection: $photoSelection, maxSelectionCount: 3, matching: .images) { [ink = QuenyaTheme.ink, surface = QuenyaTheme.surface] in
+                                        PhotosPicker(selection: $photoSelection, maxSelectionCount: 3, matching: .images) { [ink = QuenyaTheme.ink, surface = QuenyaTheme.inset] in
                                             Text("+ Add")
                                                 .font(.system(size: 13, weight: .medium))
                                                 .foregroundStyle(ink)
@@ -329,14 +329,14 @@ struct BriefView: View {
                 .quenyaPage()
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
-                .background(QuenyaTheme.cream)
+                .background(QuenyaTheme.canvas)
                 .background(alignment: .top) {
-                    LinearGradient(colors: [.clear, QuenyaTheme.cream], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [.clear, QuenyaTheme.canvas], startPoint: .top, endPoint: .bottom)
                         .frame(height: 24).offset(y: -24).allowsHitTesting(false)
                 }
             }
         }
-        .background(QuenyaTheme.cream)
+        .background(QuenyaTheme.canvas)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showSubmit)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
@@ -413,8 +413,8 @@ struct BriefView: View {
             .onSubmit { fieldFocused = false }
             .textInputAutocapitalization(.characters)
             .padding(10)
-            .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.webLine2, lineWidth: 1))
+            .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.border, lineWidth: 1))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -423,7 +423,7 @@ struct BriefView: View {
 private extension View {
     func briefGroup() -> some View {
         padding(.horizontal, 16)
-            .background(QuenyaTheme.webSurface, in: RoundedRectangle(cornerRadius: 18))
+            .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -451,7 +451,7 @@ private struct ShoppingPreferences: View {
             if draft.lookingFor == "outfits" {
                 Divider()
                 Toggle("Include shoes", isOn: $draft.includeShoes)
-                    .tint(QuenyaTheme.sage).frame(minHeight: 52)
+                    .tint(QuenyaTheme.action).frame(minHeight: 52)
             }
         }
     }
@@ -486,7 +486,7 @@ private struct PreferenceRow: View {
                     Text(label).multilineTextAlignment(.leading)
                     Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.medium))
                 }
-                .foregroundStyle(QuenyaTheme.webMuted)
+                .foregroundStyle(QuenyaTheme.muted)
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -585,7 +585,7 @@ private struct BrandPicker: View {
                         if value.count > 64 { query = String(value.prefix(64)) }
                     }
                     .padding(14)
-                    .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
+                    .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 12))
                     .task(id: "\(retry)-\(query)") {
                         matches = []
                         failed = false
