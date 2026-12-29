@@ -5,6 +5,7 @@ struct ProfileView: View {
     @Environment(AppState.self) private var state
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showingOrders = false
     @State private var choosingTheme = false
     @State private var editing = false
     @State private var deleting = false
@@ -33,6 +34,14 @@ struct ProfileView: View {
                     }
                     .padding(16)
                     .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+                Button { showingOrders = true } label: {
+                    HStack {
+                        Label("Test orders", systemImage: "shippingbox")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 if let profile = state.fitProfile {
@@ -115,6 +124,7 @@ struct ProfileView: View {
             }
         }
         #endif
+        .sheet(isPresented: $showingOrders) { OrderHistoryView() }
         .sheet(isPresented: $editing) {
             if let fit = state.fitProfile?.details { FitEditor(draft: fit).quenyaSheet() }
         }
