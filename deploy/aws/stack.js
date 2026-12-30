@@ -60,8 +60,16 @@ function staging(app) {
       vpc, subnetSelection: { subnetType: ec2.SubnetType.PUBLIC },
       instanceType: new ec2.InstanceType('t3.micro'),
       machineImage: ec2.MachineImage.latestAmazonLinux2023({ cachedInContext: false }),
-      requireImdsv2: true,
+      requireImdsv2: !production,
     });
+    if (production) {
+      const template = new ec2.CfnLaunchTemplate(stack, 'AdminTunnelTemplate', {
+        launchTemplateData: { metadataOptions: { httpTokens: 'required' } },
+      });
+      tunnel.instance.instance.launchTemplate = {
+        launchTemplateId: template.ref, version: template.attrLatestVersionNumber,
+      };
+    }
     db.connections.allowDefaultPortFrom(tunnel);
     new cdk.CfnOutput(stack, 'TunnelId', { value: tunnel.instanceId });
   }

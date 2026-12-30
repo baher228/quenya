@@ -164,7 +164,7 @@ test('console rehearsal binds scoped access and budget before RDS', () => {
 test('production console isolates deployment access and keeps writers off until drain', () => {
   const render = require('./console');
   assert.throws(() => render({ stage: 'production', phase: 'live' }), /VPS drain/);
-  const template = render({ stage: 'production', phase: 'api' });
+  const template = render({ stage: 'production', phase: 'api', tunnel: 'yes' });
   const { ProductionAccess, OperatorAccess } = template.Resources;
   assert.equal(ProductionAccess.Properties.Name, 'QuenyaProductionOperator');
   assert.deepEqual(OperatorAccess.Properties.PermissionSetArn,
@@ -175,6 +175,10 @@ test('production console isolates deployment access and keeps writers off until 
   const byType = type => Object.values(template.Resources)
     .filter(r => r.Type === 'AWS::' + type).map(r => r.Properties);
   assert.equal(byType('RDS::DBInstance')[0].DBName, 'quenya_live');
+  const [launch] = byType('EC2::LaunchTemplate');
+  assert.equal(launch.LaunchTemplateName, undefined);
+  assert.equal(launch.LaunchTemplateData.MetadataOptions.HttpTokens, 'required');
+  assert.ok(byType('EC2::Instance')[0].LaunchTemplate.LaunchTemplateId.Ref);
   assert.deepEqual(byType('ECS::Service').map(s => s.DesiredCount).sort(), [0, 2]);
   assert.equal(byType('Scheduler::Schedule').length, 4);
   for (const schedule of byType('Scheduler::Schedule')) assert.equal(schedule.State, 'DISABLED');
