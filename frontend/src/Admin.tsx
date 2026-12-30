@@ -41,7 +41,7 @@ export default function AdminApp() {
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
   const [queue, setQueue] = useState<Queue | "all">("all");
-  const overview = !["#orders", "#looks", "#access"].includes(view);
+  const overview = !["#orders", "#looks", "#access", "#suggestions"].includes(view);
   const [filter, setFilter] = useState<Filter>("pending");
   const [entries, setEntries] = useState<AdminWaitlistEntry[]>([]);
   const [testers, setTesters] = useState<AdminUser[]>([]);
@@ -431,10 +431,11 @@ export default function AdminApp() {
           <div className="admin-views" role="group" aria-label="Admin view">
             <button aria-pressed={overview} onClick={() => { window.location.hash = "overview"; }}>Overview</button>
             <button aria-pressed={view === "#access"} onClick={() => { window.location.hash = "access"; }}>Tester access</button>
+            <button aria-pressed={view === "#suggestions"} onClick={() => { window.location.hash = "suggestions"; }}>Corrections</button>
             <button aria-pressed={view === "#orders"} onClick={() => { setQueue("all"); window.location.hash = "orders"; }}>Test orders</button>
             <button aria-pressed={view === "#looks"} onClick={() => { window.location.hash = "looks"; }}>Liked outfits</button>
           </div>
-          {view === "#looks" ? <LikedOutfits /> : view === "#orders" ? <TestOrders key={queue} initialQueue={queue} onUnauthorized={onUnauthorized} /> : <>
+          {view === "#suggestions" ? <Suggestions onUnauthorized={onUnauthorized} /> : view === "#looks" ? <LikedOutfits /> : view === "#orders" ? <TestOrders key={queue} initialQueue={queue} onUnauthorized={onUnauthorized} /> : <>
           {overview ? <AdminOverview key={revision}
             entries={listLoading || listError ? null : entries}
             testers={testersLoading || testersError ? null : testers}
@@ -582,4 +583,43 @@ export default function AdminApp() {
       </div>
     </div>
   );
+}
+
+
+function Suggestions({ onUnauthorized }: { onUnauthorized: () => void }) {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof api.suggestions>>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  async function refresh(close?: string) {
+    setLoading(true);
+    setError("");
+    try {
+      if (close) await api.closeSuggestion(close);
+      setRows(await api.suggestions());
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) onUnauthorized();
+      else setError("Couldn’t update the queue. Refresh to try again.");
+    } finally { setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+  return <section className="order-view suggestions-view" aria-label="Listing corrections">
+    <header className="order-intro">
+      <div><h2>Listing corrections</h2>
+        <p>Review the oldest 50 suggestions. Closing removes the note and leaves catalogue tags unchanged.</p>
+      </div>
+      <button className="btn ghost sm" disabled={loading} onClick={() => void refresh()}>Refresh</button>
+    </header>
+    {error && <p role="alert">{error}</p>}
+    {loading && <p role="status">Updating suggestions…</p>}
+    {!error && !loading && !rows.length && <p>No suggestions to review.</p>}
+    {rows.map(row => <article className="order-detail" key={row.id}>
+      <h3>{row.title || "Unavailable listing"}</h3>
+      <small>{row.item_id} · {dateLabel(row.created_at)}</small>
+      <p style={{overflowWrap:"anywhere"}}>{row.note}</p>
+      <div className="order-actions">
+        {row.source_url?.startsWith("https://") && <a target="_blank" rel="noopener noreferrer" href={row.source_url}>Original listing</a>}
+        <button className="btn ghost sm" disabled={loading} onClick={() => void refresh(row.id)}>Close suggestion</button>
+      </div>
+    </article>)}
+  </section>;
 }

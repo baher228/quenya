@@ -8,6 +8,7 @@ struct ProfileView: View {
     @State private var showingOrders = false
     @State private var choosingTheme = false
     @State private var editing = false
+    @State private var warnSignOut = false
     @State private var deleting = false
     @State private var connecting = false
 
@@ -24,26 +25,6 @@ struct ProfileView: View {
                             .overlay(Capsule().stroke(QuenyaTheme.border))
                     }
                 }
-                Button { choosingTheme = true } label: {
-                    HStack(spacing: 12) {
-                        ThemeSample(theme: ThemeSettings.shared.selection)
-                        Text("Theme")
-                        Spacer()
-                        Text(ThemeSettings.shared.selection.title).foregroundStyle(QuenyaTheme.muted)
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(QuenyaTheme.muted)
-                    }
-                    .padding(16)
-                    .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                }
-                .buttonStyle(.plain)
-                Button { showingOrders = true } label: {
-                    HStack {
-                        Label("Test orders", systemImage: "shippingbox")
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold())
-                    }.frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
                 if let profile = state.fitProfile {
                     let fit = profile.details
                     VStack(alignment: .leading, spacing: 6) {
@@ -73,7 +54,7 @@ struct ProfileView: View {
                     Divider()
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Try-on photos").font(.custom("Baskerville", size: 29, relativeTo: .title2))
-                        Text("Optional, private full-length photos for future try-ons. Previews currently use a model.")
+                        Text("Optional full-length photos are saved to your account. Remove them here at any time. Current previews use a model.")
                             .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                     }
                     let photos = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
@@ -93,8 +74,37 @@ struct ProfileView: View {
                 } else if let error = state.busy.error("fit." + (state.user?.id ?? "")) {
                     ErrorPanel(message: error) { Task { await state.refreshFit() } }
                 } else { LoadingLabel(title: "Loading your profile") }
+                Button { choosingTheme = true } label: {
+                    HStack(spacing: 12) {
+                        ThemeSample(theme: ThemeSettings.shared.selection)
+                        Text("Theme")
+                        Spacer()
+                        Text(ThemeSettings.shared.selection.title).foregroundStyle(QuenyaTheme.muted)
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(QuenyaTheme.muted)
+                    }
+                    .padding(16)
+                    .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+                Button { showingOrders = true } label: {
+                    HStack {
+                        Label("Test orders", systemImage: "shippingbox")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 PillButton(title: "Sign out", busy: state.busy.isBusy("auth.signout"), fullWidth: true) {
-                    Task { await state.signOut() }
+                    if state.user?.role == "tester" && state.fitProfile?.connected != true {
+                        warnSignOut = true
+                    } else {
+                        Task { await state.signOut() }
+                    }
+                }
+                .confirmationDialog("You may need a new invitation to return. Connect a sign-in method first if available.",
+                                    isPresented: $warnSignOut, titleVisibility: .visible) {
+                    Button("Sign out anyway", role: .destructive) { Task { await state.signOut() } }
+                    Button("Stay signed in", role: .cancel) {}
                 }
                 Button("Delete account", role: .destructive) { deleting = true }
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -347,9 +357,9 @@ struct ProfileSetupView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityHidden(true)
                 RegistrationHeading(step: 2, title: "Set up your profile",
-                                    subtitle: "Add your sizes now or later in Profile.")
+                                    subtitle: "Your sizes are optional defaults for new styles. Edit them in Profile or adjust them in each brief.")
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("First name or nickname").font(.headline)
+                    Text("First name or nickname · Required").font(.headline)
                     TextField("First name or nickname", text: $draft.name,
                               prompt: Text("e.g. Alex").foregroundColor(QuenyaTheme.muted))
                         .textContentType(.nickname).textInputAutocapitalization(.words)

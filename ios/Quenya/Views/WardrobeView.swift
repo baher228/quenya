@@ -68,6 +68,10 @@ private struct WardrobeCollection: View {
         ScrollView {
             LazyVStack(spacing: 16) {
                 if section == .outfits {
+                    if !looks.isEmpty {
+                        Text("Saved outfits · Find every generated look in Outfit history.")
+                            .font(.subheadline).foregroundStyle(QuenyaTheme.softInk)
+                    }
                     ForEach(looks) { look in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(look.title).font(.custom("Baskerville", size: 25, relativeTo: .title2))
@@ -159,6 +163,22 @@ private struct WardrobeCollection: View {
             VStack(spacing: 14) {
                 ItemDetailSheet(item: item)
                 if let changeError { Text(changeError).font(.footnote) }
+                if section == .saved {
+                    Button("Remove from Saved") {
+                        Task {
+                            guard !changing else { return }
+                            changing = true
+                            defer { changing = false }
+                            do {
+                                try await state.api.changeSavedPiece(item)
+                                editing = nil
+                                items.removeAll { $0.id == item.id }
+                                if let offset { self.offset = max(0, offset - 1) }
+                                state.showToast("Removed from Saved")
+                            } catch { changeError = error.localizedDescription }
+                        }
+                    }.disabled(changing).frame(minHeight: 44)
+                }
                 PillButton(title: owned.contains(item.id) ? "Remove from Owned" : "I own this",
                            primary: true, busy: changing, fullWidth: true) {
                     Task { await toggleOwned(item) }
@@ -237,6 +257,7 @@ private struct WardrobeCollection: View {
         do {
             try await state.api.setOwned(item, owned: adding)
             editing = nil
+            state.showToast(adding ? "Added to Owned" : "Removed from Owned")
             if adding { owned.insert(item.id) }
             else {
                 owned.remove(item.id)

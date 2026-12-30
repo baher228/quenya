@@ -458,6 +458,8 @@ def _public_outfit(
         "preview_available": look_preview.available(pieces),
         "total_gbp": outfit["total_gbp"],
         "verdict": outfit.get("verdict"),
+        "bookmarked": (outfit.get("verdict") == "like" if outfit.get("bookmarked") is None
+                       else bool(outfit["bookmarked"])),
         "reason": outfit.get("reason"),
         "request_id": outfit.get("request_id"),
         "taste_version": outfit.get("taste_version"),
@@ -2148,6 +2150,21 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
     result = _public_outfit(updated)
     result["pieces"] = [_public_item(pieces_by_id[key]) for key in ordered_ids]
     return result
+
+
+@router.put("/api/outfits/{outfit_id}/bookmark")
+def bookmark(outfit_id: str, board_id: str, saved: bool):
+    active = _board_profile(board_id)
+    with db.db_connection() as conn:
+        updated = conn.execute(
+            """UPDATE outfits SET bookmarked=?,
+               verdict=CASE WHEN ?=1 AND verdict IS NULL THEN 'like' ELSE verdict END
+               WHERE id=? AND profile_id=? RETURNING id""",
+            (int(saved), int(saved), outfit_id, active["id"]),
+        ).fetchone()
+        if not updated:
+            raise HTTPException(status_code=404, detail="Outfit not found")
+    return {"bookmarked": saved}
 
 
 @router.post("/api/outfits/{outfit_id}/verdict")

@@ -6,7 +6,8 @@ struct ItemDetailSheet: View {
     let item: Item
     @State private var note = ""
     @State private var busy = BusyTracker()
-    @State private var requestId: String?
+    @State private var submitted = false
+    private var admin: Bool { state.user?.role == "admin" }
     @State private var safari: SafariTarget?
     @State private var tags: ItemTags?
     @FocusState private var noteFocused: Bool
@@ -38,6 +39,8 @@ struct ItemDetailSheet: View {
                                 .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                         } else if let size = item.size, !size.isEmpty {
                             Label("Size " + size, systemImage: "ruler").font(.subheadline)
+                        } else {
+                            Label("Size unknown · Check the original listing", systemImage: "ruler").font(.subheadline)
                         }
                     }
                     if let url = URL(string: item.sourceUrl), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil {
@@ -61,7 +64,7 @@ struct ItemDetailSheet: View {
                         .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 16))
                     }
 
-                    DisclosureGroup("Suggest a correction") {
+                    DisclosureGroup(admin ? "Correct listing tags" : "Suggest a correction") {
                         VStack(alignment: .leading, spacing: 10) {
                             TextField("e.g. This is a 90s cut", text: $note)
                                 .font(.body)
@@ -73,20 +76,19 @@ struct ItemDetailSheet: View {
                                 .padding(12)
                                 .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 12))
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.border, lineWidth: 1))
-                                .onChange(of: note) { _, value in if value.count > 300 { note = String(value.prefix(300)) } }
+                                .onChange(of: note) { _, value in if !value.isEmpty { submitted = false }; if value.count > 300 { note = String(value.prefix(300)) } }
                             PillButton(title: "Send correction", primary: true, disabled: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, busy: busy.isBusy("item.tags"), fullWidth: true) {
                                 Task { await correct() }
                             }
                         }
-                        if requestId != nil {
-                            Label("Item details updated", systemImage: "checkmark.circle")
+                        if submitted {
+                            Label(admin ? "Item details updated" : "Sent for review", systemImage: "checkmark.circle")
                                 .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                         }
                         if let error = busy.error("item.tags") {
                             ErrorPanel(message: error) { Task { await correct() } }
                         }
                     }
-
                 }
                 .quenyaPage()
                 .padding(18)
@@ -126,9 +128,14 @@ struct ItemDetailSheet: View {
 
     private func correct() async {
         await busy.run("item.tags") {
-            let result = try await state.correctTags(item: item, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
-            self.tags = result.tags
-            self.requestId = result.requestId
+            let comment = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            if admin {
+                let result = try await state.correctTags(item: item, note: comment)
+                self.tags = result.tags
+            } else {
+                try await state.api.suggestCorrection(itemId: item.id, note: comment)
+            }
+            submitted = true
             self.note = ""
         }
     }

@@ -360,6 +360,13 @@ def _test_orders(connection) -> None:
             connection.execute(statement)
 
 
+def _bookmarks(connection):
+    connection.execute(db.SUGGESTION_SCHEMA)
+    connection.execute("ALTER TABLE listing_suggestions ENABLE ROW LEVEL SECURITY")
+    connection.execute("ALTER TABLE outfits ADD COLUMN IF NOT EXISTS bookmarked INTEGER")
+    connection.execute("ALTER TABLE swipes ADD COLUMN IF NOT EXISTS hidden INTEGER DEFAULT 0 NOT NULL")
+
+
 MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0001_baseline", _baseline),
     ("0002_jobs", _jobs),
@@ -373,6 +380,7 @@ MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0010_beta_usage", lambda connection: connection.execute(db.USAGE_SCHEMA)),
     ("0011_members", _members),
     ("0012_wardrobe", _wardrobe),
+    ("0013_bookmarks", _bookmarks),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

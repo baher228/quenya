@@ -143,6 +143,18 @@ struct RootTabs: View {
             ScrollView {
                 VStack(spacing: 16) {
                     HStack { H1(text: "Swipe"); Spacer(); ProfileButton() }
+                    Button {
+                        if state.currentBrief.text.isEmpty {
+                            state.currentBrief.text = "Brown work jacket, soft trousers, graphic tee and trail trainers"
+                        }
+                        state.setTab(.brief)
+                    } label: {
+                        VStack {
+                            SampleLook().frame(height: 240)
+                            Text(state.currentBrief.text.isEmpty ? "Use this as my starting point" : "Continue my brief")
+                                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                        }
+                    }.buttonStyle(.plain)
                     FirstStylePrompt(message: "Describe what you like to see pieces picked for you.")
                 }
                 .padding(18)

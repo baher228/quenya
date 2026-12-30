@@ -12,6 +12,7 @@ struct BriefView: View {
     @State private var loadingPhotos = false
     @State private var photoIssue: String?
     @State private var photoData: [Data] = []
+    @FocusState private var searchingBrands: Bool
     @FocusState private var fieldFocused: Bool
     @FocusState private var editingDescription: Bool
     @State private var attemptedSubmit = false
@@ -70,9 +71,12 @@ struct BriefView: View {
                 Spacer(minLength: 8)
                 ProfileButton()
             }
-            HStack(alignment: .firstTextBaseline) {
-                Text("Describe your style").font(.headline)
-                Spacer(minLength: 8)
+            let heading = typeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            heading {
+                Text("Describe your style").font(.headline).fixedSize(horizontal: false, vertical: true)
+                if typeSize < .xxLarge { Spacer(minLength: 8) }
                 if editingDescription {
                     Button("Done") { editingDescription = false }
                         .font(.body.weight(.semibold))
@@ -127,9 +131,17 @@ struct BriefView: View {
             } else if draft.text.count >= 500 {
                 Text("\(draft.text.count)/600").font(.footnote).foregroundStyle(QuenyaTheme.muted)
             } else if state.briefMode == .new {
-                Text("We’ll use this to pick your first pieces.")
-                    .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                if draft.text.isEmpty && !editingDescription {
+                    Menu {
+                        ForEach(["Loose denim, faded graphics and chunky trainers",
+                                 "Soft knitwear, pleated trousers and a cropped jacket"], id: \.self) { example in
+                            Button(example) { draft.text = example; editingDescription = true }
+                        }
+                    } label: {
+                        Label("Start with an example", systemImage: "text.badge.plus")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }
+                }
             }
         }
     }
@@ -196,6 +208,10 @@ struct BriefView: View {
                                 .tint(QuenyaTheme.action)
                                 .accessibilityLabel(draft.lookingFor == "outfits" ? "Budget per outfit" : "Total budget")
                                 .accessibilityValue(gbp(draft.budgetGbp))
+                                Stepper("Budget · " + gbp(draft.budgetGbp), value: Binding(
+                                    get: { Int(budgetIndex) },
+                                    set: { draft.budgetGbp = Double(Self.budgetSteps[$0]) }
+                                ), in: 0...(Self.budgetSteps.count - 1)).font(.subheadline)
                             }
                             VStack(alignment: .leading, spacing: 8) {
                                 FieldLabel(text: "Sizes")
@@ -203,8 +219,8 @@ struct BriefView: View {
                                     ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
                                 sizes {
                                     sizeField("Tops", keyPath: \.tops)
-                                    sizeField("Waist", keyPath: \.waist)
-                                    sizeField("Shoes UK", keyPath: \.shoes)
+                                    sizeField("Waist · in", keyPath: \.waist)
+                                    sizeField("Shoes · UK", keyPath: \.shoes)
                                 }
                             }
                         }
@@ -226,9 +242,13 @@ struct BriefView: View {
                                     .accessibilityLabel("How experimental?")
                                     .accessibilityValue(nicheWord)
                                     .tint(QuenyaTheme.action)
+                                Text("Classic favours familiar cuts. Niche explores unusual shapes and labels.")
+                                    .font(.footnote).foregroundStyle(QuenyaTheme.softInk)
                             }
-                            BrandPicker(selection: $draft.preferredBrands)
-                                .id(state.briefMode == .edit ? state.activeBoard?.id : nil)
+                            BrandPicker(selection: $draft.preferredBrands, focused: $searchingBrands) {
+                                proxy.scrollTo("brandSearch", anchor: .top)
+                            }
+                            .id(state.briefMode == .edit ? state.activeBoard?.id : nil)
                             VStack(alignment: .leading, spacing: 10) {
                                 FieldLabel(text: "Inspiration photos", detail: "optional · up to 3")
                                 HStack(spacing: 10) {
@@ -281,10 +301,10 @@ struct BriefView: View {
             .quenyaPage()
             .padding(.horizontal, 20)
             .padding(.top, 10)
-            .padding(.bottom, 36)
+            .padding(.bottom, searchingBrands ? 180 : 36)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if showSubmit {
+            if showSubmit && !searchingBrands {
                 VStack(spacing: 8) {
                     if state.creatingBrief {
                         LoadingLabel(title: "Building your style")
@@ -295,6 +315,10 @@ struct BriefView: View {
                         if let error = state.briefError { ErrorPanel(message: error) }
                         if draft.lookingFor == "pieces" && draft.pieces.isEmpty {
                             Text("Choose at least one type of piece.").font(.footnote)
+                        }
+                        if !editingDescription && !fieldFocused {
+                            Text((draft.lookingFor == "outfits" ? "Per outfit · Up to " : "Up to ") + gbp(draft.budgetGbp))
+                                .font(.footnote).foregroundStyle(QuenyaTheme.softInk)
                         }
                         PillButton(
                             title: state.briefMode == .edit ? "Save changes" : "See my picks",
@@ -341,7 +365,7 @@ struct BriefView: View {
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
-                if !editingDescription {
+                if !editingDescription && !searchingBrands {
                     Spacer()
                     Button("Done") {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
@@ -442,6 +466,10 @@ private struct ShoppingPreferences: View {
                     ("auto", "As needed"), ("required", "Always include"), ("none", "Never include")
                 ])
             }
+            if draft.lookingFor == "outfits" && draft.outerwear == "auto" && draft.season != "any" {
+                Text("As needed lets the stylist choose a layer for the season. Choose Always include to require one.")
+                    .font(.footnote).foregroundStyle(QuenyaTheme.softInk).padding(.bottom, 8)
+            }
             if draft.lookingFor == "outfits" || draft.pieces.contains("bottom") {
                 Divider()
                 PreferenceRow("Bottoms", selection: $draft.bottoms, options: [
@@ -483,7 +511,7 @@ private struct PreferenceRow: View {
                 Text(title).foregroundStyle(QuenyaTheme.ink)
                 if typeSize < .xxLarge { Spacer(minLength: 0) }
                 HStack(spacing: 8) {
-                    Text(label).multilineTextAlignment(.leading)
+                    Text(label).foregroundStyle(QuenyaTheme.ink).multilineTextAlignment(.leading)
                     Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.medium))
                 }
                 .foregroundStyle(QuenyaTheme.muted)
@@ -556,6 +584,8 @@ private func jpegData(_ data: Data) -> Data? {
 private struct BrandPicker: View {
     @Environment(AppState.self) private var state
     @Binding var selection: [String]
+    let focused: FocusState<Bool>.Binding
+    let revealResults: () -> Void
     @State private var query = ""
     @State private var matches: [String] = []
     @State private var message: String?
@@ -575,12 +605,19 @@ private struct BrandPicker: View {
                         Text(name).multilineTextAlignment(.leading)
                         Spacer()
                         Image(systemName: "minus.circle")
-                    }.frame(minHeight: 44)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Remove \(name)")
             }
             if selection.count < 20 {
                 TextField("Search brands", text: $query)
+                    .focused(focused)
+                    .submitLabel(.done)
+                    .onSubmit { focused.wrappedValue = false }
                     .autocorrectionDisabled()
+                    .id("brandSearch")
+                    .onChange(of: matches) { _, results in
+                        if focused.wrappedValue && !results.isEmpty { revealResults() }
+                    }
                     .onChange(of: query) { _, value in
                         if value.count > 64 { query = String(value.prefix(64)) }
                     }
@@ -615,6 +652,7 @@ private struct BrandPicker: View {
                 }
                 ForEach(matches, id: \.self) { name in
                     Button {
+                        focused.wrappedValue = false
                         if !selection.contains(name) { selection.append(name) }
                         query = ""
                         matches = []
@@ -623,7 +661,7 @@ private struct BrandPicker: View {
                             Text(name)
                             Spacer()
                             Image(systemName: "plus")
-                        }.frame(minHeight: 44)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Add \(name)")
                 }
             }

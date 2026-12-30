@@ -490,6 +490,8 @@ struct Outfit: Codable, Identifiable, Equatable {
     var why: String
     var pieces: [Item]
     var totalGbp: Double
+    var bookmarked: Bool? = nil
+    var isSaved: Bool { bookmarked ?? (verdict == "like") }
     var verdict: String?
     var reason: String?
     var requestId: String?
@@ -519,6 +521,8 @@ struct InspirationRead: Codable, Equatable {
 }
 
 struct UploadResult: Codable, Equatable {
+    var localPreview: Data? = nil
+    private enum CodingKeys: String, CodingKey { case uploadId, read, pending, route, taste }
     var uploadId: String
     var read: InspirationRead
     var pending: Bool
@@ -536,7 +540,8 @@ struct ProfileResult: Codable {
     var route: Route?
 }
 
-struct Checkout: Codable {
+struct Checkout: Decodable {
+    var existingOrder: TestOrder?
     var orderRef: String
     var simulated: Bool
     var lines: [CheckoutLine]
@@ -591,6 +596,10 @@ struct ApprovedPiece: Codable, Equatable {
 struct TestOrder: Decodable, Identifiable {
     struct Line: Decodable, Identifiable {
         struct Replacement: Decodable {
+            var source: String?
+            var sourceUrl: String?
+            var imageUrl: String?
+            var condition: String?
             let title: String
             let size: String
             let pricePence: Int
@@ -635,10 +644,11 @@ extension Checkout {
 
     /// Reuse the same request ID even if a dropped response is followed by a relaunch.
     static func attemptId(userId: String, boardId: String, outfitId: String, lines: [ApprovedPiece],
-                          defaults: UserDefaults = .standard) -> String {
-        // A lost response may be followed by a different quote for the same selection.
+                          repeatOf: String? = nil, defaults: UserDefaults = .standard) -> String {
+        // Keep retries stable. A deliberate repeat starts a new attempt tied to the last receipt.
         let snapshot = (try? JSONEncoder().encode(lines.map(\.itemId).sorted())) ?? Data()
-        let scope = [userId, boardId, outfitId, snapshot.base64EncodedString()].joined(separator: "\n")
+        var scope = [userId, boardId, outfitId, snapshot.base64EncodedString()].joined(separator: "\n")
+        if let repeatOf { scope += "\nrepeat:" + repeatOf }
         let key = "test-order." + Data(SHA256.hash(data: Data(scope.utf8))).base64EncodedString()
         if let existing = defaults.string(forKey: key) { return existing }
         let id = UUID().uuidString

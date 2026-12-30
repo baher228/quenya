@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		009D78FE8FA197FF74F5A7CF /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A822C9151DC50066B60F6521 /* AppConfig.swift */; };
 		05798BC3403AB50A03F5AA10 /* OutfitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9320F612CDF7D608CA742CD3 /* OutfitsView.swift */; };
+		C307C0E76D4C4CA28FC9F977 /* CheckoutViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E404CC02B0334697A968174B /* CheckoutViews.swift */; };
 		0C5D0CFE5333464E5FDC2FE2 /* RemoteImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10E0379FDBF081829BF67BEA /* RemoteImage.swift */; };
 		12F2F7DF5C201B24B152C0C3 /* ItemDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20363F1682BB5BD82E6A2D3 /* ItemDetailSheet.swift */; };
 		2147E21787C4A0E9C34971E6 /* SafariView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66573CC9D9CCC26FBE4C1D59 /* SafariView.swift */; };
@@ -74,6 +75,7 @@
 		8435C779F51F710CD3993DE8 /* TokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenStore.swift; sourceTree = "<group>"; };
 		8D4D431D52B71293B5122E8B /* BriefView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefView.swift; sourceTree = "<group>"; };
 		9320F612CDF7D608CA742CD3 /* OutfitsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutfitsView.swift; sourceTree = "<group>"; };
+		E404CC02B0334697A968174B /* CheckoutViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckoutViews.swift; sourceTree = "<group>"; };
 		93B3B1F930D0BC638FCC7C85 /* StubURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StubURLProtocol.swift; sourceTree = "<group>"; };
 		9E9D12E865EBD0F383F6C4AE /* InviteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteView.swift; sourceTree = "<group>"; };
 		9F4DAACF048A8204D69E2CFF /* DebugSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugSettingsView.swift; sourceTree = "<group>"; };
@@ -182,6 +184,7 @@
 				9E9D12E865EBD0F383F6C4AE /* InviteView.swift */,
 				F20363F1682BB5BD82E6A2D3 /* ItemDetailSheet.swift */,
 				9320F612CDF7D608CA742CD3 /* OutfitsView.swift */,
+				E404CC02B0334697A968174B /* CheckoutViews.swift */,
 				3A74A3902E13C5E26BB8D173 /* PhotoRouteSheet.swift */,
 				44782AC5616ED021D3B7F55E /* RejectSheet.swift */,
 				10E0379FDBF081829BF67BEA /* RemoteImage.swift */,
@@ -339,6 +342,7 @@
 				12F2F7DF5C201B24B152C0C3 /* ItemDetailSheet.swift in Sources */,
 				F4482740489E02CFCC682426 /* Models.swift in Sources */,
 				05798BC3403AB50A03F5AA10 /* OutfitsView.swift in Sources */,
+				C307C0E76D4C4CA28FC9F977 /* CheckoutViews.swift in Sources */,
 				7587A3A5AF12DD510B461141 /* PhotoRouteSheet.swift in Sources */,
 				4D8D218842F079A23AB44488 /* QuenyaApp.swift in Sources */,
 				29F69D15BE4D474604326B40 /* RejectSheet.swift in Sources */,

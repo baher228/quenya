@@ -1,6 +1,8 @@
 """Loopback-only SwiftUI fixtures. Run with python3 scripts/ui_demo.py."""
 import json
-from datetime import datetime, timezone
+import os
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -67,16 +69,28 @@ orders = {}
 items[3]["size_confirmed"] = False
 
 
+def previous_order(outfit):
+    ids = {p["id"] for p in outfit["pieces"]}
+    return next((receipt for receipt in reversed(orders.values())
+                 if receipt["outfit_id"] == outfit["id"]
+                 and {line["item_id"] for line in receipt["lines"]} == ids), None)
+
+
 def test_order(body):
     key = body["confirmation_id"]
     if key not in orders:
         outfit = outfits[body["outfit_id"]]
+        previous = previous_order(outfit)
+        if previous and previous["id"] != body.get("repeat_of"):
+            return previous
+        if not all(i.get("size_confirmed") for i in outfit["pieces"]):
+            raise ValueError("Size not confirmed")
         now = datetime.now(timezone.utc).isoformat()
         lines = [dict(item_id=item["id"], title=item["title"], size=item["size"],
                       source=item["source"], status="pending",
                       price_pence=round(item["price_gbp"] * 100))
                  for item in outfit["pieces"]]
-        orders[key] = dict(id="DEMO-" + str(len(orders)+1), version=1, simulated=True,
+        orders[key] = dict(outfit_id=outfit["id"], id="DEMO-" + str(len(orders)+1), version=1, simulated=True,
                            created_at=now, lines=lines, total_pence=sum(i["price_pence"] for i in lines),
                            history=[dict(at=now, message="Test order confirmed.")])
     return orders[key]
@@ -115,6 +129,14 @@ def demo_looks(brief, locked, excluded):
 
 
 def response(path, query, body):
+    if path == "/api/account/saved-piece":
+        key = body["item_id"]
+        if body.get("restore_pass_from"):
+            if key not in keeps:
+                keeps.insert(0, key)
+        elif key in keeps:
+            keeps.remove(key)
+        return dict(ok=True)
     if path == "/api/account/wardrobe":
         if body:
             (owned.add if body["owned"] else owned.discard)(body["item_id"])
@@ -122,8 +144,8 @@ def response(path, query, body):
         section = query["section"][0]
         pieces = {i["id"]: i for i in items}
         return dict(items=[] if section == "outfits" else
-                    [pieces[i] for i in keeps if section == "saved" or i in owned],
-                    outfits=[o for o in outfits.values() if o.get("verdict") == "like"]
+                    [pieces[i] for i in (keeps if section == "saved" else sorted(owned))],
+                    outfits=[o for o in outfits.values() if o.get("bookmarked", o.get("verdict") == "like")]
                     if section == "outfits" else [], owned_ids=list(owned), next_offset=None)
     if path == "/api/account/fit":
         if body:
@@ -132,6 +154,12 @@ def response(path, query, body):
         return dict(details=fit, photos=list(portraits), connected=True)
     board_id = body.get("board_id") or query.get("board_id", [None])[0]
     board = next(b for b in boards if (b["id"] == board_id if board_id else b["active"]))
+    if path == "/api/allowances":
+        now = datetime.now(ZoneInfo("Europe/London"))
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        def quota(limit, days):
+            return dict(remaining=limit, limit=limit, resets_at=(midnight + timedelta(days=days)).isoformat())
+        return dict(swipes=quota(40, 1), outfits=quota(3, 7-now.weekday()), previews=quota(1, 7-now.weekday()))
     if path == "/api/brands":
         term = query.get("q", [""])[0].casefold()
         return dict(brands=sorted({i["brand"] for i in items if term in i["brand"].casefold()})[:8])
@@ -153,7 +181,7 @@ def response(path, query, body):
             return dict(board=board)
     if path == "/api/profile" or path.endswith("/brief"):
         if body.get("new_board"):
-            board = activate(add_board("Style " + str(len(boards)+1), body["brief"]))
+            board = activate(add_board(body["brief"].get("text", "").strip()[:32] or "New style", body["brief"]))
         board["brief"] = body["brief"]
         return dict(board=board, brief=board["brief"], profile_id=board["id"], taste=taste, version=2)
     if path == "/api/taste":
@@ -194,7 +222,11 @@ def response(path, query, body):
         for offset in range(min(body["count"], len(choices), len(titles))):
             index = (prior + offset) % min(len(choices), len(titles))
             title = titles[index]
-            pieces = choices[index]
+            pieces = [dict(p, size_confirmed=(index != 1 or p["tags"]["slot"] != "top"))
+                      for p in choices[index]]
+            if os.getenv("QUENYA_DEMO_UNCONFIRMED") == "1":
+                for piece in pieces:
+                    piece["size_confirmed"] = piece["tags"]["slot"] != "top"
             outfit = dict(id=job+"-"+str(index), title=title, board_id=board["id"], mood="Relaxed",
                           why="Soft textures balance clean lines.", pieces=pieces,
                           total_gbp=sum(i["price_gbp"] for i in pieces))
@@ -208,24 +240,35 @@ def response(path, query, body):
         outfit = outfits[path.split("/")[3]]
         if path == "/api/outfits/" + outfit["id"]:
             return outfit
+        if path.endswith("/bookmark"):
+            if outfit["board_id"] != board["id"]:
+                raise KeyError("board")
+            outfit["bookmarked"] = query["saved"][0] == "true"
+            return dict(bookmarked=outfit["bookmarked"])
         if path.endswith("/swap"):
             old = next(i for i in outfit["pieces"] if i["id"] == body["item_id"])
             slot = old["tags"]["slot"]
             candidates = {"outerwear": ["gorp-105", "quiet-16"], "knitwear": ["techno-61"],
                           "top": ["graphic-141", "techno-48"], "bottom": [], "shoes": []}
             remaining = board["brief"].get("budget_gbp", 300) - outfit["total_gbp"] + old["price_gbp"]
-            replacement = dict(next(i for i in items if i["id"] in candidates[slot] and i["id"] != old["id"]
-                                    and i["price_gbp"] <= remaining), tags={"slot": slot})
+            possible = next((i for i in items if i["id"] in candidates.get(slot, ())
+                             and i["id"] != old["id"] and i["id"] not in body.get("exclude_ids", [])
+                             and i["price_gbp"] <= remaining + 0.001), None)
+            if not possible:
+                raise LookupError("No more samples for this slot within the current budget.")
+            replacement = dict(possible, tags={"slot": slot}, size_confirmed=True)
             outfit["pieces"] = [replacement if i["id"] == body["item_id"] else i
                                 for i in outfit["pieces"]]
             outfit["total_gbp"] = sum(i["price_gbp"] for i in outfit["pieces"])
         else:
+            if body["verdict"] == "like":
+                outfit["bookmarked"] = True
             outfit["verdict"] = body["verdict"]
             outfit["reason"] = body.get("reason")
         return dict(outfit=outfit)
     if path == "/api/checkout":
         outfit = outfits[body["outfit_id"]]
-        return dict(order_ref="DEMO", simulated=True, lines=[dict(i, item_id=i["id"]) for i in outfit["pieces"]], total_gbp=outfit["total_gbp"])
+        return dict(order_ref="DEMO", existing_order=previous_order(outfit), simulated=True, lines=[dict(i, item_id=i["id"]) for i in outfit["pieces"]], total_gbp=outfit["total_gbp"])
     if path == "/api/uploads":
         return dict(upload_id="demo", pending=True, route=route,
                     read=dict(one_line="Soft layers", aesthetics=["casual"], palette=["cream"]))
@@ -235,6 +278,8 @@ def response(path, query, body):
         elif body.get("board_id"):
             board = next(b for b in boards if b["id"] == body["board_id"])
         return dict(board=activate(board), route=route, taste=taste)
+    if path == "/api/account/listing-suggestions":
+        return dict(ok=True)
     if path.endswith("/correct-tags"):
         return dict(request_id="demo")
     if path in ("/api/auth/logout", "/api/account/delete", "/api/reset"):
@@ -273,6 +318,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, json.dumps(result).encode())
         except (KeyError, ValueError, StopIteration, FileNotFoundError):
             self.reply(404, b'{"detail":"Missing demo fixture."}')
+
+        except LookupError as exc:
+            self.reply(409, json.dumps({"detail": str(exc)}).encode())
 
     do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = handle_request
 

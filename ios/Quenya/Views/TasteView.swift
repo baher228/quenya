@@ -134,7 +134,7 @@ struct TasteView: View {
                         }
                     }
                 } else if state.activeBoard != nil && state.taste != nil && !state.refreshingTaste {
-                    Text("Your preferences will appear here as you swipe.")
+                    Text("For example, you might prefer relaxed cuts and muted colours. Swipe to discover your own preferences.")
                         .font(.system(size: 14)).foregroundStyle(QuenyaTheme.muted)
                 }
 
@@ -191,6 +191,8 @@ struct TasteView: View {
             .accessibilityHint("Choose a style")
 
             if let profile {
+                Text("Learned from your brief and feedback. Edit your brief to change your requirements.")
+                    .font(.footnote).foregroundStyle(QuenyaTheme.softInk)
                 Text(gbpText(profile.summary))
                     .font(.custom("Baskerville", size: 23, relativeTo: .title2))
                     .tracking(-0.55)

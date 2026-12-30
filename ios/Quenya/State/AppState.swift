@@ -352,7 +352,12 @@ final class AppState {
             authPhase = .signedOut("Paste a valid invite link or token.")
             return
         }
-        await authenticate { try await self.api.invite(token) }
+        await authenticate {
+            do { return try await self.api.invite(token) }
+            catch let error as APIError where [401, 403, 410].contains(error.status) {
+                throw APIError(status: error.status, message: "This invite couldn’t be verified. Check the code or request a new invite.", requestIds: [])
+            }
+        }
     }
 
     func authenticate(_ login: @escaping () async throws -> AuthResult) async {
@@ -1066,6 +1071,19 @@ final class AppState {
         }
     }
 
+    func setBookmark(_ outfit: Outfit, saved: Bool, styleId: String) async {
+        let owner = user?.id
+        let key = "bookmark.\(outfit.id)"
+        await busy.run(key) {
+            try await self.api.bookmark(outfit.id, board: styleId, saved: saved)
+            guard owner == self.user?.id else { return }
+            var updated = outfit
+            updated.bookmarked = saved
+            self.replace(outfit, with: updated, styleId: styleId)
+            self.showToast(saved ? "Saved to Wardrobe" : "Removed from saved outfits")
+        }
+    }
+
     @discardableResult
     func verdict(_ outfit: Outfit, like: Bool, reason: String? = nil, styleId: String? = nil) async -> Bool {
         guard let styleId = styleId ?? activeBoard?.id else { return false }
@@ -1098,11 +1116,12 @@ final class AppState {
     }
 
     func upload(_ jpeg: Data, boardId: String? = nil) async throws {
-        let result = try await api.upload(jpegData: jpeg)
+        var result = try await api.upload(jpegData: jpeg)
         if result.pending {
             if let boardId {
                 await assignPhoto(result, boardId: boardId)
             } else {
+                result.localPreview = jpeg
                 presentedSheet = .photo(result)
             }
         } else {

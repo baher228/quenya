@@ -33,7 +33,7 @@ struct StylePickerView: View {
                                         Text(board.label)
                                             .font(.system(size: 17, weight: .semibold))
                                             .foregroundStyle(QuenyaTheme.ink)
-                                        Text([board.context, board.counts.swipes == 1 ? "1 swipe" : "\(board.counts.swipes) swipes"].filter { !$0.isEmpty }.joined(separator: " · "))
+                                        Text([board.brief.season == "any" ? "Any season" : board.brief.season.capitalized, gbp(board.brief.budgetGbp), board.counts.swipes == 1 ? "1 swipe" : "\(board.counts.swipes) swipes"].filter { !$0.isEmpty }.joined(separator: " · "))
                                             .font(.footnote)
                                             .foregroundStyle(QuenyaTheme.muted)
                                     }

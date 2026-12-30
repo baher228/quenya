@@ -35,7 +35,7 @@ struct OutfitFeedback: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                Text(rebuilding ? "Choose a reason or write your own before rebuilding." : "Choose one reason to send feedback, or write your own.")
+                Text(rebuilding ? "Feedback informs future picks. Rebuilding uses one outfit and keeps locked pieces." : "Choose a reason or write your own. This saves feedback without using a build or changing your bookmarks.")
                     .font(.subheadline).foregroundStyle(QuenyaTheme.muted)
                 ForEach(reasons, id: \.self) { reason in
                     Button {
@@ -88,6 +88,10 @@ struct OutfitFeedback: View {
                     Task { await submit(pendingReason) }
                 }
                 .frame(maxWidth: .infinity)
+                if rebuilding && input.isEmpty {
+                    Button("Rebuild without feedback") { onRebuild?() }
+                        .frame(maxWidth: .infinity, minHeight: 44).disabled(busy)
+                }
                 if let error = state.busy.error(verdictKey) {
                     ErrorPanel(message: error) { Task { await submit(lastSubmitted) } }
                 }

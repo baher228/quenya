@@ -22,7 +22,7 @@ const when = (value: string) => new Date(value).toLocaleString("en-GB", {
   day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
 });
 const money = (pence: number) => gbp(pence / 100);
-const reference = (order: TestOrder) => order.id.slice(0, 13);
+const reference = (order: TestOrder) => "#" + order.id.slice(-8);
 const offerLabel = (item: Replacement) => [item.title, item.size, money(item.price_pence)].join(" · ");
 
 function OfferForm({ line, busy, cancel, propose }: {
@@ -35,7 +35,13 @@ function OfferForm({ line, busy, cancel, propose }: {
     const data = new FormData(event.currentTarget);
     const item = replacementFor(String(data.get("title")), String(data.get("size")), String(data.get("price")));
     setInvalid(!item);
-    if (item) propose(item);
+    if (item) {
+      for (const name of ["source", "condition", "source_url", "image_url"] as const) {
+        const value = String(data.get(name) ?? "").trim();
+        if (value) item[name] = value;
+      }
+      propose(item);
+    }
   }
 
   return (
@@ -43,6 +49,10 @@ function OfferForm({ line, busy, cancel, propose }: {
       <label>Replacement name<input name="title" type="text" required maxLength={120} /></label>
       <label>Size<input name="size" type="text" required maxLength={48} defaultValue={line.size} /></label>
       <label>Price (£)<input name="price" type="text" required inputMode="decimal" /></label>
+      <label>Shop<input name="source" type="text" maxLength={80} /></label>
+      <label>Condition<input name="condition" type="text" maxLength={80} /></label>
+      <label>Listing URL<input name="source_url" type="url" pattern="https://.+" placeholder="https://" /></label>
+      <label>Photo URL<input name="image_url" type="url" pattern="https://.+" placeholder="https://" /></label>
       {invalid && <p className="admin-error" role="alert">Enter a name, size and price between £0.01 and £10,000 with at most two decimal places.</p>}
       <div className="order-actions">
         <button className="btn primary sm" disabled={busy}>Send test offer</button>
