@@ -1,4 +1,7 @@
-export type Replacement = { title: string; size: string; price_pence: number };
+export type Replacement = {
+  title: string; size: string; price_pence: number;
+  source?: string; condition?: string; image_url?: string; source_url?: string;
+};
 
 export type TestLine = Replacement & {
   item_id: string;

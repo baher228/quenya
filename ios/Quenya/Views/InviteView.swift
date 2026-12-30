@@ -192,6 +192,39 @@ private struct WelcomeCollage: View {
     }
 }
 
+struct SampleLook: View {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var ready = false
+    @ScaledMetric private var labelSize: CGFloat = 14
+
+    var body: some View {
+        VStack(spacing: 6) {
+            GeometryReader { proxy in
+                let w = proxy.size.width
+                let h = proxy.size.height
+                piece("gorp-92", w * 0.53, h * 0.64, -5).position(x: w * 0.29, y: h * 0.34)
+                piece("graphic-142", w * 0.35, h * 0.38, 6).position(x: w * 0.73, y: h * 0.21)
+                piece("quiet-8", w * 0.39, h * 0.55, 3).position(x: w * 0.72, y: h * 0.69)
+                piece("techno-55", w * 0.41, h * 0.25, -8).position(x: w * 0.30, y: h * 0.79)
+            }
+            .scaleEffect(ready || reduce ? 1 : 0.96)
+            .onAppear { withAnimation(.easeOut(duration: 0.5)) { ready = true } }
+            Text("Sample outfit · 4 pieces · £425")
+                .font(.system(size: labelSize)).foregroundStyle(QuenyaTheme.softInk)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Sample outfit. Brown work jacket, peach T-shirt, trousers and trainers. Four pieces, £425.")
+    }
+
+    @ViewBuilder private func piece(_ key: String, _ width: CGFloat, _ height: CGFloat, _ angle: Double) -> some View {
+        if let asset = NSDataAsset(name: "Welcome-" + key), let photo = UIImage(data: asset.data) {
+            Image(uiImage: photo).resizable().scaledToFit()
+                .frame(width: width, height: height).rotationEffect(.degrees(angle))
+                .shadow(color: .black.opacity(0.09), radius: 4, y: 3)
+        }
+    }
+}
+
 struct RegistrationHeading: View {
     let step: Int?
     let title: String
@@ -234,6 +267,7 @@ struct InviteView: View {
     @State private var unavailable = false
     @State private var panel: Panel?
     @State private var input = ""
+    @State private var inviteError: String?
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -332,7 +366,11 @@ struct InviteView: View {
                     MemberLogin(signInOnly: selection == .signIn, initialOptions: options)
                         .id(selection)
                 }
-                feedback
+                if selection != .invite {
+                    feedback
+                    Button("I have an invite") { panel = .invite }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
                 if selection != .signIn && options?.clientId != nil {
                     Button("Already a member? Sign in") { panel = .signIn }
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -397,6 +435,13 @@ struct InviteView: View {
                 .padding().background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? QuenyaTheme.action : QuenyaTheme.border))
                 .focused($focused).submitLabel(.go).onSubmit(redeem)
+                .onChange(of: input) { _, _ in inviteError = nil }
+            if let inviteError {
+                Label(inviteError, systemImage: "exclamationmark.circle")
+                    .font(.subheadline).foregroundStyle(QuenyaTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("inviteError")
+            }
             let empty = input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             Button(action: redeem) {
                 Text("Continue").font(.headline).opacity(working ? 0 : 1)
@@ -417,7 +462,14 @@ struct InviteView: View {
     private func redeem() {
         guard !working, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         focused = false
-        Task { await state.redeemInvite(input) }
+        inviteError = nil
+        let code = input
+        Task {
+            await state.redeemInvite(code)
+            guard code == input, case .signedOut(let error) = state.authPhase else { return }
+            inviteError = error ?? "Couldn’t verify the invite. Please try again."
+            UIAccessibility.post(notification: .announcement, argument: inviteError)
+        }
     }
 
     private func load() async {

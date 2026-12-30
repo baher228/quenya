@@ -8,13 +8,13 @@ final class AppStateTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let settings = ThemeSettings(defaults: defaults)
-        XCTAssertEqual(settings.selection, .parchment)
+        XCTAssertEqual(settings.selection, .parchmentBordeaux)
         for choice in AppTheme.allCases {
             settings.selection = choice
             XCTAssertEqual(ThemeSettings(defaults: defaults).selection, choice)
         }
         defaults.set("retired", forKey: ThemeSettings.key)
-        XCTAssertEqual(ThemeSettings(defaults: defaults).selection, .parchment)
+        XCTAssertEqual(ThemeSettings(defaults: defaults).selection, .parchmentBordeaux)
     }
 
     func testSetupRetriesAndOnlyUsesEnteredSizesInFirstBrief() async {

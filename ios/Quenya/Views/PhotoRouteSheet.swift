@@ -24,6 +24,11 @@ struct PhotoRouteSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
+                    if let bytes = upload.localPreview, let photo = UIImage(data: bytes) {
+                        Image(uiImage: photo).resizable().scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: 140)
+                            .accessibilityLabel("Your inspiration photo")
+                    }
                     H3(text: "This looks like \(upload.route.label).")
                     Text(upload.read.oneLine).font(.body).foregroundStyle(QuenyaTheme.muted)
                     Text(upload.route.reason).font(.subheadline).foregroundStyle(QuenyaTheme.muted)
@@ -34,6 +39,16 @@ struct PhotoRouteSheet: View {
                     }
                     if let active = state.activeBoard {
                         routeButton(Assignment(boardId: active.id, label: nil, title: "Add to \(active.label)"))
+                    }
+                    let others = state.boards.filter { !$0.active && $0.id != matchingBoard?.id }
+                    if !others.isEmpty {
+                        Menu("Choose another style") {
+                            ForEach(others) { board in
+                                Button(board.label) {
+                                    Task { await assign(Assignment(boardId: board.id, label: nil, title: board.label)) }
+                                }
+                            }
+                        }.disabled(state.busy.isBusy("photo.assign")).frame(minHeight: 44)
                     }
                     if let error = state.busy.error("photo.assign"), let pendingAssignment {
                         ErrorPanel(message: error) { Task { await assign(pendingAssignment) } }
@@ -54,7 +69,7 @@ struct PhotoRouteSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .quenyaSheet()
-        .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(345), .large])
+        .presentationDetents(typeSize >= .xxLarge || upload.localPreview != nil ? [.large] : [.height(345), .large])
         .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
     }
 

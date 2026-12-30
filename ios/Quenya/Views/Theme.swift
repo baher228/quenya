@@ -86,7 +86,7 @@ final class ThemeSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        selection = defaults.string(forKey: Self.key).flatMap(AppTheme.init(rawValue:)) ?? .parchment
+        selection = defaults.string(forKey: Self.key).flatMap(AppTheme.init(rawValue:)) ?? .parchmentBordeaux
     }
 }
 

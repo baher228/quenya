@@ -15,7 +15,7 @@ SELECT o.id, o.piece_ids_json, f.caption, f.published_at
 FROM outfits o JOIN profiles p ON p.id=o.profile_id
 JOIN users u ON u.id=p.owner_id
 LEFT JOIN featured_outfits f ON f.outfit_id=o.id AND f.selection=o.piece_ids_json
-WHERE o.verdict='like' AND u.role='tester' AND u.revoked_at IS NULL AND p.kind='user'
+WHERE o.verdict='like' AND COALESCE(o.bookmarked,1)=1 AND u.role='tester' AND u.revoked_at IS NULL AND p.kind='user'
 """
 
 

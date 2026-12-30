@@ -36,10 +36,18 @@ struct DeckView: View {
                     }
                     .accessibilityLabel(state.buildTitle)
                 }
+                if !state.canBuild && !state.swipeLimitReached {
+                    Button("View outfits") { state.setTab(.outfits) }
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }
                 ProfileButton()
             }
             .padding(.bottom, 10)
 
+            if !didLearnSwipe && state.swipedCount == 0 && !state.deck.isEmpty && state.canBuild {
+                Text("Swipe once to build here, or open Outfits to start from your brief.")
+                    .font(.footnote).foregroundStyle(QuenyaTheme.softInk).padding(.bottom, 8)
+            }
             if let count = state.allowances?.swipes.remaining, (1...10).contains(count) {
                 Text(count == 1 ? "1 swipe left today" : "\(count) swipes left today")
                     .font(.footnote.monospacedDigit()).foregroundStyle(QuenyaTheme.muted)
@@ -129,14 +137,19 @@ struct DeckView: View {
                 }
             }
             .frame(minHeight: 190)
-            if !didLearnSwipe && !state.deck.isEmpty && !state.swipeLimitReached {
-                ViewThatFits(in: .horizontal) {
-                    Text("← Pass     ·     Tap for details     ·     Keep →").fixedSize()
-                    HStack { Text("← Pass"); Spacer(); Text("Keep →") }
+            if let item = state.deck.first, !state.swipeLimitReached {
+                HStack {
+                    Button("← Pass") { commit(item, liked: false) }.frame(minHeight: 44)
+                    Spacer()
+                    if !didLearnSwipe {
+                        Text("Tap for details").font(.caption).foregroundStyle(QuenyaTheme.softInk)
+                    }
+                    Spacer()
+                    Button("Keep →") { commit(item, liked: true) }
+                        .foregroundStyle(QuenyaTheme.keep).frame(minHeight: 44)
                 }
-                .font(.footnote).foregroundStyle(QuenyaTheme.muted)
-                .frame(maxWidth: .infinity).padding(.top, 12)
-                .accessibilityHidden(true)
+                .font(.subheadline.weight(.medium))
+                .padding(.top, 6)
                 .zIndex(-1) // A dragged card can extend beyond the deck’s bounds.
             }
         }
@@ -150,6 +163,7 @@ struct DeckView: View {
     }
 
     private func commit(_ item: Item, liked: Bool) {
+        guard state.deck.first?.id == item.id else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7)) {
             didLearnSwipe = true

@@ -154,6 +154,28 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(StubURLProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization"))
     }
 
+    func testRejectedInviteDoesNotResetSignedOutNavigation() async throws {
+        store.clear()
+        var reset = false
+        client.onUnauthorized = { reset = true }
+        StubURLProtocol.setResponse(status: 401, json: #"{"detail":"Invalid invite"}"#)
+        do {
+            _ = try await client.invite("bad")
+            XCTFail("Expected rejected invite")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 401)
+        }
+        XCTAssertFalse(reset)
+    }
+
+    func testBookmarkMutationHasExplicitScope() async throws {
+        StubURLProtocol.setResponse(json: #"{"bookmarked":false}"#)
+        try await client.bookmark("one", board: "styleA", saved: false)
+        XCTAssertEqual(StubURLProtocol.lastRequest?.httpMethod, "PUT")
+        XCTAssertEqual(StubURLProtocol.lastRequest?.url?.path, "/api/outfits/one/bookmark")
+        XCTAssertEqual(StubURLProtocol.lastRequest?.url?.query, "board_id=styleA&saved=false")
+    }
+
     func testUnauthorizedClearsTokenAndCallsHandler() async throws {
         var called = false
         client.onUnauthorized = { called = true }
@@ -381,6 +403,9 @@ final class APIClientTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let attempt = Checkout.attemptId(userId: "u", boardId: "b", outfitId: "o", lines: lines, defaults: defaults)
         XCTAssertEqual(attempt, Checkout.attemptId(userId: "u", boardId: "b", outfitId: "o", lines: lines, defaults: defaults))
+        let repeatID = Checkout.attemptId(userId: "u", boardId: "b", outfitId: "o", lines: lines, repeatOf: "old", defaults: defaults)
+        XCTAssertNotEqual(attempt, repeatID)
+        XCTAssertEqual(repeatID, Checkout.attemptId(userId: "u", boardId: "b", outfitId: "o", lines: lines, repeatOf: "old", defaults: defaults))
         let orderJSON = """
           {"id":"TEST-1","simulated":true,"created_at":"2026-12-01","version":3,"total_pence":4995,
            "history":[{"at":"2026-12-01","message":"Replacement"}],"lines":[
@@ -393,6 +418,10 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(result.totalIfAccepted(try XCTUnwrap(result.lines.first)), 4800)
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(StubURLProtocol.lastBody)) as? [String: Any])
         XCTAssertEqual(request["confirmation_id"] as? String, attempt)
+        XCTAssertNil(request["repeat_of"])
+        _ = try await client.confirmTestOrder(outfitId: "o", boardId: "b", confirmationId: repeatID, lines: lines, repeatOf: "old")
+        let repeated = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(StubURLProtocol.lastBody)) as? [String: Any])
+        XCTAssertEqual(repeated["repeat_of"] as? String, "old")
         _ = try await client.orderAction(order: result, lineId: "x", action: "accept")
         XCTAssertEqual(StubURLProtocol.lastRequest?.url?.path, "/api/test-orders/TEST-1/actions")
         let decision = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(StubURLProtocol.lastBody)) as? [String: Any])

@@ -267,7 +267,7 @@ def wardrobe(section: Literal["saved", "owned", "outfits"], user: accounts.Curre
         if section == "outfits":
             rows = conn.execute(
                 """SELECT o.* FROM outfits o JOIN profiles p ON p.id=o.profile_id
-                   WHERE p.owner_id=? AND p.kind='user' AND o.verdict='like'
+                   WHERE p.owner_id=? AND p.kind='user' AND (o.bookmarked=1 OR (o.bookmarked IS NULL AND o.verdict='like'))
                    ORDER BY o.created_at DESC,o.id DESC LIMIT ? OFFSET ?""",
                 (owner, size + 1, offset)
             ).fetchall()
@@ -289,7 +289,7 @@ def wardrobe(section: Literal["saved", "owned", "outfits"], user: accounts.Curre
                     """SELECT i.*, w.item_id AS owned_item_id FROM (
                            SELECT s.item_id, MAX(s.created_at) AS kept_at
                            FROM swipes s JOIN profiles p ON p.id=s.profile_id
-                           WHERE p.owner_id=? AND p.kind='user' AND s.liked=1 GROUP BY s.item_id
+                           WHERE p.owner_id=? AND p.kind='user' AND s.liked=1 AND s.hidden=0 GROUP BY s.item_id
                        ) k JOIN items i ON i.id=k.item_id
                        LEFT JOIN wardrobe_owned w ON w.item_id=k.item_id AND w.owner_id=?
                        ORDER BY k.kept_at DESC,i.id DESC LIMIT ? OFFSET ?""",
@@ -307,6 +307,37 @@ def wardrobe(section: Literal["saved", "owned", "outfits"], user: accounts.Curre
     return {"items": items, "owned_ids": owned,
             "outfits": [_public_outfit(look, pieces) for look in looks],
             "next_offset": offset + size if len(rows) > size else None}
+
+
+class SavedPiece(BaseModel):
+    item_id: str = Field(min_length=1, max_length=512)
+    # A board is required to correct an accidental pass. Removing a saved
+    # piece changes its visibility across styles without changing ownership.
+    restore_pass_from: str | None = Field(default=None, min_length=1, max_length=512)
+
+
+@router.put("/api/account/saved-piece")
+def change_saved_piece(body: SavedPiece, user: accounts.CurrentUser):
+    with db.db_connection() as conn:
+        require_active_owner(conn, user["id"])
+        if body.restore_pass_from is not None:
+            row = conn.execute(
+                """UPDATE swipes SET liked=1, hidden=0, consumed_version=NULL
+                   WHERE id=(SELECT s.id FROM swipes s JOIN profiles p ON p.id=s.profile_id
+                       WHERE p.owner_id=? AND p.kind='user' AND s.profile_id=? AND s.item_id=?
+                       ORDER BY s.created_at DESC, s.id DESC LIMIT 1)
+                   AND liked=0 RETURNING id""",
+                (user["id"], body.restore_pass_from, body.item_id),
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, "This pass is no longer available.")
+        else:
+            conn.execute(
+                """UPDATE swipes SET hidden=1 WHERE item_id=? AND liked=1 AND profile_id IN
+                   (SELECT id FROM profiles WHERE owner_id=? AND kind='user')""",
+                (body.item_id, user["id"]),
+            )
+    return {"ok": True}
 
 
 class Ownership(BaseModel):
@@ -333,4 +364,46 @@ def set_owned(body: Ownership, user: accounts.CurrentUser):
         else:
             conn.execute("DELETE FROM wardrobe_owned WHERE owner_id=? AND item_id=?",
                          (owner, body.item_id))
+    return {"ok": True}
+
+
+class Suggestion(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    item_id: str = Field(min_length=1, max_length=512)
+    note: str = Field(min_length=1, max_length=300)
+
+
+@router.post("/api/account/listing-suggestions")
+def suggest(body: Suggestion, user: accounts.CurrentUser):
+    enforce_user_rate_limit(user["id"], "listing-suggestions", limit=15)
+    with db.db_connection() as conn:
+        require_active_owner(conn, user["id"])
+        if not conn.execute("SELECT id FROM items WHERE id=?", (body.item_id,)).fetchone():
+            raise HTTPException(404, "Listing no longer available.")
+        # A revised note gets a fresh ID, so an old review cannot dismiss it.
+        conn.execute(
+            """INSERT INTO listing_suggestions (id,owner_id,item_id,note,created_at)
+               VALUES (?,?,?,?,?) ON CONFLICT(owner_id,item_id) DO UPDATE SET
+               id=excluded.id, note=excluded.note, created_at=excluded.created_at""",
+            (uuid.uuid4().hex, user["id"], body.item_id, body.note, db.now_iso()),
+        )
+    return {"ok": True}
+
+
+@router.get("/api/admin/listing-suggestions")
+def suggestions(user: accounts.AdminUser, response: Response):
+    response.headers.update(PRIVATE)
+    with db.db_connection() as conn:
+        rows = conn.execute(
+            """SELECT s.id,s.note,s.item_id,s.created_at,i.title,i.source_url
+               FROM listing_suggestions s LEFT JOIN items i ON i.id=s.item_id
+               ORDER BY s.created_at,s.id LIMIT 50"""
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.post("/api/admin/listing-suggestions/{suggestion_id}/close")
+def close_suggestion(suggestion_id: str, user: accounts.AdminUser):
+    with db.db_connection() as conn:
+        conn.execute("DELETE FROM listing_suggestions WHERE id=?", (suggestion_id,))
     return {"ok": True}

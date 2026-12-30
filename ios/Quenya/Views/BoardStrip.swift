@@ -46,11 +46,14 @@ struct StyleMenu: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Text(title)
-                    .font(.custom("Baskerville", size: 48, relativeTo: .largeTitle))
-                    .tracking(-1.4)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Style").font(.footnote.weight(.medium)).foregroundStyle(QuenyaTheme.softInk)
+                    Text(title)
+                        .font(.custom("Baskerville", size: 42, relativeTo: .largeTitle))
+                        .tracking(-1.2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if state.switchingStyle != nil {
                     ProgressView().controlSize(.small)
                 } else {
