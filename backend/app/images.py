@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 import httpx
 from PIL import Image, ImageOps
 
+from app import aws_media
 from app.config import (
     BACKEND_ROOT,
     QUENYA_IMAGE_MAX_SIDE,
@@ -342,8 +343,8 @@ def storage_enabled() -> bool:
 def image_store() -> str:
     selected = os.getenv("QUENYA_IMAGE_STORE", QUENYA_IMAGE_STORE).strip().lower()
     selected = selected or "supabase"
-    if selected not in {"supabase", "r2"}:
-        raise ValueError("QUENYA_IMAGE_STORE must be 'supabase' or 'r2'")
+    if selected not in {"supabase", "r2", "s3"}:
+        raise ValueError("QUENYA_IMAGE_STORE must be 'supabase', 'r2' or 's3'")
     return selected
 
 
@@ -352,7 +353,11 @@ def supabase_storage_enabled() -> bool:
 
 
 def display_storage_enabled() -> bool:
-    return image_store() == "r2" or storage_enabled()
+    return image_store() in {"r2", "s3"} or storage_enabled()
+
+
+def s3_enabled() -> bool:
+    return image_store() == "s3"
 
 
 def r2_enabled() -> bool:
@@ -451,12 +456,16 @@ def r2_public_url(path: str) -> str:
 
 
 def download_display_object(path: str) -> bytes:
+    if s3_enabled():
+        return aws_media.read(path)
     if r2_enabled():
         return download_r2_object(path)
     return download_storage_object(path)
 
 
 def upload_display_object(path: str, content: bytes, content_type: str) -> None:
+    if s3_enabled():
+        return aws_media.write(path, content)
     if r2_enabled():
         upload_r2_object(path, content, content_type)
     elif storage_enabled():
@@ -473,6 +482,8 @@ def persist_display_image(url: str, content: bytes) -> str:
 
 def delete_display_object(path: str) -> None:
     """Best-effort delete of a previously uploaded display object."""
+    if s3_enabled():
+        return aws_media.delete(path)
     if r2_enabled():
         try:
             _r2_client().delete_object(Bucket=_r2_bucket(), Key=path)
@@ -551,6 +562,10 @@ def upload_storage_object(path: str, content: bytes, content_type: str) -> None:
 
 
 def save_upload(key: str, content: bytes) -> str:
+    if s3_enabled():
+        storage_path = f"uploads/{key}.jpg"
+        aws_media.write(storage_path, content, private=True)
+        return storage_path
     if supabase_storage_enabled():
         storage_path = f"uploads/{key}.jpg"
         upload_storage_object(storage_path, content, "image/jpeg")
@@ -562,6 +577,8 @@ def save_upload(key: str, content: bytes) -> str:
 
 
 def read_upload(path: str) -> bytes:
+    if s3_enabled():
+        return aws_media.read(path, private=True)
     if supabase_storage_enabled():
         if path.startswith("uploads/"):
             return download_storage_object(path)
