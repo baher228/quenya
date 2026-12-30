@@ -134,7 +134,14 @@ def test_lock_conflict(monkeypatch):
     run.assert_not_called()
 
 
-@pytest.mark.parametrize("code,error", [("NoSuchKey", FileNotFoundError), ("404", FileNotFoundError), ("AccessDenied", ClientError)])
+@pytest.mark.parametrize(
+    "code,error",
+    [
+        ("NoSuchKey", FileNotFoundError),
+        ("404", FileNotFoundError),
+        ("AccessDenied", ClientError),
+    ],
+)
 def test_s3_display_fallback(monkeypatch, code, error):
     monkeypatch.setenv("QUENYA_IMAGE_STORE", "s3")
     read = Mock(side_effect=ClientError({"Error": {"Code": code}}, "GetObject"))
