@@ -1,0 +1,15 @@
+{
+  "name": "quenya-staging",
+  "private": true,
+  "scripts": {
+    "test": "node --test stack.test.js",
+    "synth": "cdk synth --quiet"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.279.0",
+    "constructs": "^10.4.2"
+  },
+  "devDependencies": {
+    "aws-cdk": "^2.1000.0"
+  }
+}

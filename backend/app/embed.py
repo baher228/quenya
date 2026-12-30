@@ -57,6 +57,12 @@ def import_research(directory: Path) -> None:
 
 def _image_source(item: dict) -> str | None:
     image_path = item.get("image_path")
+    if image_path and images.s3_enabled():
+        from app.media_policy import persist_listing_images
+
+        if persist_listing_images(item.get("source")):
+            return images.aws_media.display_url(image_path)
+        return item.get("image_url")
     if image_path and images.r2_enabled():
         return images.r2_public_url(image_path)
     base_url = os.getenv("SUPABASE_URL", "").rstrip("/")

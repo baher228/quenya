@@ -12,11 +12,22 @@ from app import accounts, db, jobs, main, phase2_api
 
 @pytest.fixture
 def isolated_jobs_db(monkeypatch, tmp_path):
+    threads = []
+
+    def track_thread(*args, **kwargs):
+        thread = Thread(*args, **kwargs)
+        threads.append(thread)
+        return thread
+
+    monkeypatch.setattr(phase2_api, "Thread", track_thread)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.sqlite")
     monkeypatch.setenv("QUENYA_JOB_RUNNER", "worker")
     monkeypatch.setattr(db, "_maybe_embed_brief", lambda *_args: None)
     db._INITIALIZED_DATABASES.clear()
     yield
+    for thread in threads:
+        thread.join(timeout=10)
+        assert not thread.is_alive(), thread.name
     db._INITIALIZED_DATABASES.clear()
 
 

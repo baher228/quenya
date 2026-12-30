@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 
-from app import accounts, db, jobs, member
+from app import accounts, aws_media, db, jobs, member
 from app.accounts import AdminUser, CurrentUser
 from app.accounts import router as accounts_router
 from app.config import (
@@ -31,6 +31,7 @@ from app.images import (
     cached_image_path,
     r2_enabled,
     r2_public_url,
+    s3_enabled,
     storage_enabled,
     storage_public_url,
 )
@@ -363,6 +364,12 @@ def get_image(filename: str):
         path = cached_image_path(key)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Image not found") from exc
+    if s3_enabled():
+        return RedirectResponse(
+            aws_media.display_url(filename),
+            status_code=302,
+            headers={"Cache-Control": "private, no-store"},
+        )
     if r2_enabled():
         return RedirectResponse(
             r2_public_url(f"{key}.jpg"),
