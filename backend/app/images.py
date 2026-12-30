@@ -457,7 +457,14 @@ def r2_public_url(path: str) -> str:
 
 def download_display_object(path: str) -> bytes:
     if s3_enabled():
-        return aws_media.read(path)
+        from botocore.exceptions import ClientError
+
+        try:
+            return aws_media.read(path)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] not in {"NoSuchKey", "404"}:
+                raise
+            raise FileNotFoundError(path) from exc
     if r2_enabled():
         return download_r2_object(path)
     return download_storage_object(path)

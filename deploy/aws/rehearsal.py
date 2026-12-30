@@ -88,13 +88,12 @@ def run(action, folder, *, live=False):
             or not db.pgconn.ssl_in_use
         ):
             raise ValueError("Require verified TLS for remote services")
+        if action in {"restore", "verify"} and db.info.dbname != (
+            "quenya_live" if live else "quenya_rehearsal"
+        ):
+            raise ValueError("Unexpected target database")
         if action == "restore":
-            if (
-                db.info.dbname != ("quenya_live" if live else "quenya_rehearsal")
-                or db.execute(
-                    "SELECT to_regnamespace('quenya') IS NOT NULL"
-                ).fetchone()[0]
-            ):
+            if db.execute("SELECT to_regnamespace('quenya') IS NOT NULL").fetchone()[0]:
                 raise ValueError("Requires a fresh target database")
             db.rollback()
             expected = json.loads(report.read_text())

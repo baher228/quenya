@@ -98,6 +98,12 @@ class Rehearsal(unittest.TestCase):
         run("restore", folder)
         run("restore", folder, live=True)
         run("verify", folder, live=True)
+        services = Path(os.environ["PGSERVICEFILE"])
+        misconfigured = folder / "wrong.conf"
+        misconfigured.write_text(services.read_text().replace("dbname=quenya_live", "dbname=quenya_rehearsal"))
+        with patch.dict(os.environ, PGSERVICEFILE=str(misconfigured)):
+            with self.assertRaisesRegex(ValueError, "Unexpected target database"):
+                run("verify", folder, live=True)
         with psycopg.connect("service=quenya_live_target", autocommit=True) as db:
             db.execute("GRANT CREATE ON DATABASE quenya_live TO quenya_app")
             db.execute("GRANT USAGE ON SCHEMA quenya TO quenya_app")

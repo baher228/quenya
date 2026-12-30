@@ -129,8 +129,11 @@ def scheduled(role):
             return
         for args in commands(role):
             subprocess.run([sys.executable, "-m", *args], check=True)
-        if role in {"retention", "upload_deletions"} and os.getenv("QUENYA_IMAGE_STORE") == "s3":
-            drain_deletions(conn)
+        if role in {"retention", "upload_deletions"}:
+            from app.images import s3_enabled
+
+            if s3_enabled():
+                drain_deletions(conn)
         print("QUENYA_COMPLETE_" + role)
 
 

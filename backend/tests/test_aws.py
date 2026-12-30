@@ -132,3 +132,25 @@ def test_lock_conflict(monkeypatch):
     monkeypatch.setattr(aws_runtime.subprocess, "run", run)
     aws_runtime.scheduled("lv")
     run.assert_not_called()
+
+
+@pytest.mark.parametrize("code,error", [("NoSuchKey", FileNotFoundError), ("404", FileNotFoundError), ("AccessDenied", ClientError)])
+def test_s3_display_fallback(monkeypatch, code, error):
+    monkeypatch.setenv("QUENYA_IMAGE_STORE", "s3")
+    read = Mock(side_effect=ClientError({"Error": {"Code": code}}, "GetObject"))
+    monkeypatch.setattr(aws_media, "read", read)
+    with pytest.raises(error):
+        images.download_display_object(DISPLAY)
+
+
+def test_upload_cleanup_uses_normalized_store(monkeypatch):
+    db = MagicMock()
+    conn = db.return_value.__enter__.return_value
+    conn.execute.return_value.fetchone.return_value = (True,)
+    monkeypatch.setenv("QUENYA_DATABASE_URL", "unused")
+    monkeypatch.setenv("QUENYA_IMAGE_STORE", " S3 ")
+    monkeypatch.setattr(aws_runtime.psycopg, "connect", db)
+    drain = Mock()
+    monkeypatch.setattr(aws_runtime, "drain_deletions", drain)
+    aws_runtime.scheduled("upload_deletions")
+    drain.assert_called_once_with(conn)

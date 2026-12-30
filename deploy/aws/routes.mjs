@@ -18,6 +18,6 @@ if (migrated.length !== 2 || !migrated.every(r =>
   new URL(r.destination).hostname === 'srv948389.hstgr.cloud')) throw Error('Inspect rewrite drift');
 const middleware = readFileSync(new URL('origin.mjs', import.meta.url), 'utf8');
 writeFileSync(join(dir, 'middleware.js'), middleware +
-  '\nexport const config = { matcher: ' + JSON.stringify(match[site]) + ' };\n', { flag: 'wx' });
+  '\nexport const config = { runtime: "nodejs", matcher: ' + JSON.stringify(match[site]) + ' };\n', { flag: 'wx' });
 config.rewrites = config.rewrites.filter(r => !migrated.includes(r));
 writeFileSync(file, JSON.stringify(config, null, 2) + '\n');
