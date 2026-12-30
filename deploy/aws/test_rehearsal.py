@@ -39,6 +39,8 @@ class Rehearsal(unittest.TestCase):
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
+            with (data / "postgresql.conf").open("a") as config:
+                config.write("\nunix_socket_directories = ''\n")
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
@@ -55,10 +57,15 @@ class Rehearsal(unittest.TestCase):
                 )
             )
             ctl = ["pg_ctl", "-D", data, "-w"]
-            subprocess.run(
-                ctl + ["-l", root / "log", "-o", f"-h 127.0.0.1 -p {port}", "start"],
-                check=True,
-            )
+            try:
+                subprocess.run(
+                    ctl + ["-l", root / "log", "-o", f"-h 127.0.0.1 -p {port}", "start"],
+                    check=True,
+                )
+            except subprocess.CalledProcessError:
+                if (root / "log").exists():
+                    print((root / "log").read_text(errors="replace"))
+                raise
             try:
                 with patch.dict(os.environ, PGSERVICEFILE=str(services)):
                     self.exercise(root / "backup")
