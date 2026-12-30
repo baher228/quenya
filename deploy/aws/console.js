@@ -3,10 +3,12 @@ const path = require('node:path');
 const cdk = require('aws-cdk-lib');
 const staging = require('./stack');
 
-function render({ phase = 'data', tunnel = 'no', postgres = '17.11' } = {}) {
-  if (!['data','prepare','api'].includes(phase)) throw Error('Rehearsal phases only');
+function render({ phase = 'data', tunnel = 'no', postgres = '17.11', stage = 'rehearsal', writers } = {}) {
+  const production = stage === 'production';
+  if (!production && phase === 'live') throw Error('Rehearsal phases only');
+  const access = production ? 'ProductionAccess' : 'RehearsalAccess';
   const app = new cdk.App({ context: {
-    phase, tunnel, postgres, stage: 'rehearsal', '@aws-cdk/aws-ec2:restrictDefaultSecurityGroup': true,
+    phase, tunnel, postgres, stage, writers, '@aws-cdk/aws-ec2:restrictDefaultSecurityGroup': true,
   } });
   const stack = staging(app);
   const assembly = app.synth();
@@ -50,7 +52,7 @@ function render({ phase = 'data', tunnel = 'no', postgres = '17.11' } = {}) {
       ['display','uploads'].map(prefix=>({'Fn::Join':['',[bucket,'/'+prefix+'/*']]}))),
     allow(['secretsmanager:DescribeSecret','secretsmanager:GetSecretValue'],ref(single('SecretsManager::Secret'))),
     allow(['secretsmanager:CreateSecret','secretsmanager:PutSecretValue','secretsmanager:DescribeSecret'],
-      sub('arn:aws:secretsmanager:eu-west-2:${AWS::AccountId}:secret:QuenyaRehearsal/settings-??????')),
+      sub('arn:aws:secretsmanager:eu-west-2:${AWS::AccountId}:secret:' + stack.stackName + '/settings-??????')),
   ];
   if (tunnel === 'yes') {
     const instance = single('EC2::Instance');
@@ -62,12 +64,12 @@ function render({ phase = 'data', tunnel = 'no', postgres = '17.11' } = {}) {
   template.Parameters.DirectoryInstance = { Type:'String', AllowedPattern:'arn:aws:sso:::instance/ssoins-[a-f0-9]{16}' };
   template.Parameters.OperatorId = { Type:'String', AllowedPattern:'[a-f0-9-]{36,47}' };
   const InstanceArn = ref('DirectoryInstance');
-  resources.RehearsalAccess = { Type:'AWS::SSO::PermissionSet', Properties:{
-    InstanceArn, Name:'QuenyaRehearsalOperator', SessionDuration:'PT2H',
+  resources[access] = { Type:'AWS::SSO::PermissionSet', Properties:{
+    InstanceArn, Name:stack.stackName + 'Operator', SessionDuration:'PT2H',
     InlinePolicy:{ Version:'2012-10-17',Statement:statements },
   }};
   resources.OperatorAccess = { Type:'AWS::SSO::Assignment', Properties:{
-    InstanceArn,PermissionSetArn:get('RehearsalAccess','PermissionSetArn'),
+    InstanceArn,PermissionSetArn:get(access,'PermissionSetArn'),
     PrincipalId:ref('OperatorId'),PrincipalType:'USER',TargetId:ref('AWS::AccountId'),TargetType:'AWS_ACCOUNT',
   }};
   resources[single('RDS::DBInstance')].DependsOn = [
@@ -80,8 +82,9 @@ function render({ phase = 'data', tunnel = 'no', postgres = '17.11' } = {}) {
 }
 module.exports = render;
 if (require.main === module) {
-  const [phase,tunnel,postgres] = process.argv.slice(2);
-  const template = render({phase,tunnel,postgres});
+  const [phase,tunnel,postgres,stage,writers] = process.argv.slice(2);
+  const template = render({phase,tunnel,postgres,stage,writers});
+  const name = stage === 'production' ? 'QuenyaProduction' : 'QuenyaRehearsal';
   fs.mkdirSync('cdk.out', {recursive:true});
-  fs.writeFileSync('cdk.out/QuenyaRehearsal.console.json', JSON.stringify(template, null, 2));
+  fs.writeFileSync('cdk.out/' + name + '.console.json', JSON.stringify(template, null, 2));
 }
