@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -191,6 +191,7 @@ jobs:
           name: website-${{ matrix.directory }}
           path: ${{ matrix.directory }}/dist
           if-no-files-found: error
+          overwrite: true
           retention-days: 2
 
   publish-sites:
@@ -216,6 +217,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install 'boto3>=1.35'
+      - name: Reject stale main releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.QUENYA_SITES_ROLE_ARN }}
