@@ -6,7 +6,7 @@ AI tasks help interpret briefs and photos, update each board's taste profile, bu
 
 - [Private beta setup and rehearsal](docs/private-beta.md)
 - [Native iOS client](ios/README.md) · [Staff dashboard](https://app.quenya.co.uk/admin)
-- API: https://quenya-api.vercel.app
+- API: https://app.quenya.co.uk/api
 
 ## How it works
 
@@ -106,8 +106,8 @@ cd backend
 | `QUENYA_LLM_DAILY_CAP` | Maximum logged LLM attempts per UTC day; default 300 |
 | `QUENYA_TAGGER` | `local` (default) or `llm` |
 | `TAVILY_API_KEY` | Tavily Extract/Search for retail pages and live search |
-| `QUENYA_VINTED_PROXY_KEY` | Shared authentication key for VPS-to-Vercel Vinted searches |
-| `QUENYA_VINTED_PROXY_URL` | VPS-only Vinted search proxy URL; do not set on Vercel |
+| `QUENYA_VINTED_PROXY_KEY` | Shared authentication key for authenticated Vinted searches |
+| `QUENYA_VINTED_PROXY_URL` | Vinted search proxy base URL (production uses https://app.quenya.co.uk) |
 | `QUENYA_DATABASE_URL` | Postgres URL. When set, data lives in the `quenya` schema (Supabase pooler in production) |
 | `QUENYA_IMAGE_STORE=supabase` + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Store images in the Supabase Storage bucket `quenya-img` |
 | `SUPABASE_DB_URL` | Used by the importer and the scraper worker |
@@ -116,15 +116,7 @@ cd backend
 
 ## Deployment
 
-Two Vercel projects deploy automatically from `main`:
-
-- `quenya-api` (root `backend/`): Python function `api/index.py` in region `dub1`, installed from `requirements-vercel.txt`, with `app/data/**` bundled.
-- `quenya` (root `frontend/`): Vite static build. `frontend/vercel.json` rewrites `/api` and `/img` to the API.
-
-Set `QUENYA_VINTED_PROXY_KEY` on Vercel `quenya-api` and set both `QUENYA_VINTED_PROXY_URL=https://quenya-api.vercel.app` and the same key in `/etc/quenya/quenya.env` on the VPS; never set `QUENYA_VINTED_PROXY_URL` on Vercel.
-
-Data is in Supabase Postgres (schema `quenya`) and Supabase Storage (`quenya-img`). The Supabase project is shared with other apps, so only touch the `quenya` schema.
-Cursor CLI and the optional Torch/OpenCLIP image encoder are not installed in the Vercel bundle; run Cursor and local image tagging on a real server with the `embed` extra.
+CloudFront serves [the app](https://app.quenya.co.uk) and [the public site](https://quenya.co.uk) from private S3. London ECS runs the API, worker and scheduled tasks. Production uses RDS PostgreSQL and S3. See the [AWS release guide](deploy/aws/README.md) before deploying. Vercel configurations remain for previews and rollback.
 
 ## Importing scraped products
 
@@ -150,6 +142,5 @@ Tests run offline with the OpenAI client mocked and a fake `cursor-agent` execut
 
 - Taste profiles and corrections live in Quenya's own database.
 - Vinted doesn't say when a listing sells, so sold Vinted items aren't re-checked after they're fetched.
-- Live search runs as a FastAPI background task, and Vercel doesn't guarantee these keep running after the response is sent.
 - Some UK retailers block automated access; `scraper/` runs from a UK laptop to cover category pages.
 - Checkout is simulated: it opens the real listings, but no payment is taken.
