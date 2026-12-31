@@ -1,4 +1,3 @@
-// Install only in the deployment copy. Matchers are added by routes.mjs.
 export default async function proxy(request) {
   const token = process.env.QUENYA_ORIGIN_TOKEN;
   const base = new URL(process.env.QUENYA_AWS_ORIGIN);
