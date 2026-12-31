@@ -131,6 +131,7 @@ test('deployment copies preserve unrelated routing and fail on a second conversi
     assert.equal(run().status, 0);
     assert.equal(JSON.parse(fs.readFileSync(file)).rewrites.length, 1);
     const proxy = fs.readFileSync(path.join(dir, 'middleware.js'), 'utf8');
+    assert.equal(proxy, fs.readFileSync(path.join(__dirname, '../..', site, 'middleware.js'), 'utf8').replaceAll('\r\n', '\n'));
     assert.match(proxy, /runtime: "nodejs", matcher:/);
     assert.notEqual(run().status, 0);
     fs.unlinkSync(file);
