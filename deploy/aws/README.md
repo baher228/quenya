@@ -1,3 +1,15 @@
+# Production sites
+
+The London QuenyaSites stack serves app.quenya.co.uk and quenya.co.uk through CloudFront. www redirects to the apex. Keep the ACM validation records in DNS. The viewer function limits marketing API routes and sets the viewer IP. CloudFront injects the production origin token and disables caching for dynamic paths. Rotate the resolved origin header alongside the API token.
+
+- For infrastructure changes, run `npm ci --ignore-scripts` and `npm test` here, then `node web.js <us-east-1-certificate-arn> <production-operator-role-arn>` and save stdout as UTF-8 JSON outside Git. Review the QuenyaSites change set in eu-west-2. Keep all three DNS aliases pointed at the Domain output, with apex flattening.
+- To enable automatic publishing after CI passes on main, deploy publisher.json as QuenyaSitePublisher in London and set the GitHub repository variable QUENYA_SITES_ROLE_ARN to its RoleArn output. Verify the immutable repository subject with the GitHub OIDC customization API first. If GitHub OIDC already exists, reference the existing provider instead of creating another. Clear the variable to pause publishing.
+- For manual publishing, run `npm ci` and `npm run build` separately in frontend and marketing. With production operator credentials and boto3, run `python deploy/aws/publish_sites.py` from the repository root. It verifies versioned objects and checksums before switching HTML. To roll back, rebuild and publish the previous revision. Keep old hashed assets available.
+- Check the app root, /admin, /open, /api/ready and /api/health. Check the release digest and catalogue count. Verify unauthenticated /api/items and /internal/vinted/search reject requests. Check the marketing root, /privacy, /api/featured-outfits and www redirect.
+- Release ECS images separately through QuenyaProduction ImageDigest. Production maps the legacy Vinted proxy URL to the app host. Keep QUENYA_VINTED_PROXY_KEY consistent across tasks.
+
+The source migration steps below are historical. Do not repeat a restore over production.
+
 # London migration
 
 Start with the [release gates](../../docs/aws-migration.md). The default data phase creates no running tasks or public application endpoint. Deployment creates billable resources. Use the later phases below only after verifying the restore. Existing Vercel origins, VPS deployment, signup settings, model providers and image policies stay in place.

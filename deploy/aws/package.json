@@ -2,7 +2,7 @@
   "name": "quenya-staging",
   "private": true,
   "scripts": {
-    "test": "node --test stack.test.js",
+    "test": "node --test stack.test.js web.test.js",
     "synth": "cdk synth --quiet"
   },
   "dependencies": {

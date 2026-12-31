@@ -23,6 +23,12 @@ LOCKS = {"lv": 1, "retail": 2, "vinted": 3, "retention": 4, "upload_deletions": 
 
 def configure(role):
     settings = json.loads(os.environ.pop("QUENYA_SETTINGS"))
+    if (
+        os.environ["RDS_DATABASE"] == "quenya_live"
+        and settings.get("QUENYA_VINTED_PROXY_URL", "").rstrip("/")
+        == "https://quenya-api.vercel.app"
+    ):
+        settings["QUENYA_VINTED_PROXY_URL"] = "https://app.quenya.co.uk"
     password = settings.pop("DB_PASSWORD")
     token = settings.pop("ORIGIN_TOKEN")
     certificate = settings.pop("RDS_CA_PEM")

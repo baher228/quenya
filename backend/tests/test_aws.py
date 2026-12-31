@@ -94,6 +94,24 @@ def test_origin():
     assert result.json() == [None, "127.0.0.2"]
 
 
+def test_production_search_proxy(monkeypatch, tmp_path):
+    settings = {
+        "DB_PASSWORD": "example",
+        "ORIGIN_TOKEN": "s" * 32,
+        "RDS_CA_PEM": "test-cert",
+        "QUENYA_VINTED_PROXY_URL": "https://quenya-api.vercel.app/",
+    }
+    monkeypatch.setenv("QUENYA_SETTINGS", json.dumps(settings))
+    monkeypatch.setenv("RDS_HOST", "test.invalid")
+    monkeypatch.setenv("RDS_DATABASE", "quenya_live")
+    monkeypatch.setenv("QUENYA_DATABASE_URL", "")
+    monkeypatch.setenv("QUENYA_VINTED_PROXY_URL", "")
+    monkeypatch.delenv("QUENYA_VINTED_PROXY_URL")
+    monkeypatch.setattr(aws_runtime.tempfile, "tempdir", str(tmp_path))
+    aws_runtime.configure("worker")
+    assert os.environ["QUENYA_VINTED_PROXY_URL"] == "https://app.quenya.co.uk"
+
+
 def test_settings(monkeypatch, tmp_path):
     monkeypatch.setenv(
         "QUENYA_SETTINGS",
