@@ -63,6 +63,38 @@ def test_label_from_brief(text, expected):
     assert phase2_api._label_from_brief(text) == expected
 
 
+@pytest.mark.parametrize(
+    ("bookmarked", "verdict"),
+    [(False, "like"), (True, "reject")],
+)
+def test_refresh_look_preserves_explicit_bookmark_state(monkeypatch, bookmarked, verdict):
+    outfit = {
+        "id": "look",
+        "profile_id": "board",
+        "piece_ids": ["piece"],
+        "title": "Look",
+        "mood": "Calm",
+        "why": "A test look",
+        "verdict": verdict,
+        "bookmarked": bookmarked,
+    }
+    item = {"id": "piece", "title": "Jacket", "price_gbp": 30, "source": "fixture"}
+    monkeypatch.setattr(phase2_api.db, "get_outfit", lambda _outfit_id: outfit)
+    monkeypatch.setattr(phase2_api, "_board_profile", lambda _board_id: {"brief": _brief()})
+    monkeypatch.setattr(
+        phase2_api.db,
+        "get_items_with_tags",
+        lambda _item_ids: {"piece": item},
+    )
+    monkeypatch.setattr(phase2_api, "verify_items", lambda items, _brief: items)
+    monkeypatch.setattr(phase2_api.look_preview, "available", lambda _pieces: True)
+    monkeypatch.setattr(phase2_api, "_public_item", lambda piece: piece)
+
+    refreshed = phase2_api._refresh_look("look")
+
+    assert refreshed["bookmarked"] is bookmarked
+
+
 def _profile(**overrides):
     return {
         "summary": "A practical style",
