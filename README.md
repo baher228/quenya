@@ -1,12 +1,36 @@
 # Quenya
 
-Quenya is a fashion discovery app for UK shoppers. Describe what you want ("roadman Nike Tech Fleece, all black or red", "old money for a wedding, under £300"), swipe through real listings like Tinder, and Quenya learns your taste and builds complete outfits from Vinted second-hand and UK retailers, shoes and accessories included.
+[Public site](https://quenya.co.uk) · [iOS app](ios/README.md) · [Private beta](docs/private-beta.md) · [Staff dashboard](https://app.quenya.co.uk/admin) · [AWS deployment](deploy/aws/README.md)
 
-AI tasks help interpret briefs and photos, update each board's taste profile, build outfits and tag catalogue items. Product tagging uses the local CLIP kNN tagger by default.
+Quenya builds outfits from second-hand Vinted listings and UK retailers. Start with a brief like *“Summer wedding, under £300, no black shoes”*, then swipe through individual pieces. Quenya learns what you keep, assembles a full look and lets you lock a favourite piece while you swap the rest.
 
-- [Private beta setup and rehearsal](docs/private-beta.md)
-- [Native iOS client](ios/README.md) · [Staff dashboard](https://app.quenya.co.uk/admin)
-- API: https://app.quenya.co.uk/api
+Each board learns independently. Saving trainers on a streetwear board won't change the recommendations for your wedding outfit.
+
+The catalogue held **143,000+ listings** in January 2027, including historical items retained for swipe history. The native iOS app is in private beta. Checkout is simulated.
+
+## Production architecture
+
+CloudFront serves the public site and web app from private S3 storage. Requests for data and images go to FastAPI in the AWS London region. The iOS app uses the same API at `https://app.quenya.co.uk/api`.
+
+```mermaid
+flowchart TB
+    Web["Browser"] --> Edge["CloudFront"]
+    iOS["SwiftUI app"] --> Edge
+    Edge -->|Static files| Sites["S3 · web app and marketing site"]
+    Edge -->|Uncached requests| ALB["Application Load Balancer"]
+    ALB --> API["FastAPI · ECS Fargate"]
+    API --> Media["S3 · private media"]
+    API <--> DB[("RDS PostgreSQL · Multi-AZ")]
+    Worker["Background worker · ECS Fargate"] <--> DB
+    Schedule["EventBridge Scheduler"] --> Tasks["Fargate imports and cleanup"]
+    Tasks --> DB
+    Tasks --> Media
+```
+
+- **API.** The load balancer routes requests to healthy tasks. ECS scales between two and six API tasks based on CPU usage.
+- **Background work.** The API records jobs in PostgreSQL. A separate [worker](backend/app/worker.py) claims jobs and renews its leases while processing taste updates and outfit generation.
+- **Catalogue.** [Scheduled tasks](deploy/aws/runtime.js) import listings and process upload deletions. The database stores catalogue records, boards and swipe history. Private media and migration backups use separate S3 buckets.
+- **Releases.** [GitHub Actions](.github/workflows/ci.yml) publishes both sites after checks pass on `main`. It verifies assets before uploading HTML. Backend releases use a separate ECR image digest and CloudFormation rollout.
 
 ## How it works
 
@@ -34,7 +58,7 @@ All model tasks use Cursor's `cursor-agent` CLI by default. Set `QUENYA_LLM_PROV
 
 The local product tagger (`QUENYA_TAGGER=local`, the default) transfers tags from nearby non-local GPT-tagged products in CLIP space. It also stores image, text and combined vectors for newly tagged live-search items. Set `QUENYA_TAGGER=llm` to tag products through the configured model provider. `QUENYA_LLM_DAILY_CAP` limits logged model attempts per UTC day and defaults to 300.
 
-Cursor mode requires `cursor-agent` and `CURSOR_API_KEY` on a real server. It is not suitable for the Vercel API function; use the OpenAI-compatible provider there if model calls are required.
+Cursor mode requires the `cursor-agent` executable and `CURSOR_API_KEY`. The development server below can simulate model responses without credentials.
 
 ## Repository layout
 
@@ -49,12 +73,14 @@ backend/            FastAPI app (Python 3.12)
   app/outfits.py    outfit pool + stylist content
   app/styles.py     style glossary + decoder
   app/sources/      Vinted, UK retail/sport readers, catalogue crawl
-  app/db.py         SQLite locally, Postgres (Supabase) in production
-  api/index.py      Vercel function entry
+  app/db.py         SQLite locally, PostgreSQL on RDS in production
+  app/jobs.py       Job queue and task handlers
+  app/aws_runtime.py  AWS task entry point
   tests/            pytest suite
 frontend/           Staff dashboard and invite handoff (/admin and /open)
 marketing/          Public styling demo, waitlist and privacy notice
 ios/                SwiftUI app for invited testers
+deploy/aws/         CloudFormation templates, runtime and site publishing
 scripts/            Local cross-client rehearsal
 scraper/            UK laptop worker for category pages → Supabase (see scraper/README.md)
 supabase/           SQL for the scraper's listings table
@@ -62,7 +88,26 @@ supabase/           SQL for the scraper's listings table
 
 ## Running locally
 
-Backend (from the repo root):
+Use Python 3.12 and Node.js 22. Run each block from the repository root in a POSIX shell. Start long-running services in separate terminals.
+
+### Local API without model keys
+
+The [development server](ios/scripts/dev_backend.py) uses deterministic model responses and disables live catalogue fetching. A fresh checkout starts with an empty database. Run it only on a trusted network because it binds to all interfaces.
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -e 'backend[dev]'
+mkdir -p backend/data
+PYTHON_DOTENV_DISABLED=1 QUENYA_WARM_CACHES=0 \
+  DB_PATH="$PWD/backend/data/dev.db" QUENYA_IMAGE_DIR="$PWD/backend/data/images" \
+  .venv/bin/python ios/scripts/dev_backend.py
+```
+
+Check [local readiness](http://localhost:8000/api/ready). The schema check on `/api/health` applies to PostgreSQL. For account setup and invite flows, see the [private beta guide](docs/private-beta.md).
+
+### API with model access
+
+Stop the development server first. Configure the provider in a local `.env` using [.env.example](.env.example) as a reference. The `embed` extra installs Torch and OpenCLIP for local tagging.
 
 ```bash
 python3.12 -m venv .venv
@@ -75,13 +120,19 @@ cd backend && ../.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 Without `QUENYA_DATABASE_URL`, the backend uses SQLite at `backend/data/quenya.db` and stores images on disk.
 
-Frontend:
+### Web clients
 
 ```bash
 cd frontend && npm ci && npm run dev   # http://localhost:5173, proxies /api and /img to :8000 (override with QUENYA_API)
 ```
 
-Seed the catalogue:
+```bash
+cd marketing && npm ci && npm run dev   # http://localhost:5174
+```
+
+### Seed a local catalogue
+
+These commands contact external services. Use the full backend environment above and check that the database points to your local instance before running them.
 
 ```bash
 cd backend
@@ -106,19 +157,18 @@ cd backend
 | `QUENYA_LLM_DAILY_CAP` | Maximum logged LLM attempts per UTC day; default 300 |
 | `QUENYA_TAGGER` | `local` (default) or `llm` |
 | `TAVILY_API_KEY` | Tavily Extract/Search for retail pages and live search |
-| `QUENYA_VINTED_PROXY_KEY` | Shared authentication key for authenticated Vinted searches |
+| `QUENYA_VINTED_PROXY_KEY` | Shared key for Vinted proxy requests |
 | `QUENYA_VINTED_PROXY_URL` | Vinted search proxy base URL (production uses https://app.quenya.co.uk) |
-| `QUENYA_DATABASE_URL` | Postgres URL. When set, data lives in the `quenya` schema (Supabase pooler in production) |
-| `QUENYA_IMAGE_STORE=supabase` + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Store images in the Supabase Storage bucket `quenya-img` |
+| `QUENYA_DATABASE_URL` | PostgreSQL URL for the `quenya` schema. AWS tasks build it at startup |
+| `QUENYA_IMAGE_STORE=s3` + `QUENYA_S3_BUCKET` | Private media storage on AWS |
+| `QUENYA_IMAGE_STORE=supabase` + `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Legacy storage option for the bucket `quenya-img` |
 | `SUPABASE_DB_URL` | Used by the importer and the scraper worker |
 | `QUENYA_SHARED_CORE=1` | Turns the archived cross-board "Across your boards" layer back on (off by default) |
 | `DB_PATH` | SQLite path for local dev |
 
-## Deployment
+## Legacy Supabase imports
 
-CloudFront serves [the app](https://app.quenya.co.uk) and [the public site](https://quenya.co.uk) from private S3. London ECS runs the API, worker and scheduled tasks. Production uses RDS PostgreSQL and S3. See the [AWS release guide](deploy/aws/README.md) before deploying. Vercel configurations remain for previews and rollback.
-
-## Importing scraped products
+The following tools target the older Supabase workflow. For the London production database, follow the [AWS release and restore guide](deploy/aws/README.md).
 
 ```bash
 cd backend
@@ -130,17 +180,19 @@ Both are insert-only and safe to re-run. The importer skips rows marked out of s
 
 ## Tests and checks
 
-```bash
-cd backend && ../.venv/bin/ruff check . && ../.venv/bin/pytest
-QUENYA_TEST_PG_URL=postgresql://... ../.venv/bin/pytest   # same suite on Postgres
-cd frontend && npm run build
-```
+Run these from the repository root after creating the virtual environment. Model calls use test doubles. To exercise PostgreSQL, set `QUENYA_TEST_PG_URL` to a disposable test database.
 
-Tests run offline with the OpenAI client mocked and a fake `cursor-agent` executable.
+```bash
+.venv/bin/pip install -e 'backend[dev,scrape]'
+(cd backend && ../.venv/bin/ruff check . && ../.venv/bin/pytest)
+(cd frontend && npm ci && npm run build)
+(cd marketing && npm ci && npm run build)
+(cd deploy/aws && npm ci --ignore-scripts && npm test)
+```
 
 ## Known limits
 
-- Taste profiles and corrections live in Quenya's own database.
+- Live search depends on external marketplaces. Vinted can reject requests even when the saved catalogue is available.
 - Vinted doesn't say when a listing sells, so sold Vinted items aren't re-checked after they're fetched.
 - Some UK retailers block automated access; `scraper/` runs from a UK laptop to cover category pages.
 - Checkout is simulated: it opens the real listings, but no payment is taken.
