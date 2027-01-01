@@ -573,7 +573,7 @@ final class AppState {
     @discardableResult
     func renameStyle(_ board: Board, to label: String) async -> Bool {
         let cleanedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanedLabel.isEmpty, cleanedLabel.count <= 80,
+        guard !cleanedLabel.isEmpty, cleanedLabel.unicodeScalars.count <= 80,
               let requestUser = cache.userId, user?.id == requestUser,
               boards.contains(where: { $0.id == board.id }) else { return false }
         if boards.first(where: { $0.id == board.id })?.label == cleanedLabel { return true }

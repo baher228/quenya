@@ -171,8 +171,12 @@ private struct RenameStyleSheet: View {
         label.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var trimmedLabelLength: Int {
+        trimmedLabel.unicodeScalars.count
+    }
+
     private var canSave: Bool {
-        !trimmedLabel.isEmpty && trimmedLabel.count <= 80 && trimmedLabel != board.label
+        !trimmedLabel.isEmpty && trimmedLabelLength <= 80 && trimmedLabel != board.label
     }
 
     init(board: Board) {
@@ -190,7 +194,7 @@ private struct RenameStyleSheet: View {
                         .submitLabel(.done)
                         .onSubmit(save)
                         .onChange(of: label) { _, _ in requestError = nil }
-                    Text("\(trimmedLabel.count)/80 characters")
+                    Text("\(trimmedLabelLength)/80 characters")
                         .font(.footnote)
                         .foregroundStyle(QuenyaTheme.muted)
                 }
