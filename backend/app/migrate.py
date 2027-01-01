@@ -364,7 +364,9 @@ def _bookmarks(connection):
     connection.execute(db.SUGGESTION_SCHEMA)
     connection.execute("ALTER TABLE listing_suggestions ENABLE ROW LEVEL SECURITY")
     connection.execute("ALTER TABLE outfits ADD COLUMN IF NOT EXISTS bookmarked INTEGER")
-    connection.execute("ALTER TABLE swipes ADD COLUMN IF NOT EXISTS hidden INTEGER DEFAULT 0 NOT NULL")
+    connection.execute(
+        "ALTER TABLE swipes ADD COLUMN IF NOT EXISTS hidden INTEGER DEFAULT 0 NOT NULL"
+    )
 
 
 MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [

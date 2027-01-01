@@ -265,12 +265,22 @@ def test_listing_suggestions_are_moderated(client):
     _, invite = accounts.create_user("Reviewer", "admin")
     admin = {"Authorization": "Bearer " + accounts.redeem_invite(invite)}
     with db.db_connection() as conn:
-        conn.execute("INSERT INTO items (id,source,source_url,title,image_url,fetched_at) "
-                     "VALUES ('j', 'retail', 'https://example.org/j', 'Jacket', '', ?)", (db.now_iso(),))
+        conn.execute(
+            "INSERT INTO items (id,source,source_url,title,image_url,fetched_at) "
+            "VALUES ('j', 'retail', 'https://example.org/j', 'Jacket', '', ?)",
+            (db.now_iso(),),
+        )
     inbox = "/api/admin/listing-suggestions"
     submit = "/api/account/listing-suggestions"
     assert client.get(inbox, headers=tester).status_code == 403
-    assert client.post("/api/items/j/correct-tags", headers=tester, json={"note":"Blue"}).status_code == 403
+    assert (
+        client.post(
+            "/api/items/j/correct-tags",
+            headers=tester,
+            json={"note": "Blue"},
+        ).status_code
+        == 403
+    )
     assert client.post(submit, headers=tester, json={"item_id":"j","note":" "}).status_code == 422
     for note in ["Navy", "Indigo"]:
         assert client.post(submit, headers=tester, json={"item_id":"j","note":note}).is_success

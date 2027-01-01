@@ -119,8 +119,11 @@ def _public(order):
 def _previous(conn, owner: str, outfit_id: str, item_ids: set[str]):
     # Also recognise legacy receipts. Their immutable request holds the original
     # selection even after an operator has replaced or refunded an item.
-    outfit_field = ("request_json::jsonb ->> 'outfit_id'" if isinstance(conn, db._PostgresConnection)
-                    else "json_extract(request_json, '$.outfit_id')")
+    outfit_field = (
+        "request_json::jsonb ->> 'outfit_id'"
+        if isinstance(conn, db._PostgresConnection)
+        else "json_extract(request_json, '$.outfit_id')"
+    )
     rows = conn.execute(
         f"""SELECT request_json, data FROM test_orders
             WHERE owner_id=? AND {outfit_field}=?
@@ -203,7 +206,10 @@ def confirm(body: Confirm, user: CurrentUser):
             return saved
         prior = _previous(conn, owner, body.outfit_id, {line.item_id for line in body.lines})
         if (prior["id"] if prior else None) != body.repeat_of:
-            raise HTTPException(409, "Order history changed. Review the existing order before repeating.")
+            raise HTTPException(
+                409,
+                "Order history changed. Review the existing order before repeating.",
+            )
         conn.execute(
             """INSERT INTO test_orders
                (id, owner_id, confirmation_id, request_json, created_at, version, data)

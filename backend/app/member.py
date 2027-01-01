@@ -267,7 +267,8 @@ def wardrobe(section: Literal["saved", "owned", "outfits"], user: accounts.Curre
         if section == "outfits":
             rows = conn.execute(
                 """SELECT o.* FROM outfits o JOIN profiles p ON p.id=o.profile_id
-                   WHERE p.owner_id=? AND p.kind='user' AND (o.bookmarked=1 OR (o.bookmarked IS NULL AND o.verdict='like'))
+                   WHERE p.owner_id=? AND p.kind='user'
+                     AND (o.bookmarked=1 OR (o.bookmarked IS NULL AND o.verdict='like'))
                    ORDER BY o.created_at DESC,o.id DESC LIMIT ? OFFSET ?""",
                 (owner, size + 1, offset)
             ).fetchall()
@@ -289,7 +290,8 @@ def wardrobe(section: Literal["saved", "owned", "outfits"], user: accounts.Curre
                     """SELECT i.*, w.item_id AS owned_item_id FROM (
                            SELECT s.item_id, MAX(s.created_at) AS kept_at
                            FROM swipes s JOIN profiles p ON p.id=s.profile_id
-                           WHERE p.owner_id=? AND p.kind='user' AND s.liked=1 AND s.hidden=0 GROUP BY s.item_id
+                           WHERE p.owner_id=? AND p.kind='user' AND s.liked=1
+                             AND s.hidden=0 GROUP BY s.item_id
                        ) k JOIN items i ON i.id=k.item_id
                        LEFT JOIN wardrobe_owned w ON w.item_id=k.item_id AND w.owner_id=?
                        ORDER BY k.kept_at DESC,i.id DESC LIMIT ? OFFSET ?""",

@@ -325,7 +325,12 @@ def test_two_devices_must_review_an_explicit_repeat(beta):
     assert _post(client, "/api/checkout", tester, quote)["existing_order"] is None
     requests = [body, dict(body, confirmation_id=str(uuid.uuid4()))]
     with ThreadPoolExecutor(2) as pool:
-        responses = list(pool.map(lambda data: client.post(BASE, headers=tester, json=data), requests))
+        responses = list(
+            pool.map(
+                lambda data: client.post(BASE, headers=tester, json=data),
+                requests,
+            )
+        )
     assert sorted(r.status_code for r in responses) == [200, 409]
     receipt = next(r.json() for r in responses if r.status_code == 200)
     assert client.get(BASE, headers=tester).json()["orders"] == [receipt]
