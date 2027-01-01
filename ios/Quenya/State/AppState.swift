@@ -560,6 +560,15 @@ final class AppState {
         return true
     }
 
+    func editBrief(for board: Board) async -> Bool {
+        guard await activate(board) else { return false }
+        currentBrief = activeBoard?.brief.merged() ?? board.brief.merged()
+        briefMode = .edit
+        briefError = nil
+        selectedTab = .brief
+        return true
+    }
+
     func selectBoardForSwipe(_ board: Board) async {
         if await activate(board) { picking = false }
     }

@@ -71,6 +71,23 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(state.currentBrief, board.brief.merged())
     }
 
+    func testEditBriefShortcutOpensTheNamedStyleFromANewDraft() async {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        let board = makeBoard("existing", active: true)
+        state.boards = [board]
+        state.startNewStyle()
+        state.currentBrief.text = "A draft brief"
+        state.setTab(.outfits)
+
+        let opened = await state.editBrief(for: board)
+
+        XCTAssertTrue(opened)
+        XCTAssertEqual(state.selectedTab, .brief)
+        XCTAssertEqual(state.briefMode, .edit)
+        XCTAssertEqual(state.currentBrief, board.brief.merged())
+    }
+
     func testFitDefaultsAndFailedDeletion() async {
         let (state, session) = makeState()
         defer { session.invalidateAndCancel() }

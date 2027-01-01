@@ -1099,7 +1099,10 @@ private struct BuildAnotherSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Edit your brief or switch styles before building.").font(.subheadline)
                     .foregroundStyle(QuenyaTheme.muted)
-                Button("Edit \(board.label)") { dismiss(); state.setTab(.brief) }.frame(minHeight: 44)
+                Button("Edit \(board.label)") {
+                    dismiss()
+                    Task { _ = await state.editBrief(for: board) }
+                }.frame(minHeight: 44)
                 ForEach(state.boards.filter { $0.id != board.id }) { other in
                     Button(other.label) {
                         dismiss()
