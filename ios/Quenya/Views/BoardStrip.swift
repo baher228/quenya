@@ -5,6 +5,7 @@ struct StyleMenu: View {
 
     let hasEdits: Bool
     @State private var pending: Destination?
+    @State private var showingStyleManager = false
 
     private enum Destination {
         case create
@@ -40,9 +41,12 @@ struct StyleMenu: View {
                     }
                 }
             }
+            Divider()
             if state.canCreateStyle && state.briefMode != .new {
-                Divider()
                 Button("New style", systemImage: "plus") { choose(.create) }
+            }
+            Button("Rename styles", systemImage: "pencil") {
+                showingStyleManager = true
             }
         } label: {
             HStack(spacing: 8) {
@@ -84,6 +88,11 @@ struct StyleMenu: View {
             Button("Cancel", role: .cancel) {}
         } message: { board in
             Text(state.busy.error("style.activate.\(board.id)") ?? "Please try again.")
+        }
+        .sheet(isPresented: $showingStyleManager) {
+            StyleManagementView()
+                .presentationDetents([.medium, .large])
+                .quenyaSheet()
         }
     }
 }

@@ -150,6 +150,85 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(state.canCreateStyle)
     }
 
+    func testRenameStyleTrimsNameAndPreservesSelectedBoard() async throws {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        let user = User(id: "tester", name: "Tester", role: "tester", maxStyles: 2)
+        let activeBoard = makeBoard("board-a", active: true)
+        let otherBoard = makeBoard("board-b", active: false)
+        state.user = user
+        state.authPhase = .signedIn
+        state.cache.activate(userId: user.id)
+        state.boards = [activeBoard, otherBoard]
+
+        StubURLProtocol.setResponse(json: "{}")
+        let rejectedBlankName = await state.renameStyle(activeBoard, to: "   ")
+        XCTAssertFalse(rejectedBlankName)
+        XCTAssertNil(StubURLProtocol.lastRequest)
+
+        var renamedBoard = activeBoard
+        renamedBoard.label = "Weekend edit"
+        StubURLProtocol.setResponse(json: "{\"board\":\(try json(renamedBoard))}")
+
+        let renamed = await state.renameStyle(activeBoard, to: "  Weekend edit  ")
+
+        XCTAssertTrue(renamed)
+        XCTAssertEqual(StubURLProtocol.lastRequest?.url?.path, "/api/boards/board-a")
+        XCTAssertEqual(StubURLProtocol.lastRequest?.httpMethod, "PATCH")
+        let body = try XCTUnwrap(StubURLProtocol.lastBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(payload["label"], "Weekend edit")
+        XCTAssertEqual(state.boards.first?.label, "Weekend edit")
+        XCTAssertEqual(state.activeBoard?.id, activeBoard.id)
+        XCTAssertEqual(state.boards.last, otherBoard)
+    }
+
+    func testEditingStyleSendsUpdatedBriefToItsBoard() async throws {
+        let (state, session) = makeState()
+        defer { session.invalidateAndCancel() }
+        let user = User(id: "tester", name: "Tester", role: "tester", maxStyles: 2)
+        let board = makeBoard("board-a", active: true)
+        state.user = user
+        state.authPhase = .signedIn
+        state.cache.activate(userId: user.id)
+        state.boards = [board]
+        state.briefMode = .edit
+        state.selectedTab = .brief
+        state.currentBrief = board.brief
+
+        var updatedBrief = board.brief
+        updatedBrief.text = "Saved winter workwear"
+        updatedBrief.season = "winter"
+        updatedBrief.outerwear = "required"
+        var updatedBoard = board
+        updatedBoard.brief = updatedBrief
+        updatedBoard.version = 2
+        let response = """
+        {"profile_id":"board-a","brief":\(try json(updatedBrief)),"taste":{"version":2,"profile":{}},
+         "version":2,"request_id":"taste-2","board":\(try json(updatedBoard)),"route":null}
+        """
+        let updatePath = "/api/boards/board-a/brief"
+        StubURLProtocol.setResponse(json: response)
+        StubURLProtocol.holdRequests(path: updatePath)
+
+        let save = Task { await state.submitBrief(updatedBrief, photos: []) }
+        await waitForPending(path: updatePath, count: 1)
+
+        let request = try XCTUnwrap(StubURLProtocol.firstPendingRequest(path: updatePath))
+        XCTAssertEqual(request.httpMethod, "PUT")
+        let body = try XCTUnwrap(StubURLProtocol.lastPendingBody(path: updatePath))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let sentBrief = try XCTUnwrap(payload["brief"] as? [String: Any])
+        XCTAssertEqual(sentBrief["text"] as? String, "Saved winter workwear")
+        XCTAssertEqual(sentBrief["season"] as? String, "winter")
+
+        StubURLProtocol.completeNext(path: updatePath, status: 200, json: response)
+        await save.value
+
+        XCTAssertNil(state.briefError)
+        XCTAssertEqual(state.activeBoard?.brief.text, "Saved winter workwear")
+    }
+
     func testRedeemedTokenSurvivesTemporaryAccountFailure() async {
         let (state, session) = makeState()
         defer { session.invalidateAndCancel() }

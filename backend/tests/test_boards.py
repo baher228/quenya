@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from app import accounts, db, phase2_api, routing, taste
 from app.config import CONTEXT_SOURCES
 from app.core import as_profile, shared_core
+from app.llm import TaskError
 from app.outfits import build_pool, stylist_user_content, validate_outfits
 from app.rank import add_exploration, make_deck, rank_items
 from app.schemas import (
@@ -459,6 +460,41 @@ def test_update_board_brief_updates_only_target_board(monkeypatch, tmp_path):
         for content in calls
     )
     assert db.unconsumed_signals("a")["corrections"] == []
+
+
+def test_update_board_brief_succeeds_when_follow_up_jobs_fail(monkeypatch, tmp_path):
+    _db(monkeypatch, tmp_path)
+    _create_board("a")
+    previous_taste = db.latest_taste("a")
+
+    def fail_taste_call(*_args):
+        raise TaskError("Taste model unavailable", ["mreq-failed"])
+
+    def fail_fetch(*_args):
+        raise RuntimeError("Catalogue queue unavailable")
+
+    def fail_prefetch(*_args):
+        raise RuntimeError("Outfit queue unavailable")
+
+    monkeypatch.setattr(taste, "call_task", fail_taste_call)
+    monkeypatch.setattr(phase2_api, "_start_fetch", fail_fetch)
+    monkeypatch.setattr(phase2_api, "_schedule_outfit_prefetch", fail_prefetch)
+    updated_brief = ProfileBrief.model_validate(
+        _brief(text="A saved brief despite service failures", season="winter")
+    )
+
+    result = phase2_api.update_board_brief(
+        "a", BoardBriefRequest(brief=updated_brief), phase2_api.BackgroundTasks()
+    )
+
+    assert result["profile_id"] == "a"
+    assert result["brief"]["text"] == "A saved brief despite service failures"
+    assert result["brief"]["season"] == "winter"
+    assert result["taste"]["version"] == previous_taste["version"]
+    assert result["taste"]["profile"] == previous_taste["profile"]
+    assert result["request_id"] is None
+    assert result["fetch_job_id"] is None
+    assert db.get_profile("a")["brief"]["text"] == "A saved brief despite service failures"
 
 
 @pytest.mark.parametrize("board_id", ["unknown", "warmup-board"])
