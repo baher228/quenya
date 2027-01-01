@@ -1551,9 +1551,10 @@ def _refresh_look(outfit_id: str, board_id: str | None = None) -> dict:
         raise HTTPException(409, "A piece disappeared. Rebuild this outfit.")
     checked = verify_items([items[key] for key in outfit["piece_ids"]], board["brief"])
     public = {k: outfit.get(k) for k in (
-        "id", "title", "mood", "why", "verdict", "bookmarked", "reason",
-        "request_id", "taste_version"
+        "id", "title", "mood", "why", "verdict", "reason", "request_id", "taste_version"
     )}
+    bookmarked = outfit.get("bookmarked")
+    public["bookmarked"] = None if bookmarked is None else bool(bookmarked)
     public["preview_available"] = look_preview.available(checked)
     public["pieces"] = [_public_item(row) for row in checked]
     public["total_gbp"] = sum(pence(item["price_gbp"]) for item in checked) / 100

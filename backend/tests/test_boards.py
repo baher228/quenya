@@ -64,10 +64,10 @@ def test_label_from_brief(text, expected):
 
 
 @pytest.mark.parametrize(
-    ("bookmarked", "verdict"),
-    [(False, "like"), (True, "reject")],
+    ("bookmarked", "verdict", "expected"),
+    [(0, "like", False), (1, "reject", True)],
 )
-def test_refresh_look_preserves_explicit_bookmark_state(monkeypatch, bookmarked, verdict):
+def test_refresh_look_preserves_explicit_bookmark_state(monkeypatch, bookmarked, verdict, expected):
     outfit = {
         "id": "look",
         "profile_id": "board",
@@ -92,7 +92,7 @@ def test_refresh_look_preserves_explicit_bookmark_state(monkeypatch, bookmarked,
 
     refreshed = phase2_api._refresh_look("look")
 
-    assert refreshed["bookmarked"] is bookmarked
+    assert refreshed["bookmarked"] is expected
 
 
 def _profile(**overrides):
