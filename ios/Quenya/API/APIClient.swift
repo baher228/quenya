@@ -347,8 +347,15 @@ final class APIClient {
                               body: Decision(version: order.version, lineId: lineId, action: action))
     }
 
-    func checkout(outfitId: String, boardId: String? = nil) async throws -> Checkout {
-        try await post("/api/checkout", body: CheckoutBody(outfitId: outfitId, boardId: boardId))
+    func checkout(
+        outfitId: String,
+        boardId: String? = nil,
+        repeatOf: String? = nil
+    ) async throws -> Checkout {
+        try await post(
+            "/api/checkout",
+            body: CheckoutBody(outfitId: outfitId, boardId: boardId, repeatOf: repeatOf)
+        )
     }
     func stats() async throws -> [TaskStats] { try await get("/api/model/stats") }
     func core() async throws -> CoreProfile { try await get("/api/core") }
@@ -521,7 +528,11 @@ private struct SwapBody: Encodable { var itemId: String; var excludeIds: [String
 private struct VerdictBody: Encodable { var verdict: String; var reason: String?; var boardId: String? }
 private struct NoteBody: Encodable { var note: String }
 private struct SearchBody: Encodable { var q: String }
-private struct CheckoutBody: Encodable { var outfitId: String; var boardId: String? }
+private struct CheckoutBody: Encodable {
+    var outfitId: String
+    var boardId: String?
+    var repeatOf: String?
+}
 private struct RenameBody: Encodable { var label: String }
 
 private struct AssignUploadBody: Encodable {

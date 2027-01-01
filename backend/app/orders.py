@@ -30,7 +30,6 @@ class QuoteLine(StrictModel):
 
 class Confirm(CheckoutRequest):
     confirmation_id: uuid.UUID
-    repeat_of: str | None = Field(default=None, min_length=1, max_length=80)
     lines: list[QuoteLine] = Field(min_length=1, max_length=24)
 
 
@@ -76,6 +75,19 @@ def preview(body: CheckoutRequest, board: dict) -> dict:
     ids = outfit["piece_ids"]
     if not ids or len(ids) != len(set(ids)):
         raise HTTPException(409, "Refresh the outfit before checkout")
+    existing = None
+    if board.get("owner_id") and not isinstance(body, Confirm):
+        with db.db_connection() as conn:
+            existing = _previous(conn, board["owner_id"], body.outfit_id, set(ids))
+        if existing and body.repeat_of != existing["id"]:
+            return {
+                "existing_order": existing,
+                "order_ref": existing["id"],
+                "outfit_id": body.outfit_id,
+                "total_gbp": existing["total_pence"] / 100,
+                "simulated": True,
+                "lines": [],
+            }
     raw = db.get_items_with_tags(ids)
     if len(raw) != len(ids):
         raise HTTPException(409, "A piece is missing. Refresh the outfit.")
@@ -92,10 +104,6 @@ def preview(body: CheckoutRequest, board: dict) -> dict:
         }
         for row in checked
     ]
-    existing = None
-    if board.get("owner_id") and not isinstance(body, Confirm):
-        with db.db_connection() as conn:
-            existing = _previous(conn, board["owner_id"], body.outfit_id, set(ids))
     return {
         "existing_order": existing,
         "order_ref": "DEMO-PREVIEW",

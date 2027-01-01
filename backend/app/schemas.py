@@ -155,6 +155,7 @@ class VerdictRequest(StrictModel):
 class CheckoutRequest(StrictModel):
     outfit_id: str = Field(min_length=1)
     board_id: str | None = Field(default=None, min_length=1)
+    repeat_of: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class LiveSearchRequest(StrictModel):

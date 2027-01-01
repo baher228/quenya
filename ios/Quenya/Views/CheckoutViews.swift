@@ -144,7 +144,11 @@ struct CheckoutSheetView: View {
         busy = true
         defer { busy = false }
         do {
-            let quote = try await state.api.checkout(outfitId: outfit.id, boardId: boardId)
+            let quote = try await state.api.checkout(
+                outfitId: outfit.id,
+                boardId: boardId,
+                repeatOf: repeatOf
+            )
             if let receipt = quote.existingOrder, receipt.id != repeatOf {
                 previous = true
                 order = receipt

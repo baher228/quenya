@@ -337,7 +337,9 @@ def test_two_devices_must_review_an_explicit_repeat(beta):
 
     with db.db_connection() as conn:
         conn.execute("UPDATE items SET price_gbp=119 WHERE id='jacket'")
-    revised = _post(client, "/api/checkout", tester, quote)
+    historical = _post(client, "/api/checkout", tester, quote)
+    assert historical["existing_order"] == receipt and historical["total_gbp"] == 170
+    revised = _post(client, "/api/checkout", tester, dict(quote, repeat_of=receipt["id"]))
     assert revised["existing_order"] == receipt and revised["total_gbp"] == 169
     repeat = dict(body, confirmation_id=str(uuid.uuid4()), repeat_of=receipt["id"])
     _post(client, BASE, tester, repeat, 409)
@@ -347,6 +349,24 @@ def test_two_devices_must_review_an_explicit_repeat(beta):
     assert _post(client, BASE, tester, repeat) == second
     _post(client, BASE, tester, dict(repeat, confirmation_id=str(uuid.uuid4())), 409)
     assert _post(client, "/api/checkout", tester, quote)["existing_order"] == second
+
+
+def test_existing_receipt_survives_stock_loss_but_new_repeat_does_not(beta):
+    client, tester, _, _, body = beta
+    quote = {"outfit_id": body["outfit_id"], "board_id": body["board_id"]}
+    receipt = _post(client, BASE, tester, body)
+    with db.db_connection() as conn:
+        conn.execute("UPDATE items SET availability='SoldOut' WHERE id='jacket'")
+
+    historical = _post(client, "/api/checkout", tester, quote)
+    assert historical["existing_order"] == receipt
+
+    separate = client.post(
+        "/api/checkout",
+        headers=tester,
+        json=dict(quote, repeat_of=receipt["id"]),
+    )
+    assert separate.status_code == 409
 
 
 def test_offer_details_and_receipt_after_acceptance(beta):
