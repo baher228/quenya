@@ -252,6 +252,7 @@ def revoke_user(user_id: str) -> None:
     db.init_db()
     with db.db_connection() as connection:
         connection.execute("UPDATE users SET revoked_at=? WHERE id=?", (db.now_iso(), user_id))
+        connection.execute("DELETE FROM listing_suggestions WHERE owner_id=?", (user_id,))
         connection.execute("DELETE FROM wardrobe_owned WHERE owner_id=?", (user_id,))
         connection.execute("DELETE FROM member_photos WHERE owner_id=?", (user_id,))
         connection.execute("DELETE FROM member_fit WHERE owner_id=?", (user_id,))

@@ -39,8 +39,10 @@ from app.outfits import (
     build_pool_batches,
     is_outfit_eligible,
     layer_role,
+    missing_requirements,
     order_outfit_pieces,
     outfit_errors,
+    shopping_notes,
     stylist_user_content,
     validate_outfits,
 )
@@ -456,6 +458,8 @@ def _public_outfit(
         "preview_available": look_preview.available(pieces),
         "total_gbp": outfit["total_gbp"],
         "verdict": outfit.get("verdict"),
+        "bookmarked": (outfit.get("verdict") == "like" if outfit.get("bookmarked") is None
+                       else bool(outfit["bookmarked"])),
         "reason": outfit.get("reason"),
         "request_id": outfit.get("request_id"),
         "taste_version": outfit.get("taste_version"),
@@ -732,8 +736,9 @@ def create_profile(
     route_note_output: Any = route_output
     if existing and not body.new_board:
         profile_id = existing["id"]
-        if "preferred_brands" not in body.brief.model_fields_set:
-            brief["preferred_brands"] = existing["brief"].get("preferred_brands", [])
+        for key in ("preferred_brands", "season", "outerwear", "bottoms"):
+            if key not in body.brief.model_fields_set:
+                brief[key] = existing["brief"].get(key, brief[key])
         profile = db.activate_profile(profile_id, owner_id=_owner_id())
         db.update_profile_brief(profile_id, brief)
         route_id = db.create_route(
@@ -830,8 +835,9 @@ def update_board_brief(
         raise HTTPException(status_code=404, detail="Board not found")
 
     brief = body.brief.model_dump(exclude_none=True)
-    if "preferred_brands" not in body.brief.model_fields_set:
-        brief["preferred_brands"] = previous["brief"].get("preferred_brands", [])
+    for key in ("preferred_brands", "season", "outerwear", "bottoms"):
+        if key not in body.brief.model_fields_set:
+            brief[key] = previous["brief"].get(key, brief[key])
     brief["style_refs"] = decode_brief(brief)
     profile = db.activate_profile(board_id, kind="user", owner_id=_owner_id())
     if not profile:
@@ -1547,6 +1553,8 @@ def _refresh_look(outfit_id: str, board_id: str | None = None) -> dict:
     public = {k: outfit.get(k) for k in (
         "id", "title", "mood", "why", "verdict", "reason", "request_id", "taste_version"
     )}
+    bookmarked = outfit.get("bookmarked")
+    public["bookmarked"] = None if bookmarked is None else bool(bookmarked)
     public["preview_available"] = look_preview.available(checked)
     public["pieces"] = [_public_item(row) for row in checked]
     public["total_gbp"] = sum(pence(item["price_gbp"]) for item in checked) / 100
@@ -1732,6 +1740,15 @@ def generate_outfits(
             core_profile=core_profile,
             liked_ids=liked_ids,
         )
+    if locked_ids.difference(item["id"] for item in pool):
+        raise HTTPException(
+            409, "A locked piece is unavailable or conflicts with your brief. Unlock it and retry."
+        )
+    missing = missing_requirements(pool, active["brief"])
+    if missing:
+        raise HTTPException(
+            409, f"No matching {' or '.join(missing)}. Adjust your brief or try again later."
+        )
     if not pool:
         raise HTTPException(status_code=409, detail="No eligible tagged items")
     brands = preferred_brand_keys(active["brief"])
@@ -1755,7 +1772,7 @@ def generate_outfits(
         ),
         history=db.swipe_history(active["id"]),
         include_shoes=active["brief"].get("include_shoes", True),
-        style_notes=prompt_style_notes,
+        style_notes=prompt_style_notes + shopping_notes(active["brief"]),
         liked_ids=liked_ids,
         sizes=active["brief"].get("sizes"),
         preferred_ids={item["id"] for item in pool if item_brand_key(item) in brands},
@@ -1772,6 +1789,7 @@ def generate_outfits(
             body.count,
             body.locked_ids,
             float(profile["price_ceiling_gbp"]),
+            brief=active["brief"],
             include_shoes=active["brief"].get("include_shoes", True),
         )
         if errors:
@@ -1796,6 +1814,7 @@ def generate_outfits(
                 body.count,
                 body.locked_ids,
                 float(profile["price_ceiling_gbp"]),
+                brief=active["brief"],
                 include_shoes=active["brief"].get("include_shoes", True),
             )
         if not validated:
@@ -2133,6 +2152,21 @@ def swap(outfit_id: str, body: SwapRequest) -> dict[str, Any]:
     result = _public_outfit(updated)
     result["pieces"] = [_public_item(pieces_by_id[key]) for key in ordered_ids]
     return result
+
+
+@router.put("/api/outfits/{outfit_id}/bookmark")
+def bookmark(outfit_id: str, board_id: str, saved: bool):
+    active = _board_profile(board_id)
+    with db.db_connection() as conn:
+        updated = conn.execute(
+            """UPDATE outfits SET bookmarked=?,
+               verdict=CASE WHEN ?=1 AND verdict IS NULL THEN 'like' ELSE verdict END
+               WHERE id=? AND profile_id=? RETURNING id""",
+            (int(saved), int(saved), outfit_id, active["id"]),
+        ).fetchone()
+        if not updated:
+            raise HTTPException(status_code=404, detail="Outfit not found")
+    return {"bookmarked": saved}
 
 
 @router.post("/api/outfits/{outfit_id}/verdict")

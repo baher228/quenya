@@ -5,9 +5,26 @@ import UIKit
 struct BriefView: View {
     @Environment(AppState.self) private var state
     @State private var draft = Brief.default
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var initialized = false
     @State private var photoSelection: [PhotosPickerItem] = []
+    @State private var loadingPhotos = false
+    @State private var photoIssue: String?
     @State private var photoData: [Data] = []
+    @FocusState private var searchingBrands: Bool
     @FocusState private var fieldFocused: Bool
+    @FocusState private var editingDescription: Bool
+    @State private var attemptedSubmit = false
+    @ScaledMetric(relativeTo: .body) private var editorHeight: CGFloat = 94
+
+    private var descriptionTooShort: Bool {
+        draft.text.trimmingCharacters(in: .whitespacesAndNewlines).count < 3
+    }
+
+    private var showDescriptionError: Bool {
+        descriptionTooShort && (attemptedSubmit || (!editingDescription && !draft.text.isEmpty))
+    }
 
     private let slots: [(String, String)] = [
         ("outerwear", "Outerwear"), ("top", "Tops"), ("knitwear", "Knitwear"),
@@ -30,177 +47,346 @@ struct BriefView: View {
 
     private var nicheWord: String {
         switch draft.niche {
-        case ..<0.3: "mainstream"
+        case ..<0.3: "Classic"
         case ..<0.6: "A little different"
-        case ..<0.85: "niche"
-        default: "deep cut"
+        case ..<0.85: "Niche"
+        default: "Deep cut"
+        }
+    }
+
+    private var hasEdits: Bool {
+        !photoSelection.isEmpty || (initialized && draft != state.currentBrief.merged())
+    }
+
+    private var showSubmit: Bool {
+        state.briefMode == .new || state.creatingBrief || state.briefError != nil ||
+            loadingPhotos || hasEdits
+    }
+
+    private var styleHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                if state.boards.isEmpty { H1(text: "Your first style") }
+                else { StyleMenu(hasEdits: hasEdits) }
+                Spacer(minLength: 8)
+                ProfileButton()
+            }
+            let heading = typeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            heading {
+                Text("Describe your style").font(.headline).fixedSize(horizontal: false, vertical: true)
+                if typeSize < .xxLarge { Spacer(minLength: 8) }
+                if editingDescription {
+                    Button("Done") { editingDescription = false }
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(QuenyaTheme.action)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                } else {
+                    Text("Required").font(.footnote).foregroundStyle(QuenyaTheme.muted)
+                }
+            }
+            .frame(minHeight: 44)
+
+            TextEditor(text: $draft.text)
+                .font(.body)
+                .foregroundStyle(QuenyaTheme.ink)
+                .scrollContentBackground(.hidden)
+                .focused($editingDescription)
+                .tint(QuenyaTheme.action)
+                .accessibilityLabel("Describe your style, required")
+                .accessibilityHint("For example, boxy jackets, loose jeans and muted colours.")
+                .accessibilityIdentifier("brief.description")
+                .frame(height: editorHeight)
+                .overlay(alignment: .topLeading) {
+                    if draft.text.isEmpty {
+                        Text(typeSize.isAccessibilitySize ? "E.g. loose jeans" : "E.g. boxy jackets, loose jeans and muted colours. No big logos.")
+                            .font(.body)
+                            .foregroundStyle(QuenyaTheme.muted)
+                            .padding(.horizontal, 5)
+                            .padding(.top, 8)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 14))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(showDescriptionError ? QuenyaTheme.warning :
+                                      editingDescription ? QuenyaTheme.action : QuenyaTheme.border,
+                                      lineWidth: editingDescription || showDescriptionError ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
+                .onChange(of: draft.text) { _, value in
+                    if value.count > 600 { draft.text = String(value.prefix(600)) }
+                    if !descriptionTooShort { attemptedSubmit = false }
+                }
+                .id("styleDescription")
+
+            if showDescriptionError {
+                Label("Describe your style in at least 3 characters.", systemImage: "exclamationmark.circle")
+                    .font(.footnote).foregroundStyle(QuenyaTheme.warning)
+            } else if draft.text.count >= 500 {
+                Text("\(draft.text.count)/600").font(.footnote).foregroundStyle(QuenyaTheme.muted)
+            } else if state.briefMode == .new {
+                if draft.text.isEmpty && !editingDescription {
+                    Menu {
+                        ForEach(["Loose denim, faded graphics and chunky trainers",
+                                 "Soft knitwear, pleated trousers and a cropped jacket"], id: \.self) { example in
+                            Button(example) { draft.text = example; editingDescription = true }
+                        }
+                    } label: {
+                        Label("Start with an example", systemImage: "text.badge.plus")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }
+                }
+            }
         }
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form(proxy)
+        }
+    }
+
+    private func form(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                H1(text: state.briefMode == .edit ? "Style brief" : "New style")
-
-                VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(text: "What would you like to wear?")
-                    TextField("Style", text: $draft.text,
-                              prompt: Text("Loose trousers, a cropped jacket and small Japanese labels…")
-                                .foregroundColor(QuenyaTheme.muted), axis: .vertical)
-                        .accessibilityLabel("Describe your style")
-                        .lineLimit(3...7)
-                        .focused($fieldFocused)
-                        .submitLabel(.done)
-                        .onSubmit { fieldFocused = false }
-                        .font(.system(size: 16))
-                        .padding(14)
-                        .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(QuenyaTheme.webLine2, lineWidth: 1))
-                        .onChange(of: draft.text) { _, value in
-                            if value.count > 600 { draft.text = String(value.prefix(600)) }
-                        }
-                    Text("\(draft.text.count)/600")
-                        .font(.system(size: 11))
-                        .foregroundStyle(QuenyaTheme.muted)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-
-                SegmentedChoice(title: "Department", selected: $draft.gender, options: [
-                    ("menswear", "Menswear"), ("womenswear", "Womenswear"), ("both", "Both")
-                ])
-                SegmentedChoice(title: "Looking for", selected: $draft.lookingFor, options: [
-                    ("outfits", "Outfits"), ("pieces", "Single pieces")
-                ])
-                if draft.lookingFor == "outfits" {
-                    SegmentedChoice(
-                        title: "Shoes",
-                        selected: Binding(
-                            get: { draft.includeShoes ? "yes" : "no" },
-                            set: { draft.includeShoes = $0 == "yes" }
-                        ),
-                        options: [("yes", "Include shoes"), ("no", "Clothes only")]
-                    )
-                }
-                if draft.lookingFor == "pieces" {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FieldLabel(text: "Pieces")
-                        FlowLayout(spacing: 8) {
-                            ForEach(slots, id: \.0) { slot, label in
-                                ChoicePill(title: label, selected: draft.pieces.contains(slot)) {
-                                    if draft.pieces.contains(slot) {
-                                        draft.pieces.removeAll { $0 == slot }
-                                    } else {
-                                        draft.pieces.append(slot)
+            VStack(alignment: .leading, spacing: 0) {
+                styleHeader.padding(.bottom, 16)
+                VStack(spacing: 0) {
+                    PreferenceRow("Department", selection: $draft.gender, options: [
+                        ("menswear", "Menswear"), ("womenswear", "Womenswear"), ("both", "Both")
+                    ])
+                    Divider()
+                    PreferenceRow("Looking for", selection: $draft.lookingFor, options: [
+                        ("outfits", "Outfits"), ("pieces", "Single pieces")
+                    ])
+                    Divider()
+                    PreferenceRow("Condition", selection: $draft.condition, options: [
+                        ("second-hand", "Second-hand"), ("new", "New"), ("both", "New & second-hand")
+                    ])
+                    if draft.lookingFor == "pieces" {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 10) {
+                            FieldLabel(text: "Pieces")
+                            FlowLayout(spacing: 8) {
+                                ForEach(slots, id: \.0) { slot, label in
+                                    ChoicePill(title: label, selected: draft.pieces.contains(slot)) {
+                                        if draft.pieces.contains(slot) {
+                                            draft.pieces.removeAll { $0 == slot }
+                                        } else {
+                                            draft.pieces.append(slot)
+                                        }
                                     }
                                 }
                             }
                         }
+                        .padding(.vertical, 14)
                     }
                 }
-                SegmentedChoice(title: "Condition", selected: $draft.condition, options: [
-                    ("second-hand", "Second-hand"), ("new", "New"), ("both", "Both")
-                ])
-                VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(text: "How experimental?", detail: nicheWord)
-                    Slider(value: $draft.niche, in: 0...1)
-                        .accessibilityLabel("How experimental?")
-                        .accessibilityValue(nicheWord)
-                        .tint(QuenyaTheme.sage)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(text: "Budget per outfit", detail: "up to £\(Int(draft.budgetGbp).formatted())")
-                    Slider(
-                        value: Binding(
-                            get: { budgetIndex },
-                            set: { draft.budgetGbp = Double(Self.budgetSteps[max(0, min(Self.budgetSteps.count - 1, Int($0.rounded())))] ) }
-                        ),
-                        in: 0...Double(Self.budgetSteps.count - 1),
-                        step: 1
-                    )
-                    .tint(QuenyaTheme.sage)
-                    .accessibilityLabel("Budget per outfit")
-                    .accessibilityValue(gbp(draft.budgetGbp))
-                }
-                BrandPicker(selection: $draft.preferredBrands)
-                    .id(state.briefMode == .edit ? state.activeBoard?.id : nil)
-                VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(text: "Sizes")
-                    HStack(spacing: 10) {
-                        sizeField("Tops", keyPath: \.tops)
-                        sizeField("Waist", keyPath: \.waist)
-                        sizeField("Shoes UK", keyPath: \.shoes)
+                .briefGroup()
+                .padding(.bottom, 16)
+                ShoppingPreferences(draft: $draft)
+                    .briefGroup()
+                    .padding(.bottom, 16)
+                VStack(alignment: .leading, spacing: 0) {
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 18) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                FieldLabel(text: draft.lookingFor == "outfits" ? "Budget per outfit" : "Total budget", detail: "up to £\(Int(draft.budgetGbp).formatted())")
+                                Slider(
+                                    value: Binding(
+                                        get: { budgetIndex },
+                                        set: { draft.budgetGbp = Double(Self.budgetSteps[max(0, min(Self.budgetSteps.count - 1, Int($0.rounded())))] ) }
+                                    ),
+                                    in: 0...Double(Self.budgetSteps.count - 1),
+                                    step: 1
+                                )
+                                .tint(QuenyaTheme.action)
+                                .accessibilityLabel(draft.lookingFor == "outfits" ? "Budget per outfit" : "Total budget")
+                                .accessibilityValue(gbp(draft.budgetGbp))
+                                Stepper("Budget · " + gbp(draft.budgetGbp), value: Binding(
+                                    get: { Int(budgetIndex) },
+                                    set: { draft.budgetGbp = Double(Self.budgetSteps[$0]) }
+                                ), in: 0...(Self.budgetSteps.count - 1)).font(.subheadline)
+                            }
+                            VStack(alignment: .leading, spacing: 8) {
+                                FieldLabel(text: "Sizes")
+                                let sizes = typeSize.isAccessibilitySize
+                                    ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                                sizes {
+                                    sizeField("Tops", keyPath: \.tops)
+                                    sizeField("Waist · in", keyPath: \.waist)
+                                    sizeField("Shoes · UK", keyPath: \.shoes)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 12)
+                    } label: {
+                        HStack {
+                            Text("Budget & sizes")
+                            Spacer()
+                            Text(gbp(draft.budgetGbp)).foregroundStyle(QuenyaTheme.muted)
+                        }
+                        .frame(minHeight: 52)
                     }
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    FieldLabel(text: "Inspiration photos", detail: "optional · up to 3")
-                    HStack(spacing: 10) {
-                        ForEach(Array(photoData.enumerated()), id: \.offset) { index, data in
-                            Button {
-                                photoData.remove(at: index)
-                                if index < photoSelection.count { photoSelection.remove(at: index) }
-                            } label: {
-                                Group {
-                                    if let image = UIImage(data: data) {
-                                        Image(uiImage: image).resizable().scaledToFill()
-                                    } else {
-                                        Rectangle().fill(QuenyaTheme.line)
+                    Divider()
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 18) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                FieldLabel(text: "How experimental?", detail: nicheWord)
+                                Slider(value: $draft.niche, in: 0...1)
+                                    .accessibilityLabel("How experimental?")
+                                    .accessibilityValue(nicheWord)
+                                    .tint(QuenyaTheme.action)
+                                Text("Classic favours familiar cuts. Niche explores unusual shapes and labels.")
+                                    .font(.footnote).foregroundStyle(QuenyaTheme.softInk)
+                            }
+                            BrandPicker(selection: $draft.preferredBrands, focused: $searchingBrands) {
+                                proxy.scrollTo("brandSearch", anchor: .top)
+                            }
+                            .id(state.briefMode == .edit ? state.activeBoard?.id : nil)
+                            VStack(alignment: .leading, spacing: 10) {
+                                FieldLabel(text: "Inspiration photos", detail: "optional · up to 3")
+                                HStack(spacing: 10) {
+                                    ForEach(Array(photoData.enumerated()), id: \.offset) { index, data in
+                                        Button {
+                                            photoData.remove(at: index)
+                                            if index < photoSelection.count { photoSelection.remove(at: index) }
+                                        } label: {
+                                            Group {
+                                                if let image = UIImage(data: data) {
+                                                    Image(uiImage: image).resizable().scaledToFill()
+                                                } else {
+                                                    Rectangle().fill(QuenyaTheme.line)
+                                                }
+                                            }
+                                            .frame(width: 70, height: 70)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                                            .overlay(alignment: .topTrailing) {
+                                                Image(systemName: "xmark.circle.fill")
+                                                    .symbolRenderingMode(.palette)
+                                                    .foregroundStyle(QuenyaTheme.canvas, QuenyaTheme.ink)
+                                                    .padding(4)
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Remove photo \(index + 1)")
+                                    }
+                                    if photoData.count < 3 {
+                                        PhotosPicker(selection: $photoSelection, maxSelectionCount: 3, matching: .images) { [ink = QuenyaTheme.ink, surface = QuenyaTheme.inset] in
+                                            Text("+ Add")
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(ink)
+                                                .frame(width: 70, height: 70)
+                                                .background(surface, in: RoundedRectangle(cornerRadius: 12))
+                                        }
                                     }
                                 }
-                                .frame(width: 70, height: 70)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .overlay(alignment: .topTrailing) {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .symbolRenderingMode(.palette)
-                                        .foregroundStyle(QuenyaTheme.webPhone, QuenyaTheme.webText)
-                                        .padding(4)
-                                }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove photo \(index + 1)")
+
+                            if let photoIssue { ErrorPanel(message: photoIssue) }
                         }
-                        if photoData.count < 3 {
-                            PhotosPicker(selection: $photoSelection, maxSelectionCount: 3, matching: .images) { [ink = QuenyaTheme.ink, surface = QuenyaTheme.surface] in
-                                Text("+ Add")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(ink)
-                                    .frame(width: 70, height: 70)
-                                    .background(surface, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.vertical, 12)
+                    } label: {
+                        Text("Brands & inspiration").frame(minHeight: 52)
+                    }
+                }
+                .briefGroup()
+            }
+            .disabled(state.creatingBrief || loadingPhotos)
+            .quenyaPage()
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, searchingBrands ? 180 : 36)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showSubmit && !searchingBrands {
+                VStack(spacing: 8) {
+                    if state.creatingBrief {
+                        LoadingLabel(title: "Building your style")
+                        SlowHint(text: "Reading your brief and choosing pieces…")
+                    } else if loadingPhotos {
+                        LoadingLabel(title: "Preparing photos")
+                    } else {
+                        if let error = state.briefError { ErrorPanel(message: error) }
+                        if draft.lookingFor == "pieces" && draft.pieces.isEmpty {
+                            Text("Choose at least one type of piece.").font(.footnote)
+                        }
+                        if !editingDescription && !fieldFocused {
+                            Text((draft.lookingFor == "outfits" ? "Per outfit · Up to " : "Up to ") + gbp(draft.budgetGbp))
+                                .font(.footnote).foregroundStyle(QuenyaTheme.softInk)
+                        }
+                        PillButton(
+                            title: state.briefMode == .edit ? "Save changes" : "See my picks",
+                            primary: true,
+                            disabled: draft.lookingFor == "pieces" && draft.pieces.isEmpty,
+                            busy: state.busy.isBusy("brief.submit"), fullWidth: true
+                        ) {
+                            guard !descriptionTooShort else {
+                                attemptedSubmit = true
+                                editingDescription = true
+                                proxy.scrollTo("styleDescription", anchor: .center)
+                                return
+                            }
+                            editingDescription = false
+                            fieldFocused = false
+                            var submitted = draft
+                            if submitted.lookingFor == "pieces" {
+                                submitted.outerwear = "auto"
+                                if !submitted.pieces.contains("bottom") { submitted.bottoms = "any" }
+                            }
+                            Task {
+                                await state.submitBrief(submitted, photos: photoData)
+                                if state.briefError == nil {
+                                    photoSelection = []
+                                    photoData = []
+                                    photoIssue = nil
+                                }
                             }
                         }
                     }
                 }
-
-                if state.creatingBrief {
-                    LoadingLabel(title: "Building your style")
-                    SlowHint(text: "Still working, reading your brief and picking a first deck…")
-                } else if let error = state.briefError {
-                    ErrorPanel(message: error)
-                }
-                PillButton(
-                    title: state.briefMode == .edit ? "Update style" : "Create style",
-                    primary: true,
-                    disabled: draft.text.trimmingCharacters(in: .whitespacesAndNewlines).count < 3,
-                    busy: state.busy.isBusy("brief.submit")
-                ) {
-                    Task { await state.submitBrief(draft, photos: photoData) }
-                }
-                .frame(maxWidth: .infinity)
-                if !state.creatingBrief && state.briefMode == .edit && state.canCreateStyle {
-                    Button("+ New style instead") { state.startNewStyle() }
-                        .font(.system(size: 13))
-                        .foregroundStyle(QuenyaTheme.muted)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
+                .quenyaPage()
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(QuenyaTheme.canvas)
+                .background(alignment: .top) {
+                    LinearGradient(colors: [.clear, QuenyaTheme.canvas], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 24).offset(y: -24).allowsHitTesting(false)
                 }
             }
-            .quenyaPage()
-            .padding(18)
         }
-        .background(QuenyaTheme.cream)
-        .scrollDismissesKeyboard(.immediately)
-        .dismissKeyboardOnTap()
-        .keyboardDoneToolbar()
-        .onAppear { draft = state.currentBrief.merged() }
+        .background(QuenyaTheme.canvas)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showSubmit)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if !editingDescription && !searchingBrands {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                        to: nil, from: nil, for: nil)
+                    }
+                }
+            }
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        .task {
+            if AppConfig.isDemo && UserDefaults.standard.string(forKey: "QuenyaScreen") == "typing" {
+                try? await Task.sleep(for: .milliseconds(500))
+                if !Task.isCancelled { editingDescription = true }
+            }
+        }
+        #endif
+        .onAppear {
+            guard !initialized else { return }
+            draft = state.currentBrief.merged()
+            initialized = true
+        }
         .onChange(of: state.currentBrief) { previous, value in
             var sizesOnly = previous
             sizesOnly.sizes = value.sizes
@@ -212,17 +398,29 @@ struct BriefView: View {
                 draft.sizes = sizes
             } else { draft = value.merged() }
         }
-        .onChange(of: photoSelection) { _, items in
-            Task {
-                var loaded: [Data] = []
-                for item in items.prefix(3) {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let jpeg = jpegData(data) {
-                        loaded.append(jpeg)
-                    }
+        .task(id: photoSelection) {
+            let items = photoSelection
+            loadingPhotos = !items.isEmpty
+            var loaded: [Data] = []
+            var valid: [PhotosPickerItem] = []
+            for item in items.prefix(3) {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let jpeg = jpegData(data) {
+                    valid.append(item)
+                    loaded.append(jpeg)
                 }
-                photoData = loaded
+                guard !Task.isCancelled else { return }
             }
+            guard !Task.isCancelled, items == photoSelection else { return }
+            photoData = loaded
+            loadingPhotos = false
+            if valid.count != items.count {
+                photoIssue = "Some photos couldn’t be opened. Please choose another image."
+                photoSelection = valid
+            }
+        }
+        .onChange(of: photoSelection) { previous, items in
+            if items.count > previous.count { photoIssue = nil }
         }
     }
 
@@ -233,48 +431,97 @@ struct BriefView: View {
                 get: { draft.sizes[keyPath: keyPath] },
                 set: { draft.sizes[keyPath: keyPath] = String($0.prefix(8)) }
             ))
-            .font(.system(size: 16))
+            .font(.body)
             .focused($fieldFocused)
             .submitLabel(.done)
             .onSubmit { fieldFocused = false }
             .textInputAutocapitalization(.characters)
             .padding(10)
-            .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.webLine2, lineWidth: 1))
+            .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(QuenyaTheme.border, lineWidth: 1))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-private struct SegmentedChoice: View {
+private extension View {
+    func briefGroup() -> some View {
+        padding(.horizontal, 16)
+            .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+private struct ShoppingPreferences: View {
+    @Binding var draft: Brief
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PreferenceRow("Season", selection: $draft.season, options: [
+                ("any", "Any season"), ("spring", "Spring"), ("summer", "Summer"),
+                ("autumn", "Autumn"), ("winter", "Winter")
+            ])
+            if draft.lookingFor == "outfits" {
+                Divider()
+                PreferenceRow("Outerwear", selection: $draft.outerwear, options: [
+                    ("auto", "As needed"), ("required", "Always include"), ("none", "Never include")
+                ])
+            }
+            if draft.lookingFor == "outfits" && draft.outerwear == "auto" && draft.season != "any" {
+                Text("As needed lets the stylist choose a layer for the season. Choose Always include to require one.")
+                    .font(.footnote).foregroundStyle(QuenyaTheme.softInk).padding(.bottom, 8)
+            }
+            if draft.lookingFor == "outfits" || draft.pieces.contains("bottom") {
+                Divider()
+                PreferenceRow("Bottoms", selection: $draft.bottoms, options: [
+                    ("any", "No preference"), ("trousers", "Long trousers"), ("shorts", "Shorts")
+                ])
+            }
+            if draft.lookingFor == "outfits" {
+                Divider()
+                Toggle("Include shoes", isOn: $draft.includeShoes)
+                    .tint(QuenyaTheme.action).frame(minHeight: 52)
+            }
+        }
+    }
+}
+
+private struct PreferenceRow: View {
     let title: String
-    @Binding var selected: String
+    @Binding var selection: String
     let options: [(String, String)]
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    init(_ title: String, selection: Binding<String>, options: [(String, String)]) {
+        self.title = title
+        _selection = selection
+        self.options = options
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            FieldLabel(text: title)
-            let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 3))
-            layout {
-                ForEach(options, id: \.0) { value, label in
-                    Button { selected = value } label: {
-                        Text(label)
-                            .font(.subheadline.weight(selected == value ? .semibold : .regular))
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            .minimumScaleFactor(0.8)
-                            .foregroundStyle(selected == value ? QuenyaTheme.webText : QuenyaTheme.webSegmentMuted)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .padding(.horizontal, 4)
-                            .background(selected == value ? QuenyaTheme.webSegmentSelected : .clear, in: RoundedRectangle(cornerRadius: 9))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected == value ? .isSelected : [])
-                }
+        let label = options.first { $0.0 == selection }?.1 ?? "Any"
+        return Menu {
+            Picker(title, selection: $selection) {
+                ForEach(options, id: \.0) { key, name in Text(name).tag(key) }
             }
-            .padding(3)
-            .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
+        } label: {
+            let layout = typeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                Text(title).foregroundStyle(QuenyaTheme.ink)
+                if typeSize < .xxLarge { Spacer(minLength: 0) }
+                HStack(spacing: 8) {
+                    Text(label).foregroundStyle(QuenyaTheme.ink).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.medium))
+                }
+                .foregroundStyle(QuenyaTheme.muted)
+            }
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel(title)
+        .accessibilityValue(label)
     }
 }
 
@@ -337,6 +584,8 @@ private func jpegData(_ data: Data) -> Data? {
 private struct BrandPicker: View {
     @Environment(AppState.self) private var state
     @Binding var selection: [String]
+    let focused: FocusState<Bool>.Binding
+    let revealResults: () -> Void
     @State private var query = ""
     @State private var matches: [String] = []
     @State private var message: String?
@@ -356,17 +605,24 @@ private struct BrandPicker: View {
                         Text(name).multilineTextAlignment(.leading)
                         Spacer()
                         Image(systemName: "minus.circle")
-                    }.frame(minHeight: 44)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Remove \(name)")
             }
             if selection.count < 20 {
                 TextField("Search brands", text: $query)
+                    .focused(focused)
+                    .submitLabel(.done)
+                    .onSubmit { focused.wrappedValue = false }
                     .autocorrectionDisabled()
+                    .id("brandSearch")
+                    .onChange(of: matches) { _, results in
+                        if focused.wrappedValue && !results.isEmpty { revealResults() }
+                    }
                     .onChange(of: query) { _, value in
                         if value.count > 64 { query = String(value.prefix(64)) }
                     }
                     .padding(14)
-                    .background(QuenyaTheme.webSurface2, in: RoundedRectangle(cornerRadius: 12))
+                    .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 12))
                     .task(id: "\(retry)-\(query)") {
                         matches = []
                         failed = false
@@ -396,6 +652,7 @@ private struct BrandPicker: View {
                 }
                 ForEach(matches, id: \.self) { name in
                     Button {
+                        focused.wrappedValue = false
                         if !selection.contains(name) { selection.append(name) }
                         query = ""
                         matches = []
@@ -404,7 +661,7 @@ private struct BrandPicker: View {
                             Text(name)
                             Spacer()
                             Image(systemName: "plus")
-                        }.frame(minHeight: 44)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Add \(name)")
                 }
             }

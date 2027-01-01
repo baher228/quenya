@@ -64,7 +64,21 @@ CREATE TABLE IF NOT EXISTS member_photos (
 );
 """
 
-SCHEMA = WARDROBE_SCHEMA + MEMBER_SCHEMA + ORDER_SCHEMA + GALLERY_SCHEMA + USAGE_SCHEMA + """
+SUGGESTION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS listing_suggestions (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, item_id TEXT NOT NULL,
+    note TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(owner_id, item_id)
+);
+"""
+
+SCHEMA = (
+    SUGGESTION_SCHEMA
+    + WARDROBE_SCHEMA
+    + MEMBER_SCHEMA
+    + ORDER_SCHEMA
+    + GALLERY_SCHEMA
+    + USAGE_SCHEMA
+    + """
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
     source TEXT NOT NULL,
@@ -208,6 +222,7 @@ CREATE TABLE IF NOT EXISTS waitlist (
     reviewed_at TEXT
 );
 """
+)
 _INIT_LOCK = Lock()
 _POSTGRES_INIT_ADVISORY_LOCK_KEY = 7301442001
 _INITIALIZED_DATABASES: set[str] = set()
@@ -589,8 +604,8 @@ def init_db() -> None:
                     "ranker_arm": "TEXT",
                     "deck_request_count": "INTEGER NOT NULL DEFAULT 0",
                 },
-                "swipes": {"consumed_version": "INTEGER"},
-                "outfits": {"consumed_version": "INTEGER"},
+                "swipes": {"consumed_version": "INTEGER", "hidden": "INTEGER DEFAULT 0 NOT NULL"},
+                "outfits": {"consumed_version": "INTEGER", "bookmarked": "INTEGER"},
                 "corrections": {"consumed_version": "INTEGER"},
                 "routes": {"owner_id": "TEXT"},
                 "uploads": {"consumed_version": "INTEGER", "owner_id": "TEXT"},
@@ -2649,8 +2664,12 @@ def update_outfit_pieces(outfit_id: str, piece_ids: list[str], total_gbp: float)
 def set_outfit_verdict(outfit_id: str, verdict: str, reason: str | None) -> None:
     with db_connection() as connection:
         connection.execute(
-            "UPDATE outfits SET verdict=?, reason=?, consumed_version=NULL WHERE id=?",
-            (verdict, reason, outfit_id),
+            """UPDATE outfits SET bookmarked=CASE
+                 WHEN ?='like' THEN 1
+                 WHEN bookmarked IS NULL AND verdict='like' THEN 1
+                 ELSE bookmarked END,
+               verdict=?, reason=?, consumed_version=NULL WHERE id=?""",
+            (verdict, verdict, reason, outfit_id),
         )
 
 
@@ -2779,8 +2798,12 @@ def update_outfit_verdict(
             "SELECT profile_id FROM outfits WHERE id=?", (outfit_id,)
         ).fetchone()
         connection.execute(
-            "UPDATE outfits SET verdict=?, reason=?, consumed_version=NULL WHERE id=?",
-            (verdict, reason, outfit_id),
+            """UPDATE outfits SET bookmarked=CASE
+                 WHEN ?='like' THEN 1
+                 WHEN bookmarked IS NULL AND verdict='like' THEN 1
+                 ELSE bookmarked END,
+               verdict=?, reason=?, consumed_version=NULL WHERE id=?""",
+            (verdict, verdict, reason, outfit_id),
         )
         row = connection.execute("SELECT * FROM outfits WHERE id=?", (outfit_id,)).fetchone()
         if row:

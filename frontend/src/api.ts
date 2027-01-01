@@ -208,6 +208,8 @@ export const api = {
     post<{ok: boolean}>(`/api/admin/liked-outfits/${encodeURIComponent(look.id)}`, {selection: look.selection, caption}),
   adminAllowances: () => req<Record<string, {limit: number; used: number; active: number; at_limit: number}>>(
     "/api/admin/allowances", { cache: "no-store" }),
+  suggestions: () => req<{id: string; note: string; title: string | null; item_id: string; source_url: string | null; created_at: string}[]>("/api/admin/listing-suggestions", {cache: "no-store"}),
+  closeSuggestion: (id: string) => post<{ok: boolean}>('/api/admin/listing-suggestions/' + encodeURIComponent(id) + '/close', {}),
   adminTestOrders: () => req<{ orders: TestOrder[] }>("/api/admin/test-orders", { cache: "no-store" }),
   updateTestOrder: (id: string, request: StaffRequest) =>
     post<TestOrder>(`/api/admin/test-orders/${encodeURIComponent(id)}/actions`, request),

@@ -28,6 +28,9 @@ class ProfileBrief(StrictModel):
     looking_for: LookingFor
     pieces: list[Slot] = Field(default_factory=list)
     include_shoes: bool = True
+    season: Literal["any", "spring", "summer", "autumn", "winter"] = "any"
+    outerwear: Literal["auto", "required", "none"] = "auto"
+    bottoms: Literal["any", "trousers", "shorts"] = "any"
     gender: BriefGender
     condition: BriefCondition
     niche: float = Field(ge=0, le=1)
@@ -152,6 +155,7 @@ class VerdictRequest(StrictModel):
 class CheckoutRequest(StrictModel):
     outfit_id: str = Field(min_length=1)
     board_id: str | None = Field(default=None, min_length=1)
+    repeat_of: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class LiveSearchRequest(StrictModel):

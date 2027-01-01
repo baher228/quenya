@@ -225,6 +225,15 @@ final class APIClient {
         return try decoder.decode(Outfit.self, from: data)
     }
 
+    func bookmark(_ id: String, board: String, saved: Bool) async throws {
+        var url = URLComponents()
+        url.percentEncodedPath = "/api/outfits/\(escaped(id))/bookmark"
+        url.queryItems = [URLQueryItem(name: "board_id", value: board),
+                          URLQueryItem(name: "saved", value: String(saved))]
+        let response: [String: Bool] = try await put(url.string ?? url.path, body: EmptyBody())
+        guard response["bookmarked"] == saved else { throw URLError(.badServerResponse) }
+    }
+
     func verdict(
         outfitId: String,
         verdict: String,
@@ -235,6 +244,12 @@ final class APIClient {
             "/api/outfits/\(escaped(outfitId))/verdict",
             body: VerdictBody(verdict: verdict, reason: reason, boardId: boardId)
         )
+    }
+
+    func suggestCorrection(itemId: String, note: String) async throws {
+        struct Suggestion: Encodable { let itemId: String; let note: String }
+        let _: [String: Bool] = try await post("/api/account/listing-suggestions",
+                                               body: Suggestion(itemId: itemId, note: note))
     }
 
     func correctTags(itemId: String, note: String) async throws -> TagCorrectionResult {
@@ -309,15 +324,16 @@ final class APIClient {
     }
 
     func confirmTestOrder(outfitId: String, boardId: String, confirmationId: String,
-                          lines: [ApprovedPiece]) async throws -> TestOrder {
+                          lines: [ApprovedPiece], repeatOf: String? = nil) async throws -> TestOrder {
         struct Confirmation: Encodable {
             let outfitId: String
             let boardId: String
             let confirmationId: String
             let lines: [ApprovedPiece]
+            let repeatOf: String?
         }
         return try await post("/api/test-orders", body: Confirmation(
-            outfitId: outfitId, boardId: boardId, confirmationId: confirmationId, lines: lines
+            outfitId: outfitId, boardId: boardId, confirmationId: confirmationId, lines: lines, repeatOf: repeatOf
         ))
     }
 
@@ -331,8 +347,15 @@ final class APIClient {
                               body: Decision(version: order.version, lineId: lineId, action: action))
     }
 
-    func checkout(outfitId: String, boardId: String? = nil) async throws -> Checkout {
-        try await post("/api/checkout", body: CheckoutBody(outfitId: outfitId, boardId: boardId))
+    func checkout(
+        outfitId: String,
+        boardId: String? = nil,
+        repeatOf: String? = nil
+    ) async throws -> Checkout {
+        try await post(
+            "/api/checkout",
+            body: CheckoutBody(outfitId: outfitId, boardId: boardId, repeatOf: repeatOf)
+        )
     }
     func stats() async throws -> [TaskStats] { try await get("/api/model/stats") }
     func core() async throws -> CoreProfile { try await get("/api/core") }
@@ -436,7 +459,7 @@ final class APIClient {
             throw APIError(status: 0, message: "Can't reach the Quenya API.", requestIds: [])
         }
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode == 401 {
+            if http.statusCode == 401, request.value(forHTTPHeaderField: "Authorization") != nil {
                 tokenStore.clear()
                 onUnauthorized?()
             }
@@ -505,7 +528,11 @@ private struct SwapBody: Encodable { var itemId: String; var excludeIds: [String
 private struct VerdictBody: Encodable { var verdict: String; var reason: String?; var boardId: String? }
 private struct NoteBody: Encodable { var note: String }
 private struct SearchBody: Encodable { var q: String }
-private struct CheckoutBody: Encodable { var outfitId: String; var boardId: String? }
+private struct CheckoutBody: Encodable {
+    var outfitId: String
+    var boardId: String?
+    var repeatOf: String?
+}
 private struct RenameBody: Encodable { var label: String }
 
 private struct AssignUploadBody: Encodable {
@@ -590,6 +617,12 @@ private struct OwnershipChange: Encodable {
 extension APIClient {
     func wardrobe(_ section: WardrobeSection, offset: Int) async throws -> WardrobePage {
         try await get("/api/account/wardrobe?section=\(section.rawValue)&offset=\(offset)")
+    }
+
+    func changeSavedPiece(_ item: Item, restorePassFrom: String? = nil) async throws {
+        struct Change: Encodable { let itemId: String; let restorePassFrom: String? }
+        let _: [String: Bool] = try await put("/api/account/saved-piece",
+            body: Change(itemId: item.id, restorePassFrom: restorePassFrom))
     }
 
     func setOwned(_ item: Item, owned: Bool) async throws {

@@ -3,7 +3,7 @@ import SwiftUI
 struct RootTabs: View {
     @Environment(AppState.self) private var state
 
-    private var chromeBackground: Color { QuenyaTheme.webPhone }
+    private var chromeBackground: Color { QuenyaTheme.canvas }
 
     private var selection: Binding<AppTab> {
         Binding(
@@ -17,11 +17,11 @@ struct RootTabs: View {
             switch state.authPhase {
             case .loading:
                 VStack(spacing: 12) {
-                    ProgressView().tint(QuenyaTheme.sage)
+                    ProgressView().tint(QuenyaTheme.action)
                     Text("Checking your session…").foregroundStyle(QuenyaTheme.muted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(QuenyaTheme.cream.ignoresSafeArea())
+                .background(QuenyaTheme.canvas.ignoresSafeArea())
             case .signedOut:
                 InviteView()
             case .failed(let message):
@@ -32,29 +32,55 @@ struct RootTabs: View {
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(QuenyaTheme.cream.ignoresSafeArea())
+                .background(QuenyaTheme.canvas.ignoresSafeArea())
             case .signedIn:
-                signedInContent
-                    .disabled(state.switchingStyle != nil)
-                    .overlay {
-                        if let target = state.switchingStyle,
-                           state.selectedTab == .taste || state.selectedTab == .outfits {
-                            StyleSwitchStatus(name: target.label)
+                Group {
+                    if state.needsProfileSetup {
+                        if let profile = state.fitProfile {
+                            ProfileSetupView(draft: profile.details)
+                        } else if let error = state.busy.error("fit." + (state.user?.id ?? "")) {
+                            ErrorPanel(message: error) { Task { await state.refreshFit() } }
+                                .padding(24)
+                        } else {
+                            ProgressView("Checking your profile…")
                         }
+                    } else {
+                        signedInContent
+                            .disabled(state.switchingStyle != nil)
+                            .overlay {
+                                if let target = state.switchingStyle,
+                                   state.selectedTab == .taste || state.selectedTab == .outfits {
+                                    StyleSwitchStatus(name: target.label)
+                                }
+                            }
+                            .alert("Couldn’t switch styles", isPresented: Binding(
+                                get: { state.failedStyle != nil && (state.selectedTab == .taste || state.selectedTab == .outfits) },
+                                set: { if !$0 { state.failedStyle = nil } }
+                            ), presenting: state.failedStyle) { board in
+                                Button("Retry") { Task { _ = await state.activateFromStrip(board) } }
+                                Button("Cancel", role: .cancel) {}
+                            } message: { board in
+                                Text(state.busy.error("style.activate.\(board.id)") ?? "Please try again.")
+                            }
                     }
-                    .alert("Couldn’t switch styles", isPresented: Binding(
-                        get: { state.failedStyle != nil && (state.selectedTab == .taste || state.selectedTab == .outfits) },
-                        set: { if !$0 { state.failedStyle = nil } }
-                    ), presenting: state.failedStyle) { board in
-                        Button("Retry") { Task { _ = await state.activateFromStrip(board) } }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { board in
-                        Text(state.busy.error("style.activate.\(board.id)") ?? "Please try again.")
-                    }
+                }
+                .id(state.user?.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task {
+                    #if DEBUG && targetEnvironment(simulator)
+                    if AppConfig.isDemo && UserDefaults.standard.string(forKey: "QuenyaScreen") == "registration" { return }
+                    #endif
+                    await state.refreshFit()
+                }
+                .task {
+                    let owner = state.user?.id
+                    let options = try? await state.api.signInOptions()
+                    if !Task.isCancelled, state.user?.id == owner { state.loginEnabled = options?.clientId != nil }
+                }
             }
         }
         .background(chromeBackground.ignoresSafeArea())
-        .preferredColorScheme(.light)
+        .preferredColorScheme(QuenyaTheme.colorScheme)
         .sheet(item: Binding(
             get: { state.presentedSheet },
             set: { state.presentedSheet = $0 }
@@ -82,15 +108,9 @@ struct RootTabs: View {
 
     private var signedInContent: some View {
         TabView(selection: selection) {
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    BoardStrip()
-                    ProfileButton().padding(.trailing, 16)
-                }
-                BriefView()
-            }
-            .background(chromeBackground.ignoresSafeArea())
-            .destination(.brief)
+            BriefView()
+                .id(state.briefMode == .edit ? state.activeBoard?.id : nil)
+                .destination(.brief)
             swipeContent.destination(.swipe)
             OutfitsView().destination(.outfits)
             WardrobeView().id(state.user?.id).destination(.wardrobe)
@@ -102,8 +122,6 @@ struct RootTabs: View {
             await state.preloadSwipeImages()
         }
         .task(id: state.user?.id) { await state.refreshAllowances() }
-        .task(id: state.user?.id) { await state.refreshFit() }
-        .task(id: state.user?.id) { state.loginEnabled = (try? await state.api.signInOptions())?.clientId != nil }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await state.refreshAllowances() }
         }
@@ -122,16 +140,42 @@ struct RootTabs: View {
             DeckView()
                 .id(state.deckKey)
         } else {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack { H3(text: "Start with a brief."); Spacer(); ProfileButton() }
-                Text("Say what you're after first. Swipes and outfits come from it.")
-                    .foregroundStyle(QuenyaTheme.muted)
-                PillButton(title: "Write a brief", primary: true) { state.setTab(.brief) }
+            ScrollView {
+                VStack(spacing: 16) {
+                    HStack { H1(text: "Swipe"); Spacer(); ProfileButton() }
+                    Button {
+                        if state.currentBrief.text.isEmpty {
+                            state.currentBrief.text = "Brown work jacket, soft trousers, graphic tee and trail trainers"
+                        }
+                        state.setTab(.brief)
+                    } label: {
+                        VStack {
+                            SampleLook().frame(height: 240)
+                            Text(state.currentBrief.text.isEmpty ? "Use this as my starting point" : "Continue my brief")
+                                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                        }
+                    }.buttonStyle(.plain)
+                    FirstStylePrompt(message: "Describe what you like to see pieces picked for you.")
+                }
+                .padding(18)
             }
-            .padding(22)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(QuenyaTheme.cream)
+            .background(QuenyaTheme.canvas)
         }
+    }
+}
+
+struct FirstStylePrompt: View {
+    @Environment(AppState.self) private var state
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            H3(text: "Start with a style")
+            Text(message).foregroundStyle(QuenyaTheme.muted)
+            PillButton(title: "Write a brief", primary: true, fullWidth: true) { state.setTab(.brief) }
+        }
+        .padding(18)
+        .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
@@ -141,9 +185,9 @@ private struct StyleSwitchStatus: View {
 
     var body: some View {
         ZStack {
-            QuenyaTheme.webPhone.opacity(0.92).ignoresSafeArea()
+            QuenyaTheme.canvas.opacity(0.92).ignoresSafeArea()
             VStack(spacing: 14) {
-                ProgressView().tint(QuenyaTheme.webText)
+                ProgressView().tint(QuenyaTheme.ink)
                 Text("Switching to \(name)")
                     .font(.custom("Baskerville", size: 23, relativeTo: .title3))
                     .multilineTextAlignment(.center)

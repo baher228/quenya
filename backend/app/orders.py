@@ -6,7 +6,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from pydantic import Field, HttpUrl, field_validator
 
 from app import db
 from app.accounts import AdminUser, CurrentUser
@@ -34,6 +34,18 @@ class Confirm(CheckoutRequest):
 
 
 class Offer(StrictModel):
+    source: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"\S")
+    condition: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"\S")
+    image_url: HttpUrl | None = None
+    source_url: HttpUrl | None = None
+
+    @field_validator("source_url", "image_url")
+    @classmethod
+    def https_only(cls, value):
+        if value and (value.scheme != "https" or value.username or value.password):
+            raise ValueError("Use a public HTTPS URL without credentials")
+        return value
+
     title: str = Field(min_length=1, max_length=120, pattern=r"\S")
     size: str = Field(min_length=1, max_length=48, pattern=r"\S")
     price_pence: int = Field(gt=0, le=1_000_000, strict=True)
@@ -63,6 +75,19 @@ def preview(body: CheckoutRequest, board: dict) -> dict:
     ids = outfit["piece_ids"]
     if not ids or len(ids) != len(set(ids)):
         raise HTTPException(409, "Refresh the outfit before checkout")
+    existing = None
+    if board.get("owner_id") and not isinstance(body, Confirm):
+        with db.db_connection() as conn:
+            existing = _previous(conn, board["owner_id"], body.outfit_id, set(ids))
+        if existing and body.repeat_of != existing["id"]:
+            return {
+                "existing_order": existing,
+                "order_ref": existing["id"],
+                "outfit_id": body.outfit_id,
+                "total_gbp": existing["total_pence"] / 100,
+                "simulated": True,
+                "lines": [],
+            }
     raw = db.get_items_with_tags(ids)
     if len(raw) != len(ids):
         raise HTTPException(409, "A piece is missing. Refresh the outfit.")
@@ -80,6 +105,7 @@ def preview(body: CheckoutRequest, board: dict) -> dict:
         for row in checked
     ]
     return {
+        "existing_order": existing,
         "order_ref": "DEMO-PREVIEW",
         "outfit_id": body.outfit_id,
         "total_gbp": sum(pence(line["price_gbp"]) for line in lines) / 100,
@@ -98,12 +124,34 @@ def _public(order):
     }
 
 
-def _stored(owner: str, confirmation: str, request: str):
-    with db.db_connection() as conn:
-        row = conn.execute(
-            "SELECT request_json, data FROM test_orders WHERE owner_id=? AND confirmation_id=?",
-            (owner, confirmation),
-        ).fetchone()
+def _previous(conn, owner: str, outfit_id: str, item_ids: set[str]):
+    # Also recognise legacy receipts. Their immutable request holds the original
+    # selection even after an operator has replaced or refunded an item.
+    outfit_field = (
+        "request_json::jsonb ->> 'outfit_id'"
+        if isinstance(conn, db._PostgresConnection)
+        else "json_extract(request_json, '$.outfit_id')"
+    )
+    rows = conn.execute(
+        f"""SELECT request_json, data FROM test_orders
+            WHERE owner_id=? AND {outfit_field}=?
+            ORDER BY created_at DESC, id DESC""",
+        (owner, outfit_id),
+    )
+    for row in rows:
+        original = json.loads(row["request_json"])
+        if original["outfit_id"] == outfit_id and {
+            line["item_id"] for line in original["lines"]
+        } == item_ids:
+            return _public(json.loads(row["data"]))
+    return None
+
+
+def _stored(conn, owner: str, confirmation: str, request: str):
+    row = conn.execute(
+        "SELECT request_json, data FROM test_orders WHERE owner_id=? AND confirmation_id=?",
+        (owner, confirmation),
+    ).fetchone()
     if row:
         if row["request_json"] != request:
             raise HTTPException(409, "Confirmation already used for another selection")
@@ -116,8 +164,9 @@ def confirm(body: Confirm, user: CurrentUser):
 
     owner = user["id"]
     key = str(body.confirmation_id)
-    request = body.model_dump_json()
-    saved = _stored(owner, key, request)
+    request = body.model_dump_json(exclude={"repeat_of"} if body.repeat_of is None else set())
+    with db.db_connection() as conn:
+        saved = _stored(conn, owner, key, request)
     if saved:
         return saved
     board = _board_profile(body.board_id)
@@ -154,13 +203,28 @@ def confirm(body: Confirm, user: CurrentUser):
         ],
     }
     with db.db_connection() as conn:
+        # Two devices can send different confirmation IDs for one selection.
+        # Serialize only the final check and insert, never the inventory probe.
+        if isinstance(conn, db._PostgresConnection):
+            conn.execute("SELECT id FROM outfits WHERE id=? FOR UPDATE", (body.outfit_id,))
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+        saved = _stored(conn, owner, key, request)
+        if saved:
+            return saved
+        prior = _previous(conn, owner, body.outfit_id, {line.item_id for line in body.lines})
+        if (prior["id"] if prior else None) != body.repeat_of:
+            raise HTTPException(
+                409,
+                "Order history changed. Review the existing order before repeating.",
+            )
         conn.execute(
             """INSERT INTO test_orders
                (id, owner_id, confirmation_id, request_json, created_at, version, data)
                VALUES (?,?,?,?,?,1,?) ON CONFLICT(owner_id, confirmation_id) DO NOTHING""",
             (order["id"], owner, key, request, now, json.dumps(order)),
         )
-    return _stored(owner, key, request)
+        return _stored(conn, owner, key, request)
 
 
 @router.get("/api/test-orders")
@@ -214,11 +278,13 @@ def _transition(order: dict, body: Action, staff: bool) -> None:
         "actor": "staff" if staff else "tester",
     }
     if body.replacement:
-        line["replacement"] = body.replacement.model_dump()
+        line["replacement"] = body.replacement.model_dump(mode="json", exclude_none=True)
         event["replacement"] = line["replacement"]
     elif body.action == "accept":
-        line.update(line.pop("replacement"))
-        line["source"] = "Simulated replacement"
+        original = line["title"]
+        offer = line.pop("replacement")
+        line.update(offer)
+        line["source"] = offer.get("source", "Simulated replacement")
     elif body.action in {"refund", "unavailable"}:
         line.pop("replacement", None)
     elif body.action == "dispatch":
@@ -229,6 +295,8 @@ def _transition(order: dict, body: Action, staff: bool) -> None:
         x["price_pence"] for x in order["lines"] if x["status"] != "refunded"
     )
     event["message"] = f"{line['title']} · {line['status'].replace('_', ' ')}"
+    if body.action == "accept":
+        event["message"] = f"Accepted {line['title']} in place of {original}"
     event["total_pence"] = order["total_pence"]
     order["history"].append(event)
 

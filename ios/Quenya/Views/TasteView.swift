@@ -1,5 +1,13 @@
 import SwiftUI
 
+// Older profiles store signed scores, newer ones may store magnitudes.
+func tastePreferences(likes: [String: Double], avoids: [String: Double]) -> [(String, Double)] {
+    let entries = likes.merging(avoids.mapValues { -abs($0) }) { _, avoid in avoid }
+    return uniqueTasteEntries(entries.filter { $0.value != 0 }.sorted {
+        $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+    })
+}
+
 struct TasteView: View {
     @Environment(AppState.self) private var state
 
@@ -7,8 +15,7 @@ struct TasteView: View {
 
     private var bars: [(String, Double)] {
         guard let profile else { return [] }
-        return (Array(profile.likes) + Array(profile.avoids.mapValues { -$0 }))
-            .sorted { $0.value > $1.value }
+        return tastePreferences(likes: profile.likes, avoids: profile.avoids)
     }
 
     private var shownBars: [(String, Double)] {
@@ -23,20 +30,25 @@ struct TasteView: View {
                         .font(.custom("Baskerville", size: 42, relativeTo: .largeTitle))
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button("Edit") { state.setTab(.brief) }
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 18).frame(minHeight: 44)
-                        .overlay(Capsule().stroke(QuenyaTheme.webLine2))
-                        .accessibilityHint("Edit your style brief")
+                    if state.activeBoard != nil {
+                        Button(state.briefMode == .new ? "Draft" : "Edit") { state.setTab(.brief) }
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 18).frame(minHeight: 44)
+                            .overlay(Capsule().stroke(QuenyaTheme.border))
+                            .accessibilityHint(state.briefMode == .new ? "Resume your new style" : "Edit your style brief")
+                    }
                     ProfileButton()
                 }
-                styleHeader
+                if state.activeBoard != nil { styleHeader }
+                else {
+                    FirstStylePrompt(message: "Your brief and swipes shape the colours, cuts and brands you’ll see here.")
+                }
                 if state.updating {
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
+                        ProgressView().controlSize(.small).tint(QuenyaTheme.action)
                         Text("Updating your taste…")
-                            .font(.system(size: 12))
-                            .foregroundStyle(QuenyaTheme.webMuted)
+                            .font(.footnote)
+                            .foregroundStyle(QuenyaTheme.muted)
                     }
                 }
                 if let error = state.tasteUpdateError {
@@ -47,12 +59,10 @@ struct TasteView: View {
                     )
                 }
                 if state.refreshingTaste && profile == nil { LoadingLabel(title: "Loading your profile") }
-                else if profile == nil, state.activeBoard != nil {
+                else if state.taste == nil, state.activeBoard != nil {
                     ErrorPanel(message: "Couldn’t load this style.") { Task { _ = await state.refreshTaste() } }
-                } else if profile == nil {
-                    PillButton(title: "Write your first brief", primary: true) { state.setTab(.brief) }
                 }
-                if let profile {
+                if let profile, state.activeBoard != nil {
                     if !profile.palette.isEmpty {
                         HStack(spacing: 0) {
                             ForEach(Array(profile.palette.enumerated()), id: \.offset) { _, name in
@@ -68,8 +78,11 @@ struct TasteView: View {
                         if let fit = shownBars.first(where: { $0.0.lowercased().contains("fit") && $0.1 > 0 }) {
                             detail("Fit", pretty(fit.0))
                         }
-                        detail("Shopping", profile.conditionPreference == "both" ? "New & secondhand" : pretty(profile.conditionPreference))
+                        detail("Condition", profile.conditionPreference == "both" ? "New & secondhand" : pretty(profile.conditionPreference))
                         if let brief = state.activeBoard?.brief {
+                            if !brief.shoppingPreferences.isEmpty {
+                                detail("Shopping for", brief.shoppingPreferences.joined(separator: " · "))
+                            }
                             if !brief.preferredBrands.isEmpty {
                                 detail("Brands", brief.preferredBrands.joined(separator: ", "))
                             }
@@ -80,15 +93,15 @@ struct TasteView: View {
 
                     if let core = state.taste?.core,
                        !core.rules.isEmpty || !core.likes.isEmpty || !core.avoids.isEmpty || !core.palette.isEmpty {
-                        panel("Across your boards") {
+                        panel("Across your styles") {
                             if !core.rules.isEmpty {
                                 ForEach(core.rules) { rule in
                                     Text("\(gbpText(rule.rule)) · \(rule.boards.joined(separator: ", "))")
-                                        .font(.system(size: 12)).foregroundStyle(QuenyaTheme.softInk)
+                                        .font(.footnote).foregroundStyle(QuenyaTheme.softInk)
                                 }
                             }
                             FlowLayout(spacing: 7) {
-                                ForEach(uniqueTasteEntries(Array(core.likes) + core.avoids.mapValues { -$0 }, limit: 8), id: \.0) { key, value in
+                                ForEach(tastePreferences(likes: core.likes, avoids: core.avoids).prefix(8), id: \.0) { key, value in
                                     Text("\(value > 0 ? "+" : "−") \(pretty(key))").font(.footnote)
                                 }
                                 ForEach(core.palette, id: \.self) { colour in
@@ -120,8 +133,8 @@ struct TasteView: View {
                             }
                         }
                     }
-                } else if state.taste != nil {
-                    Text("No profile yet. Start with a brief.")
+                } else if state.activeBoard != nil && state.taste != nil && !state.refreshingTaste {
+                    Text("For example, you might prefer relaxed cuts and muted colours. Swipe to discover your own preferences.")
                         .font(.system(size: 14)).foregroundStyle(QuenyaTheme.muted)
                 }
 
@@ -132,12 +145,12 @@ struct TasteView: View {
                                 Text("Update \(entry.version)").font(.subheadline.weight(.medium))
                                 let changes = entry.changes ?? entry.profile?.changes ?? []
                                 if changes.isEmpty {
-                                    Text("First read of your brief.")
-                                        .font(.system(size: 12)).foregroundStyle(QuenyaTheme.muted)
+                                    Text(entry.id == history.first?.id ? "First read of your brief." : "No changes to your preferences.")
+                                        .font(.footnote).foregroundStyle(QuenyaTheme.muted)
                                 } else {
                                     ForEach(Array(changes.enumerated()), id: \.offset) { _, change in
                                         Text(gbpText(change))
-                                            .font(.system(size: 12)).foregroundStyle(QuenyaTheme.softInk)
+                                            .font(.footnote).foregroundStyle(QuenyaTheme.softInk)
                                     }
                                 }
                             }
@@ -151,9 +164,9 @@ struct TasteView: View {
             .quenyaPage()
             .padding(18)
         }
-        .background(QuenyaTheme.cream)
+        .background(QuenyaTheme.canvas)
         .refreshable { await refresh() }
-        .task { if state.taste == nil && !state.refreshingTaste { await refresh() } }
+        .task { if state.activeBoard != nil && state.taste == nil && !state.refreshingTaste { await refresh() } }
     }
 
     private var styleHeader: some View {
@@ -164,23 +177,29 @@ struct TasteView: View {
                 }
                 if state.canCreateStyle { Button("New style") { state.startNewStyle() } }
             } label: {
-                Text(state.activeBoard?.label ?? "Your style")
-                    .font(.custom("Baskerville", size: 46, relativeTo: .largeTitle))
-                    .tracking(-1.8)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Text(state.activeBoard?.label ?? "Your style")
+                        .font(.custom("Baskerville", size: 46, relativeTo: .largeTitle))
+                        .tracking(-1.8)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.down").font(.footnote.bold())
+                        .foregroundStyle(QuenyaTheme.action).accessibilityHidden(true)
+                }
             }
             .buttonStyle(.plain)
             .accessibilityHint("Choose a style")
 
             if let profile {
+                Text("Learned from your brief and feedback. Edit your brief to change your requirements.")
+                    .font(.footnote).foregroundStyle(QuenyaTheme.softInk)
                 Text(gbpText(profile.summary))
                     .font(.custom("Baskerville", size: 23, relativeTo: .title2))
                     .tracking(-0.55)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .foregroundStyle(.black)
+        .foregroundStyle(QuenyaTheme.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 23)
         .padding(.top, 74)
@@ -216,10 +235,11 @@ struct TasteView: View {
         }
         .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 17))
+        .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 17))
     }
 
     private func refresh() async {
+        guard state.activeBoard != nil else { return }
         await state.refreshTaste()
     }
 }

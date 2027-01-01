@@ -27,8 +27,11 @@ def test_fit_and_photos_are_private(client):
     _, b = session()
     path = "/api/account/fit"
     assert client.get(path).status_code == 401
+    assert client.get(path, headers=a).json()["profile_saved"] is False
     assert client.put(path, headers=a, json={"height": 300}).status_code == 422
     assert client.put(path, headers=a, json={"height": 181, "tops": "M"}).is_success
+    assert client.get(path, headers=a).json()["profile_saved"] is True
+    assert client.get(path, headers=b).json()["profile_saved"] is False
     assert client.get(path, headers=b).json()["details"]["height"] is None
     assert client.get(path, headers=a).json()["details"]["height"] == 181
     url = "/api/account/photos/front"
@@ -67,7 +70,10 @@ def test_registration_policy_and_linking(client, monkeypatch):
     cfg["open_signup"] = True
     assert client.post(exchange, json=payload).status_code == 403
     subject = str(uuid.uuid4())
+    login = {**payload, "sign_in_only": True}
+    assert client.post(exchange, json=login).status_code == 403
     new = client.post(exchange, json=payload).json()
+    assert client.post(exchange, json=login).json()["user"]["id"] == new["user"]["id"]
     assert new["user"]["role"] == "tester"
     assert accounts.user_for_session(new["token"])["id"] == new["user"]["id"]
     assert client.post(exchange, json=payload).json()["user"] == new["user"]
@@ -223,6 +229,16 @@ def test_wardrobe_is_private_and_keeps_ownership_separate(client):
     ).is_success
     assert not fetch("owned")["owned_ids"]
     assert [o["id"] for o in fetch("outfits")["outfits"]] == ["like"]
+    # A legacy like survives feedback. Explicit unsave never erases feedback.
+    db.update_outfit_verdict("like", "reject", "Too generic")
+    assert fetch("outfits")["outfits"][0]["bookmarked"] is True
+    bookmark = "/api/outfits/like/bookmark?board_id=one&saved="
+    assert client.put(bookmark + "false", headers=b).status_code in (403, 404)
+    for saved in (False, False, True):
+        result = client.put(bookmark + str(saved).lower(), headers=a)
+        assert result.json() == {"bookmarked": saved}
+        assert bool(fetch("outfits")["outfits"]) == saved
+        assert db.get_outfit("like")["reason"] == "Too generic"
     payload = {"item_id": "kept", "owned": True}
     assert client.put(url, headers=b, json=payload).status_code == 404
     for _ in range(2):
@@ -232,6 +248,50 @@ def test_wardrobe_is_private_and_keeps_ownership_separate(client):
     assert not fetch("saved", b)["items"]
     assert not fetch("owned", b)["items"]
     assert not fetch("outfits", b)["outfits"]
+    url_saved = "/api/account/saved-piece"
+    restore = {"item_id": "passed", "restore_pass_from": "two"}
+    assert client.put(url_saved, headers=b, json=restore).status_code == 404
+    assert client.put(url_saved, headers=a, json=restore).is_success
+    assert client.put(url_saved, headers=a, json={"item_id": "kept"}).is_success
+    assert [i["id"] for i in fetch("saved")["items"]] == ["passed"]
+    assert [i["id"] for i in fetch("owned")["items"]] == ["kept"]
     assert client.put(url, headers=a, json={**payload, "owned": False}).is_success
     assert not fetch("owned")["items"]
     assert fetch("saved")["items"]
+
+
+def test_listing_suggestions_are_moderated(client):
+    owner, tester = session()
+    _, invite = accounts.create_user("Reviewer", "admin")
+    admin = {"Authorization": "Bearer " + accounts.redeem_invite(invite)}
+    with db.db_connection() as conn:
+        conn.execute(
+            "INSERT INTO items (id,source,source_url,title,image_url,fetched_at) "
+            "VALUES ('j', 'retail', 'https://example.org/j', 'Jacket', '', ?)",
+            (db.now_iso(),),
+        )
+    inbox = "/api/admin/listing-suggestions"
+    submit = "/api/account/listing-suggestions"
+    assert client.get(inbox, headers=tester).status_code == 403
+    assert (
+        client.post(
+            "/api/items/j/correct-tags",
+            headers=tester,
+            json={"note": "Blue"},
+        ).status_code
+        == 403
+    )
+    assert client.post(submit, headers=tester, json={"item_id":"j","note":" "}).status_code == 422
+    for note in ["Navy", "Indigo"]:
+        assert client.post(submit, headers=tester, json={"item_id":"j","note":note}).is_success
+        row, = client.get(inbox, headers=admin).json()
+        assert row["note"] == note and "owner_id" not in row
+        assert db.get_item("j")["tags_json"] is None
+        if note == "Navy":
+            old_id = row["id"]
+    assert client.post(f"{inbox}/{old_id}/close", headers=admin).is_success
+    assert client.get(inbox, headers=admin).json() == [row]
+    close = f"{inbox}/{row['id']}/close"
+    assert client.post(close, headers=tester).status_code == 403
+    assert client.post(close, headers=admin).is_success
+    assert client.get(inbox, headers=admin).json() == []

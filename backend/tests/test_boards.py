@@ -63,6 +63,38 @@ def test_label_from_brief(text, expected):
     assert phase2_api._label_from_brief(text) == expected
 
 
+@pytest.mark.parametrize(
+    ("bookmarked", "verdict", "expected"),
+    [(0, "like", False), (1, "reject", True)],
+)
+def test_refresh_look_preserves_explicit_bookmark_state(monkeypatch, bookmarked, verdict, expected):
+    outfit = {
+        "id": "look",
+        "profile_id": "board",
+        "piece_ids": ["piece"],
+        "title": "Look",
+        "mood": "Calm",
+        "why": "A test look",
+        "verdict": verdict,
+        "bookmarked": bookmarked,
+    }
+    item = {"id": "piece", "title": "Jacket", "price_gbp": 30, "source": "fixture"}
+    monkeypatch.setattr(phase2_api.db, "get_outfit", lambda _outfit_id: outfit)
+    monkeypatch.setattr(phase2_api, "_board_profile", lambda _board_id: {"brief": _brief()})
+    monkeypatch.setattr(
+        phase2_api.db,
+        "get_items_with_tags",
+        lambda _item_ids: {"piece": item},
+    )
+    monkeypatch.setattr(phase2_api, "verify_items", lambda items, _brief: items)
+    monkeypatch.setattr(phase2_api.look_preview, "available", lambda _pieces: True)
+    monkeypatch.setattr(phase2_api, "_public_item", lambda piece: piece)
+
+    refreshed = phase2_api._refresh_look("look")
+
+    assert refreshed["bookmarked"] is expected
+
+
 def _profile(**overrides):
     return {
         "summary": "A practical style",
@@ -399,7 +431,8 @@ def test_update_board_brief_updates_only_target_board(monkeypatch, tmp_path):
         ),
     )
     updated_brief = ProfileBrief.model_validate(
-        _brief(text="A sharper city wardrobe")
+        _brief(text="A sharper city wardrobe", season="autumn", outerwear="required",
+               bottoms="trousers")
     )
     result = phase2_api.update_board_brief(
         "a", BoardBriefRequest(brief=updated_brief), phase2_api.BackgroundTasks()
@@ -409,7 +442,11 @@ def test_update_board_brief_updates_only_target_board(monkeypatch, tmp_path):
     assert result["route"] is None
     assert result["version"] == 2
     assert result["request_id"] == "mreq-update"
-    assert db.get_profile("a")["brief"]["text"] == "A sharper city wardrobe"
+    stored = db.get_profile("a")["brief"]
+    assert stored["text"] == "A sharper city wardrobe"
+    assert stored["season"] == "autumn"
+    assert stored["outerwear"] == "required"
+    assert stored["bottoms"] == "trousers"
     assert db.get_profile("a")["brief"]["style_refs"] == ["roadman"]
     assert db.active_profile()["id"] == "a"
     assert db.latest_taste("a")["version"] == 2

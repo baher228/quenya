@@ -45,7 +45,6 @@ struct ToastMessage: Identifiable {
     let id = UUID()
     let title: String
     let lines: [String]
-    var isTaste: Bool
 }
 
 private struct VerdictAttempt {
@@ -96,6 +95,20 @@ final class AppState {
     var fitProfile: FitProfile?
     var loginEnabled = false
 
+    var needsProfileSetup: Bool {
+        user?.role == "tester" && boards.isEmpty && fitProfile?.hasSavedProfile != true
+    }
+
+    func completeProfile(_ details: FitDetails) async {
+        guard needsProfileSetup, fitProfile != nil, let owner = user?.id else { return }
+        await busy.run("setup." + owner) {
+            let result = try await self.api.saveFit(details)
+            guard self.user?.id == owner, self.needsProfileSetup else { return }
+            self.selectedTab = .brief
+            self.updateFitDetails(result)
+        }
+    }
+
     private var newBrief: Brief {
         var brief = Brief.default
         brief.text = ""
@@ -107,9 +120,9 @@ final class AppState {
         guard let fit = fitProfile?.details else { return sizes }
         var result = sizes
         let defaults = Brief.default.sizes
-        if result.tops == defaults.tops, !fit.tops.isEmpty { result.tops = fit.tops }
-        if result.waist == defaults.waist, !fit.waist.isEmpty { result.waist = fit.waist }
-        if result.shoes == defaults.shoes, !fit.shoes.isEmpty { result.shoes = fit.shoes }
+        if result.tops == defaults.tops || result.tops.isEmpty { result.tops = fit.tops }
+        if result.waist == defaults.waist || result.waist.isEmpty { result.waist = fit.waist }
+        if result.shoes == defaults.shoes || result.shoes.isEmpty { result.shoes = fit.shoes }
         return result
     }
 
@@ -128,6 +141,7 @@ final class AppState {
 
     func updateFitDetails(_ details: FitDetails) {
         fitProfile?.details = details
+        fitProfile?.profileSaved = true
         if briefMode == .new { currentBrief.sizes = sizesWithFitDefaults(currentBrief.sizes) }
     }
     var boards: [Board] = []
@@ -296,13 +310,20 @@ final class AppState {
                 cache.activate(userId: refreshedUser.id)
             }
             user = refreshedUser
-            authPhase = .signedIn
             let boardsRefreshed = await refreshBoards()
-            guard !Task.isCancelled, launchID == requestID else { return }
+            guard !Task.isCancelled, launchID == requestID, user?.id == refreshedUser.id else { return }
+            guard boardsRefreshed || cachedSession?.userId == refreshedUser.id else {
+                authPhase = .failed("Couldn’t load your styles. Please try again.")
+                return
+            }
+            // A cached session can already be editing a second style during refresh.
+            if authPhase != .signedIn || briefMode == .edit || cachedSession?.boards.isEmpty == true {
+                syncBriefWithActiveBoard()
+            }
+            authPhase = .signedIn
             if let styleId = activeBoard?.id { startDeckFetch(for: styleId) }
             let tasteRefreshed = await refreshTaste()
             guard !Task.isCancelled, launchID == requestID else { return }
-            syncBriefWithActiveBoard()
             if boardsRefreshed && tasteRefreshed { saveSessionSnapshot() }
         } catch is CancellationError {
             return
@@ -331,7 +352,12 @@ final class AppState {
             authPhase = .signedOut("Paste a valid invite link or token.")
             return
         }
-        await authenticate { try await self.api.invite(token) }
+        await authenticate {
+            do { return try await self.api.invite(token) }
+            catch let error as APIError where [401, 403, 410].contains(error.status) {
+                throw APIError(status: error.status, message: "This invite couldn’t be verified. Check the code or request a new invite.", requestIds: [])
+            }
+        }
     }
 
     func authenticate(_ login: @escaping () async throws -> AuthResult) async {
@@ -349,15 +375,17 @@ final class AppState {
             }
             self.user = redeemedUser
             self.cache.activate(userId: redeemedUser.id)
+            guard await self.refreshBoards(), self.user?.id == redeemedUser.id else {
+                throw APIError(status: 0, message: "Couldn’t load your styles. Please try again.", requestIds: [])
+            }
+            self.syncBriefWithActiveBoard()
             self.authPhase = .signedIn
-            let boardsRefreshed = await self.refreshBoards()
             if let styleId = self.activeBoard?.id {
                 self.picking = false
                 self.startDeckFetch(for: styleId)
             }
             let tasteRefreshed = await self.refreshTaste()
-            self.syncBriefWithActiveBoard()
-            if boardsRefreshed && tasteRefreshed { self.saveSessionSnapshot() }
+            if tasteRefreshed { self.saveSessionSnapshot() }
         }
         if !completed {
             // An invite can be single-use. Keep a redeemed session on a transient /me failure.
@@ -460,17 +488,15 @@ final class AppState {
     func setTab(_ tab: AppTab) {
         if tab == .swipe, activeBoard != nil { picking = false }
         selectedTab = tab
-        if tab == .brief, let board = activeBoard {
-            briefMode = .edit
-            currentBrief = board.brief.merged()
-        } else if tab == .brief {
-            briefMode = .new
-            currentBrief = newBrief
+        // A tab round trip must keep the SwiftUI editor (including selected photos) alive.
+        if tab == .brief, activeBoard == nil, briefMode == .edit {
+            syncBriefWithActiveBoard()
         }
     }
 
     func startNewStyle() {
         guard canCreateStyle else { return }
+        briefError = nil
         briefMode = .new
         currentBrief = newBrief
         selectedTab = .brief
@@ -482,7 +508,7 @@ final class AppState {
         failedStyle = nil
         for key in busy.errors.keys where key.hasPrefix("style.activate.") { busy.clearError(key) }
         guard activeBoard?.id != target.id else {
-            if briefMode == .new { currentBrief = target.brief.merged() }
+            if selectedTab == .brief && briefMode == .new { currentBrief = target.brief.merged() }
             return true
         }
 
@@ -514,7 +540,10 @@ final class AppState {
         taste = nil
         tasteUpdateError = nil
         toast = nil
-        currentBrief = selected.brief.merged()
+        if briefMode == .edit || selectedTab == .brief {
+            currentBrief = selected.brief.merged()
+            briefError = nil
+        }
         boardChanged(refreshList: false)
         saveSessionSnapshot()
         return true
@@ -525,8 +554,19 @@ final class AppState {
         guard await activate(board) else { return false }
         if wasOnBrief {
             selectedTab = .brief
+            briefError = nil
             briefMode = .edit
         }
+        return true
+    }
+
+    func editBrief(for board: Board, discardingNewDraft: Bool = false) async -> Bool {
+        guard briefMode != .new || discardingNewDraft else { return false }
+        guard await activate(board) else { return false }
+        currentBrief = activeBoard?.brief.merged() ?? board.brief.merged()
+        briefMode = .edit
+        briefError = nil
+        selectedTab = .brief
         return true
     }
 
@@ -549,7 +589,7 @@ final class AppState {
                 result = try await self.api.updateBrief(boardId: board.id, brief: brief)
                 self.cancelDeckFetch()
                 self.cache.invalidate(board.id)
-                self.announce(result.taste)
+                self.refreshAfterTasteUpdate(result.taste)
             } else {
                 result = try await self.api.createProfile(brief, newBoard: true)
             }
@@ -787,7 +827,7 @@ final class AppState {
             do {
                 let result = try await self.api.updateTaste(boardId: requestStyleId)
                 guard self.cache.userId == requestUserId, self.activeBoard?.id == requestStyleId else { return }
-                self.announce(result, styleId: requestStyleId)
+                self.refreshAfterTasteUpdate(result, styleId: requestStyleId)
             }
             catch let error as APIError where error.status == 409 { }
             catch { throw error }
@@ -798,21 +838,18 @@ final class AppState {
         updating = false
     }
 
-    func announce(_ version: TasteVersion?, styleId: String? = nil) {
-        guard let version else { return }
+    private func refreshAfterTasteUpdate(_ version: TasteVersion?, styleId: String? = nil) {
+        guard version != nil else { return }
         let requestStyleId = styleId ?? activeBoard?.id
-        let changes = Array((version.changes ?? version.profile.changes).prefix(3))
-        toast = ToastMessage(title: "Taste v\(version.version)", lines: changes, isTaste: true)
         Task {
             async let tasteTask = refreshTaste(styleId: requestStyleId)
             async let boardsTask = refreshBoards()
             _ = await (tasteTask, boardsTask)
         }
-        dismissToastLater(id: toast?.id)
     }
 
     func showToast(_ title: String, lines: [String] = []) {
-        toast = ToastMessage(title: title, lines: lines, isTaste: false)
+        toast = ToastMessage(title: title, lines: lines)
         dismissToastLater(id: toast?.id)
     }
 
@@ -1044,6 +1081,19 @@ final class AppState {
         }
     }
 
+    func setBookmark(_ outfit: Outfit, saved: Bool, styleId: String) async {
+        let owner = user?.id
+        let key = "bookmark.\(outfit.id)"
+        await busy.run(key) {
+            try await self.api.bookmark(outfit.id, board: styleId, saved: saved)
+            guard owner == self.user?.id else { return }
+            var updated = outfit
+            updated.bookmarked = saved
+            self.replace(outfit, with: updated, styleId: styleId)
+            self.showToast(saved ? "Saved to Wardrobe" : "Removed from saved outfits")
+        }
+    }
+
     @discardableResult
     func verdict(_ outfit: Outfit, like: Bool, reason: String? = nil, styleId: String? = nil) async -> Bool {
         guard let styleId = styleId ?? activeBoard?.id else { return false }
@@ -1065,7 +1115,7 @@ final class AppState {
             updated.verdict = like ? "like" : "reject"
             if !like { updated.reason = reason }
             self.replace(outfit, with: updated, styleId: styleId)
-            if self.activeBoard?.id == styleId { self.announce(result.taste) }
+            if self.activeBoard?.id == styleId { self.refreshAfterTasteUpdate(result.taste) }
         }
     }
 
@@ -1076,15 +1126,16 @@ final class AppState {
     }
 
     func upload(_ jpeg: Data, boardId: String? = nil) async throws {
-        let result = try await api.upload(jpegData: jpeg)
+        var result = try await api.upload(jpegData: jpeg)
         if result.pending {
             if let boardId {
                 await assignPhoto(result, boardId: boardId)
             } else {
+                result.localPreview = jpeg
                 presentedSheet = .photo(result)
             }
         } else {
-            announce(result.taste)
+            refreshAfterTasteUpdate(result.taste)
         }
     }
 
@@ -1094,14 +1145,14 @@ final class AppState {
             let result = try await self.api.assignUpload(uploadId: upload.uploadId, boardId: boardId, label: label)
             if self.activeBoard?.id != result.board.id { self.boardChanged() }
             else { await self.refreshBoards() }
-            self.announce(result.taste)
+            self.refreshAfterTasteUpdate(result.taste)
             self.presentedSheet = nil
         }
     }
 
     func correctTags(item: Item, note: String) async throws -> TagCorrectionResult {
         let result = try await api.correctTags(itemId: item.id, note: note)
-        announce(result.taste)
+        refreshAfterTasteUpdate(result.taste)
         return result
     }
 

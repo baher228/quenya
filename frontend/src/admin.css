@@ -261,3 +261,10 @@
   .admin-stage .admin-header-actions .btn.sm { padding-inline: 7px; font-size: 12px; }
   .admin-stage .admin-search { padding-inline: 10px; }
 }
+
+.suggestions-view .order-intro { flex-wrap: wrap; gap: 16px; }
+.suggestions-view .order-intro > div { flex: 1 1 320px; }
+.suggestions-view .order-intro button { flex-shrink: 0; }
+.suggestions-view .order-detail { padding: 20px; margin-bottom: 16px; overflow-wrap: anywhere; }
+.suggestions-view .order-detail p { margin: 14px 0; }
+.suggestions-view .order-actions { justify-content: space-between; align-items: center; }

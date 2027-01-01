@@ -12,7 +12,7 @@ struct StylePickerView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack { H1(text: "Which style today?"); Spacer(); ProfileButton() }
+                HStack { H1(text: "Choose a style"); Spacer(); ProfileButton() }
                 if state.boards.isEmpty {
                     Text("Start with a brief.")
                         .font(.system(size: 15))
@@ -33,16 +33,17 @@ struct StylePickerView: View {
                                         Text(board.label)
                                             .font(.system(size: 17, weight: .semibold))
                                             .foregroundStyle(QuenyaTheme.ink)
-                                        Text("\(board.context) · \(board.counts.swipes) swiped")
+                                        Text([board.brief.season == "any" ? "Any season" : board.brief.season.capitalized, gbp(board.brief.budgetGbp), board.counts.swipes == 1 ? "1 swipe" : "\(board.counts.swipes) swipes"].filter { !$0.isEmpty }.joined(separator: " · "))
                                             .font(.footnote)
                                             .foregroundStyle(QuenyaTheme.muted)
                                     }
                                     Spacer()
                                     if state.busy.isBusy(key) {
-                                        ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
+                                        ProgressView().controlSize(.small).tint(QuenyaTheme.action)
                                     } else {
-                                        Image(systemName: "arrow.right")
-                                            .foregroundStyle(QuenyaTheme.rust)
+                                        Image(systemName: board.active ? "checkmark" : "chevron.right")
+                                            .accessibilityHidden(true)
+                                            .foregroundStyle(QuenyaTheme.accent)
                                     }
                                 }
                                 .padding(.vertical, 17)
@@ -50,7 +51,7 @@ struct StylePickerView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .disabled(activating && !state.busy.isBusy(key))
+                            .disabled(activating)
                             .accessibilityLabel(state.busy.isBusy(key) ? "Switching to \(board.label)" : board.label)
                             .accessibilityAddTraits(board.active ? .isSelected : [])
                             .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
@@ -66,7 +67,7 @@ struct StylePickerView: View {
                                         Text("Write a brief").font(.footnote).foregroundStyle(QuenyaTheme.muted)
                                     }
                                     Spacer()
-                                    Image(systemName: "plus").foregroundStyle(QuenyaTheme.rust)
+                                    Image(systemName: "plus").foregroundStyle(QuenyaTheme.accent)
                                 }
                                 .padding(16)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,36 +76,12 @@ struct StylePickerView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .background(QuenyaTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                    .background(QuenyaTheme.inset, in: RoundedRectangle(cornerRadius: 20))
                     if let board = state.boards.first(where: { state.busy.error("style.activate.\($0.id)") != nil }),
                        let error = state.busy.error("style.activate.\(board.id)") {
                         ErrorPanel(message: error) { Task { await state.selectBoardForSwipe(board) } }
                     }
                 }
-                Button {
-                    tapCount += 1
-                    Task { await state.signOut() }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("Sign out").foregroundStyle(QuenyaTheme.ink)
-                            Text("Use another invite link").font(.footnote).foregroundStyle(QuenyaTheme.muted)
-                        }
-                        Spacer()
-                        if state.busy.isBusy("auth.signout") {
-                            ProgressView().controlSize(.small).tint(QuenyaTheme.sage)
-                        } else {
-                            Image(systemName: "arrow.right").foregroundStyle(QuenyaTheme.muted)
-                        }
-                    }
-                    .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(activating || state.busy.isBusy("auth.signout"))
-                .accessibilityLabel(state.busy.isBusy("auth.signout") ? "Loading" : "Sign out")
-                .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
                 if state.isDebug {
                     Button("Debug") { showingDebug = true }
                         .font(.system(size: 13))
@@ -115,7 +92,7 @@ struct StylePickerView: View {
             .padding(18)
         }
         .scrollContentBackground(.hidden)
-        .background(QuenyaTheme.webPhone.ignoresSafeArea())
+        .background(QuenyaTheme.canvas.ignoresSafeArea())
         .sheet(isPresented: $showingDebug) { DebugSettingsView() }
         .quenyaSheet()
     }

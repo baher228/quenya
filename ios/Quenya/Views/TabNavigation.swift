@@ -16,7 +16,6 @@ private struct TabDestination: ViewModifier {
                 if state.selectedTab == tab, let toast = state.toast {
                     ToastView(toast: toast) {
                         state.toast = nil
-                        state.setTab(.taste)
                     }
                 }
             }
@@ -34,14 +33,14 @@ struct ProfileButton: View {
         Button { state.presentedSheet = .profile } label: {
             Group {
                 if let initial = state.fitProfile?.details.name.first {
-                    Text(String(initial).uppercased()).font(.custom("Baskerville", size: 22))
+                    Text(String(initial).uppercased()).font(.custom("Baskerville", fixedSize: 22))
                 } else {
                     Image(systemName: "person").font(.body)
                 }
             }
-            .foregroundStyle(QuenyaTheme.webPhone)
+            .foregroundStyle(QuenyaTheme.canvas)
             .frame(width: 36, height: 36)
-            .background(QuenyaTheme.sage, in: Circle())
+            .background(QuenyaTheme.action, in: Circle())
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
