@@ -570,6 +570,30 @@ final class AppState {
         return true
     }
 
+    @discardableResult
+    func renameStyle(_ board: Board, to label: String) async -> Bool {
+        let cleanedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedLabel.isEmpty, cleanedLabel.unicodeScalars.count <= 80,
+              let requestUser = cache.userId, user?.id == requestUser,
+              boards.contains(where: { $0.id == board.id }) else { return false }
+        if boards.first(where: { $0.id == board.id })?.label == cleanedLabel { return true }
+
+        let key = "style.rename.\(board.id)"
+        return await busy.run(key) {
+            let response = try await self.api.rename(id: board.id, label: cleanedLabel)
+            guard response.board.id == board.id else {
+                throw APIError(status: 0, message: "Couldn’t confirm the renamed style.", requestIds: [])
+            }
+            guard self.cache.userId == requestUser,
+                  let index = self.boards.firstIndex(where: { $0.id == board.id }) else {
+                throw CancellationError()
+            }
+            self.boardsRefreshID = UUID()
+            self.boards[index].label = response.board.label
+            self.saveSessionSnapshot()
+        }
+    }
+
     func selectBoardForSwipe(_ board: Board) async {
         if await activate(board) { picking = false }
     }

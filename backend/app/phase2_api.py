@@ -843,18 +843,41 @@ def update_board_brief(
     if not profile:
         raise HTTPException(status_code=404, detail="Board not found")
     db.update_profile_brief(board_id, brief)
-    db.add_correction(
-        board_id,
-        "brief",
-        board_id,
-        previous["brief"],
-        brief,
-        brief["text"],
-        None,
-    )
+    try:
+        db.add_correction(
+            board_id,
+            "brief",
+            board_id,
+            previous["brief"],
+            brief,
+            brief["text"],
+            None,
+        )
+    except Exception:
+        logger.exception("Unable to record brief correction for profile %s", board_id)
 
     profile = db.get_profile(board_id, kind="user")
-    taste_result = _taste_update_result(profile)
+    try:
+        taste_result = _taste_update_result(profile)
+    except Exception:
+        logger.exception("Taste update failed after saving brief for profile %s", board_id)
+        latest_taste = db.latest_taste(board_id)
+        taste_result = {
+            "version": latest_taste["version"] if latest_taste else 0,
+            "profile": latest_taste["profile"] if latest_taste else {
+                "summary": "",
+                "likes": {},
+                "avoids": {},
+                "rules": [],
+                "palette": [],
+                "niche_level": brief["niche"],
+                "price_ceiling_gbp": brief["budget_gbp"],
+                "condition_preference": brief["condition"],
+                "search_queries": [],
+                "changes": [],
+            },
+            "request_id": None,
+        }
     taste = {
         "version": taste_result["version"],
         "profile": taste_result["profile"],
@@ -864,8 +887,19 @@ def update_board_brief(
             (taste["profile"].get("search_queries") or []) + [brief["text"]]
         )
     )
-    job_id = _start_fetch(profile, queries, background_tasks)
-    _schedule_outfit_prefetch(profile)
+    try:
+        job_id = _start_fetch(profile, queries, background_tasks)
+    except Exception:
+        logger.exception(
+            "Catalogue refresh could not be started after saving profile %s", board_id
+        )
+        job_id = None
+    try:
+        _schedule_outfit_prefetch(profile)
+    except Exception:
+        logger.exception(
+            "Outfit prefetch could not be scheduled after saving profile %s", board_id
+        )
     board = next(item for item in _user_boards() if item["id"] == board_id)
     return {
         "profile_id": board_id,

@@ -97,3 +97,146 @@ struct StylePickerView: View {
         .quenyaSheet()
     }
 }
+
+struct StyleManagementView: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @State private var renamingBoard: Board?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 10) {
+                    ForEach(state.boards) { board in
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(board.label)
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(QuenyaTheme.ink)
+                                if board.active {
+                                    Text("Current style")
+                                        .font(.footnote)
+                                        .foregroundStyle(QuenyaTheme.muted)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            Button {
+                                renamingBoard = board
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(QuenyaTheme.action)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Rename \(board.label)")
+                        }
+                        .padding(.leading, 16)
+                        .padding(.trailing, 6)
+                        .background(QuenyaTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }
+                .padding(18)
+            }
+            .scrollContentBackground(.hidden)
+            .background(QuenyaTheme.canvas.ignoresSafeArea())
+            .navigationTitle("Rename styles")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .sheet(item: $renamingBoard) { board in
+            RenameStyleSheet(board: board)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+                .quenyaSheet()
+        }
+    }
+}
+
+private struct RenameStyleSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+
+    let board: Board
+    @State private var label: String
+    @State private var requestError: String?
+    @State private var saving = false
+
+    private var trimmedLabel: String {
+        label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedLabelLength: Int {
+        trimmedLabel.unicodeScalars.count
+    }
+
+    private var canSave: Bool {
+        !trimmedLabel.isEmpty && trimmedLabelLength <= 80 && trimmedLabel != board.label
+    }
+
+    init(board: Board) {
+        self.board = board
+        _label = State(initialValue: board.label)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Style name", text: $label)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit(save)
+                        .onChange(of: label) { _, _ in requestError = nil }
+                    Text("\(trimmedLabelLength)/80 characters")
+                        .font(.footnote)
+                        .foregroundStyle(QuenyaTheme.muted)
+                }
+                if let requestError {
+                    Section {
+                        Text(requestError)
+                            .font(.footnote)
+                            .foregroundStyle(QuenyaTheme.warning)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(QuenyaTheme.canvas.ignoresSafeArea())
+            .navigationTitle("Rename style")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(!canSave || saving)
+                }
+            }
+        }
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func save() {
+        guard canSave, !saving else { return }
+        saving = true
+        requestError = nil
+        Task {
+            let renamed = await state.renameStyle(board, to: trimmedLabel)
+            saving = false
+            if renamed {
+                dismiss()
+            } else {
+                requestError = state.busy.error("style.rename.\(board.id)")
+                    ?? "Couldn’t rename this style. Please try again."
+            }
+        }
+    }
+}
