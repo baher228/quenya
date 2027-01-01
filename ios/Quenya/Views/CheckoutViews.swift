@@ -1,5 +1,14 @@
 import SwiftUI
 
+func matchesOrderSearch(_ query: String, orderID: String, titles: [String]) -> Bool {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !term.isEmpty else { return true }
+    let identifierQuery = term.hasPrefix("#") ? String(term.dropFirst()) : term
+    return orderID.localizedCaseInsensitiveContains(identifierQuery)
+        || String(orderID.suffix(8)).localizedCaseInsensitiveContains(identifierQuery)
+        || titles.contains { $0.localizedCaseInsensitiveContains(term) }
+}
+
 struct CheckoutSelection: Identifiable {
     let outfit: Outfit
     let boardId: String
@@ -189,8 +198,7 @@ struct OrderHistoryView: View {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return orders }
         return orders.filter { order in
-            order.id.localizedCaseInsensitiveContains(term) ||
-            order.lines.contains { $0.title.localizedCaseInsensitiveContains(term) }
+            matchesOrderSearch(term, orderID: order.id, titles: order.lines.map(\.title))
         }
     }
     @State private var issue: String?

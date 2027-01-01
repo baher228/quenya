@@ -17,6 +17,30 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(saved.shoppingPreferences, ["Summer", "No outerwear", "Shorts"])
     }
 
+    func testOrderHistorySearchMatchesDisplayedHashedReference() {
+        XCTAssertTrue(
+            matchesOrderSearch(
+                "#ABCD1234",
+                orderID: "TEST-ABCD1234",
+                titles: []
+            )
+        )
+        XCTAssertTrue(
+            matchesOrderSearch(
+                "Jacket",
+                orderID: "TEST-ABCD1234",
+                titles: ["Leather Jacket"]
+            )
+        )
+        XCTAssertFalse(
+            matchesOrderSearch(
+                "#OTHER123",
+                orderID: "TEST-ABCD1234",
+                titles: ["Leather Jacket"]
+            )
+        )
+    }
+
     func testTastePreferenceDirections() {
         let result = tastePreferences(likes: ["cotton": 0.7, "logos": 0.1, "linen": 0],
                                       avoids: ["logos": -0.8, "stripes": 0.4])
