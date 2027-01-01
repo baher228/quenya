@@ -560,7 +560,8 @@ final class AppState {
         return true
     }
 
-    func editBrief(for board: Board) async -> Bool {
+    func editBrief(for board: Board, discardingNewDraft: Bool = false) async -> Bool {
+        guard briefMode != .new || discardingNewDraft else { return false }
         guard await activate(board) else { return false }
         currentBrief = activeBoard?.brief.merged() ?? board.brief.merged()
         briefMode = .edit

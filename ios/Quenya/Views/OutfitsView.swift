@@ -987,6 +987,7 @@ private struct BuildAnotherSheet: View {
     @State var selected: [String]
     @State private var detent = PresentationDetent.medium
     @State private var feedback = false
+    @State private var pendingEditBoard: Board?
 
     var body: some View {
         NavigationStack {
@@ -1043,6 +1044,22 @@ private struct BuildAnotherSheet: View {
             }
         }
         .foregroundStyle(QuenyaTheme.ink)
+        .confirmationDialog(
+            "Discard your new style draft?",
+            isPresented: Binding(
+                get: { pendingEditBoard != nil },
+                set: { if !$0 { pendingEditBoard = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingEditBoard
+        ) { target in
+            Button("Discard and edit", role: .destructive) {
+                openBrief(target, discardingNewDraft: true)
+            }
+            Button("Keep draft", role: .cancel) {}
+        } message: { _ in
+            Text("Your new brief and selected inspiration photos will be lost.")
+        }
         .presentationDetents([.medium, .large], selection: $detent)
     }
 
@@ -1100,8 +1117,11 @@ private struct BuildAnotherSheet: View {
                 Text("Edit your brief or switch styles before building.").font(.subheadline)
                     .foregroundStyle(QuenyaTheme.muted)
                 Button("Edit \(board.label)") {
-                    dismiss()
-                    Task { _ = await state.editBrief(for: board) }
+                    if state.briefMode == .new {
+                        pendingEditBoard = board
+                    } else {
+                        openBrief(board)
+                    }
                 }.frame(minHeight: 44)
                 ForEach(state.boards.filter { $0.id != board.id }) { other in
                     Button(other.label) {
@@ -1117,5 +1137,13 @@ private struct BuildAnotherSheet: View {
         }
         .background(QuenyaTheme.canvas)
         .navigationTitle("Change direction").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func openBrief(_ target: Board, discardingNewDraft: Bool = false) {
+        pendingEditBoard = nil
+        dismiss()
+        Task {
+            _ = await state.editBrief(for: target, discardingNewDraft: discardingNewDraft)
+        }
     }
 }
